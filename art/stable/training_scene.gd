@@ -1,16 +1,19 @@
 class_name TrainingScene
 extends Node3D
-## 訓練短片，每段 4 秒：坡道、併走、閘門、休息。完全由時間 u（秒）決定，可任意跳到任何一刻。
+## 訓練短片，每段 4 秒：坡道、併走、閘門、休息、過彎、長距離。完全由時間 u（秒）決定，可任意跳到任何一刻。
 ## 用法：setup(kind, horses) 一次（再呼叫可換段）；每個畫面 apply(u, dt)，鏡頭用 camera(u) = [Transform3D, 視角]（世界座標）。
 ## horses 為已 setup() 的 RaceHorse；併走用兩匹，其他用第一匹。自帶地形、燈光與 WorldEnvironment，不含相機。
 ## 休息會把馬具收起；離開短片後若要讓同一匹馬上場，請呼叫 finish()。
 
-enum Kind { HILL, PAIR, GATE, REST }
+enum Kind { HILL, PAIR, GATE, REST, BEND, LONG }
 const LENGTH := 4.0
 const GRADE := 0.115              ## 坡道坡度
 const OPEN_AT := 0.9              ## 開閘時刻
 const HILL_V := 12.5
 const PAIR_V := 15.5
+const BEND_V := 14.5
+const LONG_V := 11.5
+const BEND_R := 52.0              ## 左彎，圓心在 (BEND_R, 0, 0)
 const LANE := StartingGate.FIRST + StartingGate.STEP      ## 馬站的閘位（由內數第二格）
 var kind := -1
 var horses: Array = []
@@ -29,6 +32,8 @@ func setup(kind_: int, horses_: Array) -> void:
 		Kind.PAIR: _pair_set(m)
 		Kind.GATE: _gate_set(m)
 		Kind.REST: _rest_set(m)
+		Kind.BEND: _bend_set(m)
+		Kind.LONG: _long_set(m)
 	_node(m.commit(), _mats.structure)
 	for h in horses: h.visual.bare = kind == Kind.REST
 ## 還原馬具與姿勢
@@ -49,6 +54,10 @@ func apply(u: float, dt: float) -> void:
 			Kind.GATE:
 				var d := gate_distance(u); _put(h, Transform3D(Basis.IDENTITY, Vector3(-LANE, 0, d - RaceHorse.NOSE))); v.effort = .75 * smoothstep(OPEN_AT, OPEN_AT + .5, u); v.fatigue = 0.0; v.sweat = 0.0; v.head_height = 0.0; v.look = 0.0; v.ears = lerpf(.8, 0.0, smoothstep(OPEN_AT, OPEN_AT + .4, u))
 				v.jockey = HorseVisual.Jockey.PUSH if u > OPEN_AT + .7 else HorseVisual.Jockey.CRUISE; h.gallop(d, 16.0 * (1.0 - exp(-maxf(0.0, u - OPEN_AT) / 1.1)), dt, cut, true)
+			Kind.BEND:
+				var s := _run(u, i); _put(h, bend_at(s, 0.0).translated(Vector3(0, .018, 0))); v.effort = .70; v.fatigue = .2; v.sweat = .2; v.head_height = 0.0; v.look = -.22; v.ears = 0.0; v.lean = -.60; v.lead = HorseVisual.Lead.LEFT; v.jockey = HorseVisual.Jockey.CRUISE if u < 2.4 else HorseVisual.Jockey.PUSH; h.gallop(s + 60.0, BEND_V, dt, cut)
+			Kind.LONG:
+				var z := _run(u, i); _put(h, Transform3D(Basis.IDENTITY, Vector3(0, height(0, z), z))); v.effort = .45; v.fatigue = lerpf(.52, .72, u / LENGTH); v.sweat = .8; v.head_height = -.1; v.look = 0.0; v.ears = -.1; v.jockey = HorseVisual.Jockey.CRUISE; h.gallop(z + 60.0, LONG_V, dt, cut)
 			Kind.REST:
 				_put(h, Transform3D(Basis(Vector3.UP, .35), Vector3(0, height(0, 0), 0))); v.effort = 0.0; v.fatigue = 0.0; v.sweat = 0.0; v.head_height = 0.0; v.graze = 1.0 - smoothstep(1.7, 2.7, u); v.look = .55 * smoothstep(2.3, 3.2, u); v.ears = lerpf(.1, .9, smoothstep(2.2, 2.8, u)); h.stroll(HorseVisual.Gait.STAND, 0.0, 0.0, dt, cut)
 	if gate: gate.set_race_time(u - OPEN_AT)
@@ -59,7 +68,13 @@ static func gate_distance(u: float) -> float: var t := maxf(0.0, u - OPEN_AT); r
 ## 併走時外側馬從落後一個身位追到超前半個馬頸
 func _gain(u: float) -> float: return lerpf(-1.9, .75, smoothstep(.4, 3.8, u))
 func _gain_v(u: float) -> float: return (_gain(u + .02) - _gain(u - .02)) / .04
-func _run(u: float, i: int) -> float: return -20.0 + HILL_V * u if kind == Kind.HILL else -28.0 + PAIR_V * u + _gain(u) * i
+## 彎道上前進 s 公尺、離中心線 lat 公尺（正值往外）處，朝前進方向
+static func bend_at(s: float, lat: float) -> Transform3D:
+	var a := s / BEND_R; var r := BEND_R + lat; return Transform3D(Basis(Vector3.UP, a), Vector3(BEND_R - r * cos(a), 0, r * sin(a)))
+func _run(u: float, i: int) -> float:
+	if kind == Kind.BEND: return -30.0 + BEND_V * u
+	if kind == Kind.LONG: return -24.0 + LONG_V * u
+	return -20.0 + HILL_V * u if kind == Kind.HILL else -28.0 + PAIR_V * u + _gain(u) * i
 
 func camera(u: float) -> Array:
 	var p := Vector3.ZERO; var at := Vector3.ZERO; var f := 45.0; var k := smoothstep(0.0, LENGTH, u)
@@ -68,6 +83,8 @@ func camera(u: float) -> Array:
 		Kind.PAIR: var z := _run(u, 0) + .4; p = Vector3(lerpf(-6.6, -5.2, k), lerpf(1.5, 1.8, k), z + lerpf(1.2, 6.2, k)); at = Vector3(-.2, 1.35, z + .3); f = 48.0
 		Kind.GATE:
 			var z := gate_distance(u); var g := smoothstep(0.0, 14.0, z); p = Vector3(-LANE - lerpf(2.2, 4.8, g), lerpf(1.7, 1.5, g), lerpf(6.2, 5.4, g) + z * lerpf(.35, .98, g)); at = Vector3(-LANE, lerpf(1.75, 1.35, g), z - 1.2); f = 46.0
+		Kind.BEND: var s := _run(u, 0); p = bend_at(s + lerpf(8.0, 5.2, k), lerpf(-1.8, -4.4, k)).origin + Vector3(0, lerpf(1.0, 1.5, k), 0); at = bend_at(s + .4, .4).origin + Vector3(0, 1.35, 0); f = 47.0
+		Kind.LONG: var z := _run(u, 0); p = Vector3(lerpf(5.0, 8.6, k), lerpf(1.3, 2.5, k), z + lerpf(3.4, 1.0, k)); at = Vector3(0, lerpf(1.35, 1.9, k), z + .4); f = 48.0
 		Kind.REST: var y := height(0, 0); p = Vector3(lerpf(4.6, 3.7, k), y + lerpf(1.05, 1.35, k), lerpf(4.4, 4.9, k)); at = Vector3(.1, y + lerpf(.95, 1.35, smoothstep(.45, .85, u / LENGTH)), .45); f = 46.0
 	return [global_transform * Transform3D(Basis.IDENTITY, p).looking_at(at, Vector3.UP), f]
 
@@ -92,7 +109,9 @@ func _sky() -> void:
 		[Color(.24,.40,.68), Color(.98,.80,.60), Color(1.05,.90,.76), Color(.70,.68,.76), .45, 1.2, 1.12, Color(1,.90,.76), Color(.72,.76,.94), .82, Color(.88,.80,.72), .0042, Vector3(.62,.42,.66)],
 		[Color(.13,.35,.72), Color(.64,.79,.91), Color(1,1,1), Color(.70,.77,.86), .40, 1.0, 1.40, Color(1,.95,.85), Color(.62,.74,.95), .72, Color(.68,.80,.90), .0009, Vector3(-.55,.78,.42)],
 		[Color(.16,.38,.72), Color(.70,.82,.91), Color(1,1,1), Color(.70,.77,.86), .55, 1.0, 1.35, Color(1,.95,.86), Color(.64,.75,.94), .74, Color(.72,.82,.90), .0009, Vector3(-.50,.72,.60)],
-		[Color(.20,.38,.68), Color(1.0,.82,.58), Color(1.08,.92,.74), Color(.74,.68,.74), .38, 1.3, 1.16, Color(1,.90,.74), Color(.72,.77,.92), .84, Color(.92,.82,.68), .0018, Vector3(.66,.46,.56)]][kind]
+		[Color(.20,.38,.68), Color(1.0,.82,.58), Color(1.08,.92,.74), Color(.74,.68,.74), .38, 1.3, 1.16, Color(1,.90,.74), Color(.72,.77,.92), .84, Color(.92,.82,.68), .0018, Vector3(.66,.46,.56)],
+		[Color(.15,.36,.72), Color(.68,.81,.91), Color(1,1,1), Color(.70,.77,.86), .45, 1.0, 1.35, Color(1,.95,.86), Color(.64,.75,.94), .74, Color(.72,.82,.90), .0010, Vector3(.62,.74,.30)],
+		[Color(.20,.30,.58), Color(1.05,.66,.38), Color(1.10,.74,.50), Color(.62,.50,.62), .50, 1.5, 1.14, Color(1,.84,.66), Color(.78,.72,.90), .84, Color(.92,.70,.54), .0022, Vector3(.72,.36,.50)]][kind]
 	var s: ShaderMaterial = _mats.sky; var d: Vector3 = L[12].normalized(); var i := 0
 	for n in ["top", "horizon", "cloud_lit", "cloud_dark", "cover", "sun_glow"]: s.set_shader_parameter(n, L[i]); i += 1
 	s.set_shader_parameter("sun_dir", d); s.set_shader_parameter("sun_tint", L[7]); _mats.structure.set_shader_parameter("sky_color", L[1]); _mats.foliage.set_shader_parameter("wind", .5)
@@ -108,13 +127,18 @@ func _ground() -> void:
 	for a in zs: for b in xs:
 		var n := Vector3(height(b - .5, a) - height(b + .5, a), 1.0, height(b, a - .5) - height(b, a + .5)); st.set_normal(n.normalized()); st.set_uv(Vector2(b, a)); st.add_vertex(Vector3(b, height(b, a), a))
 	for r in zs.size() - 1: for q in w - 1: var a := r * w + q; for i in [a, a + 1, a + w, a + 1, a + w + 1, a + w]: st.add_index(i)
-	var g: ShaderMaterial = _mats.ground; g.set_shader_parameter("surface", [2, 1, 1, 0][kind]); g.set_shader_parameter("half_w", [2.9, 7.0, 7.5, 0.0][kind]); g.set_shader_parameter("center", [0.0, 0.0, -3.0, 0.0][kind]); _node(st.commit(), g)
+	var g: ShaderMaterial = _mats.ground; g.set_shader_parameter("surface", [2, 1, 1, 0, 1, 2][kind]); g.set_shader_parameter("half_w", [2.9, 7.0, 7.5, 0.0, 6.0, 2.6][kind]); g.set_shader_parameter("center", [0.0, 0.0, -3.0, 0.0, 0.0, 0.0][kind]); g.set_shader_parameter("bend", BEND_R if kind == Kind.BEND else 0.0); _node(st.commit(), g)
 func _trees() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 31 + kind; var src := CourseVisual.new(); var kinds := [src._tree(rng, 0), src._tree(rng, 2), src._tree(rng, 1)]; src.free(); var xf := [[], [], []]
 	for i in 420:
 		var x := rng.randf_range(-170, 170); var z := rng.randf_range(-90, 230); var k := 0
 		match kind:
 			Kind.HILL: x = signf(x) * ((11.5 if x > 0.0 else 9.5) + 70.0 * pow(absf(x) / 170.0, 1.7)); k = 1 if rng.randf() < .72 else 0
+			Kind.BEND:
+				var out := Vector2(x - BEND_R, z).length() - BEND_R
+				if out < 24.0 and out > -30.0 or i % 2: continue
+			Kind.LONG:
+				if absf(x) < 26.0 or i % 3: continue
 			Kind.REST:
 				if Vector2(x, z).length() < 46.0 or x > -20.0 and z > -10.0 or i % 2: continue
 			_:
@@ -161,6 +185,17 @@ func _gate_set(m: MeshKit) -> void:
 	_rail(m, .6, -60, 100, [1.10], 2.6, W, .06); _rail(m, -11.0, -60, 100, [1.10], 2.6, W, .06)
 	_barn(m, Vector3(26, 0, -12), PI * .5, Color(.60,.56,.46), Color(.10,.24,.20)); _barn(m, Vector3(29, 0, 30), PI * .5, Color(.60,.56,.46), Color(.10,.24,.20))
 	for i in 7: var z := 6.0 + i * 9.0; m.tube([Vector3(1.6, 0, z), Vector3(1.6, .06, z)], .22, 8, Color(.9,.28,.04)); m.tube([Vector3(1.6, .06, z), Vector3(1.6, .62, z)], .11, 8, Color(.9,.28,.04)); m.tube([Vector3(1.6, .30, z), Vector3(1.6, .42, z)], .125, 8, W)
+func _bend_set(m: MeshKit) -> void:
+	var W := Color(.84,.85,.84); var n := 44
+	for lat: float in [-6.4, 6.4]:
+		for i in n:
+			var a := bend_at(-70.0 + i * 3.4, lat).origin; var b := bend_at(-70.0 + (i + 1) * 3.4, lat).origin; m.tube([a + Vector3(0, 1.1, 0), b + Vector3(0, 1.1, 0)], .06, 5, W); m.tube([a, a + Vector3(0, 1.1, 0)], .05, 5, W)
+	for i in 7: var t := bend_at(-48.0 + i * 15.0, 8.2); m.xf = t; m.box(Vector3(0, .9, 0), Vector3(.1, 1.8, .1), W); m.box(Vector3(0, 1.75, 0), Vector3(.12, .62, .85), Color(.05,.30,.22)); m.xf = Transform3D.IDENTITY
+	_barn(m, Vector3(-34, 0, -6), PI * .5, Color(.60,.56,.46), Color(.10,.24,.20)); _barn(m, Vector3(-30, 0, 44), PI * .5 + .3, Color(.60,.56,.46), Color(.10,.24,.20))
+func _long_set(m: MeshKit) -> void:
+	var W := Color(.80,.80,.77); _rail(m, -3.4, -90, 140, [1.05], 3.0, W, .05)
+	for i in 9: var z := -50.0 + i * 16.0; m.box(Vector3(-4.2, 1.0, z), Vector3(.12, 2.0, .12), W); m.box(Vector3(-4.2, 1.95, z), Vector3(.14, .55, .55), Color(.62,.10,.05) if i % 2 else W)
+	_barn(m, Vector3(-46, height(-46, 40) - .4, 40), PI * .5 - .2, Color(.30,.075,.050), Color(.16,.17,.19))
 func _rest_set(m: MeshKit) -> void:
 	var W := Color(.82,.81,.76); _rail(m, -13.0, -70, 60, [1.35, .90, .45], 2.8, W, .055)
 	var z := -13.0; for i in 22: var x := -13.0 + i * 2.8; var y := height(x, z); m.box(Vector3(x, y + .6, z), Vector3(.12, 1.6, .12), W); for h in [.45, .90, 1.35]: m.tube([Vector3(x, y + h, z), Vector3(x + 2.8, height(x + 2.8, z) + h, z)], .055, 5, W)

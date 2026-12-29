@@ -197,7 +197,7 @@ horse.visual.bare = true                                 # 只留籠頭：沒有
 horse.visual.graze = 1.0                                 # 站立時低頭吃草，0 到 1，請平滑變化
 
 var t := TrainingScene.new(); add_child(t)
-t.setup(TrainingScene.Kind.HILL, [horse])                # HILL、PAIR（兩匹）、GATE、REST
+t.setup(TrainingScene.Kind.HILL, [horse])                # HILL、PAIR（兩匹）、GATE、REST、BEND（過彎）、LONG（長距離）
 t.apply(u, delta)                                        # u 為 0 到 LENGTH（4 秒），可任意跳
 var c := t.camera(u); cam.global_transform = c[0]; cam.fov = c[1]
 t.finish()                                               # 還原馬具與姿勢
