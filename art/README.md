@@ -2,7 +2,7 @@
 
 目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）、閘門、觀眾與圍場完成。
 
-實機跑分（Mali-G925 Immortalis，0.4 版，含賽場、尚無觀眾）：18 匹大雨 60 fps、動作 5.3 ms；2 倍像素仍 60 fps；54 匹 50 fps、動作 15 ms。瓶頸在處理器，顯示晶片還有餘裕。含觀眾的版本尚未實測。
+實機跑分（Mali-G925 Immortalis，0.5 版）：18 匹、滿場 3 萬人、大雨，60 fps、動作 6.1 ms；空看台 5.7 ms；大雨加 2 倍像素仍 60 fps。54 匹（0.4 版）50 fps、動作 15 ms。瓶頸在處理器，觀眾幾乎不佔處理器時間。
 
 | 路徑 | 內容 |
 |---|---|
@@ -43,6 +43,18 @@ h.refresh(delta)
 | 步行，步幅 1.75 m | 0 | 0.50 | 0.25 | 0.75 |
 
 右領先時左右對調，所以左前腳在相位 0.33 著地。奔跑片段的步幅為 6.0、6.5、7.1、7.6、8.0 m，中間值自動混合。
+
+## 跑姿的個性與狀態
+
+三個欄位疊加在奔跑上，可任意組合，著地蹄仍不滑。踉蹌、跳躍、出閘期間自動淡出。比較畫面：`demo/gaits.tscn`。
+
+| 欄位 | 效果 |
+|---|---|
+| `knee_action` | 0 前蹄貼地掠過、0.5 標準、1 前臂抬平 |
+| `effort` | 0.3 以下無變化，0.95 全開：身體壓低 5 cm、頭頸前送壓低、後軀收放加大、尾巴揚起 |
+| `fatigue` | 0.15 起毛色因汗水變深發亮，0.55 起動作變化：點頭加重、後軀僵硬、後蹄拖低、身體左右搖晃、鞍邊起白沫。呼吸起伏隨之加大，停下後越累喘越快 |
+
+`jockey = CELEBRATE`：騎師半起身，右手高舉鞭子。揮鞭與慶祝時韁繩交到左手。
 
 ## 踉蹌、跌倒、起身、落馬
 
@@ -120,7 +132,15 @@ course.update(dt * rate, camera, rem)                           # 比賽時間�
 
 ## 觀眾與圍場
 
-`build()` 後預設就有 30% 觀眾，會看向 `course.update()` 傳入的 `rem` 位置。動作全在著色器裡，人數不影響處理器；翠原滿場約 3 萬人。
+取代 `CrowdView` 只要換類別，`build()`、`update()`、`count` 用法相同；換掉後不要再建立 `CrowdView`，兩者位置重疊：
+
+```gdscript
+stands = CrowdShow.new(); world.add_child(stands)
+stands.build(crowd, course, colors)          # 可加第四個參數 {馬: 副色}
+stands.update(step, t)
+```
+
+`CrowdShow` 會依 `stand`、`fans`、`grade`、`mood(t)`、`excitement(t)` 設定下面這些功能，也可以自行呼叫。`build()` 後預設沒有觀眾。觀眾會看向 `course.update()` 傳入的 `rem` 位置。動作全在著色器裡，人數不影響處理器；翠原滿場約 3 萬人。
 
 ```gdscript
 course.set_crowd(r.crowd, 圍場密度)          # 0 到 1；圍場省略時與看台相同
@@ -147,8 +167,6 @@ p.crowd.set_mood(...); p.crowd.update(dt, p.global_position)   # 只在鏡頭切
 ## 尚未支援
 
 - `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
-- `jockey`：慶祝暫時顯示為巡航。
-- `knee_action`、`effort`、`fatigue`：收得到，但沒有效果。
 
 ## 規格數字
 
@@ -171,7 +189,7 @@ godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_jump_start.gd
 # 以下需要完整專案（含 game/）
-godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump、leave
+godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump、leave、show
 python3 art/tools/make_turf.py art/course/turf.png
 ```
 

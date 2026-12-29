@@ -120,6 +120,8 @@ def clips():
     g = H.gallop(*H.STRIDES['std']); wk = H.walk(); idl = H.idle()
     def strike(p, sh, h):  # 向後揮鞭，打擊點對齊推騎節奏
         k = np.exp(-((p - .55 + .5) % 1 - .5) ** 2 / .012); up = sh + [-.16, .16, -.02]; dn = sh + [-.20, -.22, -.30]; return up * (1 - k) + dn * k
+    def cheer(p, sh, h):  # 右手高舉鞭子，隨步伐上下揮
+        return sh + [-.14, .40 + .05 * np.cos(H.TAU * (p - .1)), .10 + .06 * np.cos(H.TAU * (p - .3))]
     H.cycles(2); D = H.STRIDES['std']; b = lambda *a: H.bump(*a)
     st = ride(H.stumble(*D), (1.765, -.21), 1.36 + .16 * b(.62, .35, .4) - .42 * b(1.08, .4, .8), (1.545, .74), calm=H.gallop(*D)); H.cycles(1)
     H.cycles(3); b = H.bump
@@ -131,6 +133,7 @@ def clips():
     fl = unseat(); print('unseat 最低頂點（不含鞭）%.0f mm' % (skinned_low(fl, JOINTS, MESH, np.where(MESH['W'][:, NAMES.index('Whip')] < .5)[0]).min() * 1000))
     return {'ride_stumble': st, 'ride_jump': jp, 'ride_start': go, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
         'ride_whip-loop': ride(g, (1.74, -.19), 1.38, (1.54, .80), .7, whip=strike), 'ride_restrain-loop': ride(g, (1.76, -.32), .80, (1.60, .68), 0, .16),
+        'ride_celebrate-loop': ride(g, (1.80, -.20), .42, (1.60, .52), 0, .04, whip=cheer),
         'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
 if __name__ == '__main__':
     M = MESH = build(); print('騎師：頂點', len(M['V']), '三角面', len(M['F']), '骨骼', len(J)); write(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../horse/jockey.glb'), 'Jockey', JOINTS, M, clips())

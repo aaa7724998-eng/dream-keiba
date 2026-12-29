@@ -172,7 +172,7 @@ func _ui() -> void:
 	_row([["bench", "跑分（約 50 秒）", start_bench]])
 	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % 4, 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
 	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", func(): mode = 7; _cut = -1; btn.cam.text = "鏡頭：圍場"], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
-	_row([["a", "出閘", restart], ["b", "對面直線", func(): jump_to(1100.0)], ["c", "最後直線", func(): jump_to(420.0)], ["d", "換一場", func(): race_no += 1; new_race()], ["e", "單馬動作", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
+	_row([["a", "出閘", restart], ["b", "對面直線", func(): jump_to(1100.0)], ["c", "最後直線", func(): jump_to(420.0)], ["d", "換一場", func(): race_no += 1; new_race()], ["f", "跑姿比較", func(): get_tree().change_scene_to_file("res://art/demo/gaits.tscn")], ["e", "單馬動作", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
 func _row(a: Array) -> void:
 	var r := HBoxContainer.new(); panel.add_child(r)
 	for q in a:

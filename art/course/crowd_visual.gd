@@ -68,8 +68,11 @@ func set_density(d: float) -> void:
 func people() -> int:
 	var k := 0; for g in _groups: k += g.nodes[0].multimesh.visible_instance_count
 	return k
-func set_mood(m: int, instant := false) -> void:
-	_goal = MOODS[m]; if instant: _now = _goal.duplicate(); _push()
+## energy 0 到 1：同樣是歡呼，小比賽的動作幅度較小
+func set_mood(m: int, instant := false, energy := 1.0) -> void:
+	_goal = MOODS[m]
+	if energy < 1.0: _goal = _goal.duplicate(); for i in [0, 1, 4]: _goal[i] *= lerpf(.35, 1.0, energy)
+	if instant: _now = _goal.duplicate(); _push()
 func set_rain(v: float) -> void:
 	for m in [_card, _body]: m.set_shader_parameter("rain", clampf(v * 2.2, 0.0, 1.0))
 ## focus 為馬群位置，觀眾會看向那裡，靠近的人會起身、舉手

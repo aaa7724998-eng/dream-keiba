@@ -11,12 +11,20 @@ uniform int socks = 0;             // 位元：左前 右前 左後 右後
 uniform int face_mark = 0;         // 0 無 1 流星 2 白鼻樑 3 星
 uniform float gloss = 0.5;
 uniform float dirt : hint_range(0, 1) = 0.0;
+uniform float sweat : hint_range(0, 1) = 0.0;   // 疲勞出汗：毛色變深、發亮，鞍邊與腿間起白沫
+uniform float breath = 0.0;                      // 吸氣量 0 到 1，胸腹與鼻孔起伏
 uniform vec3 dirt_color : source_color = vec3(0.30, 0.22, 0.14);
 uniform int number = 1;
 uniform sampler2D number_tex : source_color, filter_linear_mipmap, repeat_disable;
 varying flat int part;
 
-void vertex() { part = int(COLOR.r * 25.5 + 0.5); }
+void vertex() {
+	part = int(COLOR.r * 25.5 + 0.5);
+	if (part == 0) {   // UV 為靜止姿勢的 (z, y)
+		vec2 b = (UV - vec2(-0.12, 1.16)) / vec2(0.62, 0.36);
+		VERTEX += NORMAL * 0.022 * breath * max(1.0 - dot(b, b), 0.0) * smoothstep(0.05, 0.2, abs(UV2.x));
+	}
+}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 float noise(vec2 p) {
@@ -45,6 +53,16 @@ void fragment() {
 			if (ax < w && t > 0.09) c = vec3(0.78, 0.75, 0.70);
 		}
 		r = mix(0.72, 0.38, gloss);
+		if (sweat > 0.0) {
+			// 頸、肩、腹側先濕，再擴到臀部
+			float n = noise(vec2(z * 7.0, y * 5.0)) * 0.6 + noise(vec2(z * 22.0, y * 13.0)) * 0.4;
+			float zone = max(max(1.0 - length((vec2(z, y) - vec2(0.75, 1.45)) / vec2(0.55, 0.50)), 1.0 - length((vec2(z, y) - vec2(0.05, 1.05)) / vec2(0.70, 0.38))), 0.55 - length((vec2(z, y) - vec2(-0.65, 1.2)) / vec2(0.8, 0.7)));
+			float m = smoothstep(0.0, 0.35, sweat * 1.05 - 0.55 + zone * 0.75 - n * 0.50) * smoothstep(0.55, 0.80, y);
+			c *= mix(1.0, 0.66, m); r = mix(r, 0.30, m); s = mix(s, 0.55, m);
+			// 白沫：號碼布前緣、韁繩摩擦的頸側
+			float f = max(1.0 - length((vec2(z, y) - vec2(0.36, 1.22)) / vec2(0.07, 0.24)), 1.0 - length((vec2(z, y) - vec2(0.88, 1.52)) / vec2(0.20, 0.035)));
+			f = smoothstep(0.30, 0.75, f * 0.7 + n * 0.75 - 0.32) * smoothstep(0.55, 1.0, sweat); c = mix(c, vec3(0.55, 0.52, 0.47), f * 0.45); r = mix(r, 0.8, f);
+		}
 		if (y < 0.078) { c = ((socks >> leg) & 1) == 1 ? vec3(0.30, 0.25, 0.19) : vec3(0.035, 0.03, 0.027); r = 0.6; }
 	}
 	else if (part == 2) { c = hair * (0.8 + 0.5 * noise(vec2(UV.x * 24.0, UV.y * 2.0))); r = 0.6; }

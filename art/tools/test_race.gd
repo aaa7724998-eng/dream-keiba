@@ -1,6 +1,6 @@
 extends SceneTree
 ## 用玩法端的真實比賽資料驗證 RaceHorse 與 CourseVisual。需在完整專案內執行。
-## 用法：godot --headless --path . -s res://art/tools/test_race.gd -- course | slip | jump
+## 用法：godot --headless --path . -s res://art/tools/test_race.gd -- course | slip | jump | leave | show
 const SOLE := Vector3(0, -.075, .03)
 const FEET := ["HoofF.L", "HoofF.R", "HoofH.L", "HoofH.R"]
 var bad := 0
@@ -14,6 +14,7 @@ func _init() -> void:
 	if a.is_empty() or "slip" in a: _slip()
 	if a.is_empty() or "jump" in a: _jump()
 	if a.is_empty() or "leave" in a: _leave()
+	if a.is_empty() or "show" in a: _show()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -113,3 +114,14 @@ func _leave() -> void:
 					else: worst = maxf(worst, Vector2(w.x - run[b].x, w.z - run[b].z).length())
 			t += 1.0 / 60
 		check(walked > 4.0 and worst < .10 and face < 5.0 and last == HorseVisual.Gait.STAND, "%s 起身後步行 %.0f 秒離場：滑動 %.0f mm，偏離外側方向 %.0f 度，走到後站住" % [rec.setup.course.name, walked, worst * 1000, face]); v.free(); h.free()
+
+## 玩法端的 Crowd 接上 CrowdShow：人數隨等級增加、情緒跟著走、布條馬號正確
+func _show() -> void:
+	var rec := race(5, 0); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var last := -1
+	check(v.crowd.people() == 0, "未接觀眾時看台為空，不會與 CrowdView 重疊")
+	for d in [.08, .3, .65, .95]:
+		rec.setup.crowd = d; var c := Crowd.new(rec, Odds.new(rec.setup), 60.0); var w := CrowdShow.new(); root.add_child(w); w.build(c, v, {})
+		check(w.count > last, "等級 %d：%d 人" % [c.grade, w.count]); last = w.count
+		for t in [-3.0, 1.0, 30.0, 70.0, rec.length()]: w.update(.1, t); check(v.crowd._goal[-1] == CrowdVisual.MOODS[c.mood(t)][-1], "%.0f 秒情緒 %s" % [t, Crowd.MOOD_NAMES[c.mood(t)]])
+		w.free()
+	v.free()

@@ -112,14 +112,14 @@ def tail(g, base, amp, pk, spread=.35):
     for i, n in enumerate(('Tail1', 'Tail2', 'Tail3', 'Tail4')): g.a[n] = base * (1 - i * .08) + wave(PH, amp * (1 + i * .35), pk + i * .09)
 
 def ident(p): return p
-def gallop_body(k):
-    g = Gait(); p = PH; a = g.a
-    g.by = -.035 + wave(p, .040, .86); pit = -wave(p, .045, .17); a['Body'] = pit
-    a['Loin'] = pit - wave(p, .07 * k, .95); a['Pelvis'] = pit - wave(p, .17 * k, .95) - .03; a['Chest'] = pit + wave(p, .02, .95)
-    nod = wave(p, .075, .50); a['Neck1'] = .36 + nod; a['Neck2'] = .33 + nod * 1.1; a['Neck3'] = .24 + nod; a['Head'] = -.20 + nod * .55
-    a['Ear.L'] = a['Ear.R'] = a['Head'] - .55; tail(g, .72, .10, .3); return g
-def gallop(stride, df, dh, k=1., lift=1.):
-    g = gallop_body(k); td = {('H', 0): 0., ('H', 1): .12, ('F', 0): .33, ('F', 1): .505}
+def gallop_body(k, drop=0., nod=1., peak=.50, neck=0., head=0., croup=0., tail_=.72):
+    g = Gait(); p = PH; a = g.a; nk = nod
+    g.by = -.035 - drop + wave(p, .040, .86); pit = -wave(p, .045, .17); a['Body'] = pit
+    a['Loin'] = pit - wave(p, .07 * k, .95); a['Pelvis'] = pit - wave(p, .17 * k, .95) - .03 + croup; a['Chest'] = pit + wave(p, .02, .95)
+    nod = wave(p, .075 * nk, peak); a['Neck1'] = .36 + neck + nod; a['Neck2'] = .33 + neck + nod * 1.1; a['Neck3'] = .24 + neck * .8 + nod; a['Head'] = -.20 + head + nod * .55
+    a['Ear.L'] = a['Ear.R'] = a['Head'] - .55; tail(g, tail_, .10, .3); return g
+def gallop(stride, df, dh, k=1., lift=1., hind=None, **body):
+    g = gallop_body(k, **body); hind = lift if hind is None else hind; td = {('H', 0): 0., ('H', 1): .12, ('F', 0): .33, ('F', 1): .505}
     for (kd, ld), t in td.items():
         if kd == 'F':
             zc = .36; x = stride * df; z_td = zc + .53 * x + (.03 if ld else -.02); zb = z_td - x
@@ -129,7 +129,7 @@ def gallop(stride, df, dh, k=1., lift=1.):
             g.legs[kd, ld] = foot_path(t, df, stride, z_td, sw, .75), ref; g.meta[kd, ld] = (t, df, z_td, [(s, (z - zb) / (z_td - zb), 0, y, h) for s, z, y, h in sw], .75)
         else:
             zc = -.53; x = stride * dh; z_td = zc + .50 * x + (.05 if ld else 0); zb = z_td - x
-            sw = [(.12, zb - .16, .22, 1.35), (.34, zb + .12, .50 * lift, 1.75), (.58, zc + .22, .44 * lift, .95), (.80, z_td + .08, .25, .05), (.94, z_td + .12, .07, -.18)]
+            sw = [(.12, zb - .16, .22, 1.35), (.34, zb + .12, .50 * hind, 1.75), (.58, zc + .22, .44 * hind, .95), (.80, z_td + .08, .25, .05), (.94, z_td + .12, .07, -.18)]
             ref = [curve((0, -.45), (dh, .45), (.4, .15), (.7, -.5)), curve((0, -.35), (dh, .3), (.42, .7), (.7, .1)), curve((0, -.45), (dh, .45), (.42, .1), (.7, -.7)),
                 curve((0, -.6), (dh, .5), (.42, 1.0), (.7, 0)), curve((0, 0), (dh, .5), (.42, 1.5), (.7, .4))]
             g.legs[kd, ld] = foot_path(t, dh, stride, z_td, sw, .8), ref; g.meta[kd, ld] = (t, dh, z_td, [(s, (z - zb) / (z_td - zb), 0, y, h) for s, z, y, h in sw], .8)
@@ -222,8 +222,29 @@ def start():
         g.legs[key] = multi_path(tds, du, zs, up, off, sdist, (z0, lo)), g.legs[key][1]
     return g
 STRIDES = dict(xquick=(6.0, .190, .190, .78, 1.12), xlong=(8.0, .175, .175, 1.22, .92), quick=(6.5, .185, .185, .85, 1.08), std=(7.1, .180, .180, 1., 1.), long=(7.6, .178, .178, 1.15, .94))
+def angles(clip): return 2 * np.arctan2(clip[1][..., 0], clip[1][..., 3])
+def styles():
+    """疊加在奔跑上的個性與狀態：抬膝高低、全力衝刺、疲勞。都是與標準奔跑的角度差，同相位播放。
+    抬膝只動騰空期的前腿；衝刺與疲勞連身體一起重新解算，著地蹄仍釘在地面。"""
+    C = {}; s, df, dh, k, l = STRIDES['std']; p = np.r_[PH, 1.]
+    for sd, m in (('L', False), ('R', True)):
+        base, _ = bake(gallop(s, df, dh, k, l), m); A0 = angles(base); R0 = rest()[1][0]
+        def diff(name, g, bones, mask=None):
+            c, rep = bake(g, m); d = (angles(c) - A0 + np.pi) % (2 * np.pi) - np.pi
+            if mask is not None: d = d * mask
+            keep = [n for n in NAMES if n in bones]; Q = np.zeros_like(c[1]); Q[..., 0] = np.sin(d / 2); Q[..., 3] = np.cos(d / 2); C['%s_%s-loop' % (name, sd)] = (SEC, Q, R0 + c[2] - base[2], keep); print(name, sd, rep)
+        fore = [n + x for n, _ in FORE for x in ('.L', '.R')]; legs = fore + [n + x for n, _ in HIND for x in ('.L', '.R')]; M = np.zeros((N + 1, len(J)))
+        for ld, t in ((0, .33), (1, .505)):
+            u = (p - t) % 1.; w = np.clip((u - .215) / .10, 0, 1) * np.clip((.985 - u) / .10, 0, 1); w = w * w * (3 - 2 * w)
+            for n, _ in FORE: M[:, NAMES.index(n + ('.R' if (ld == 1) == m else '.L'))] = w
+        diff('knee_high', gallop(s, df, dh, k, 1.60), fore, M); diff('knee_low', gallop(s, df, dh, k, .34), fore, M)
+        spine = ['Body', 'Loin', 'Pelvis', 'Neck1', 'Neck2', 'Neck3', 'Head', 'Tail1', 'Tail2', 'Tail3', 'Tail4']
+        diff('effort', gallop(s, df, dh, k * 1.6, 1.04, 1.12, drop=EFFORT_DROP, nod=2.0, neck=.17, head=-.16, tail_=1.15), spine + legs)
+        diff('fatigue', gallop(s, df, dh, k * .35, .90, .66, drop=FATIGUE_DROP, nod=3.4, peak=.60, neck=-.06, head=.24, croup=.06, tail_=.25), spine + legs)
+    return C
+EFFORT_DROP, FATIGUE_DROP = .050, .015   # 同 horse_visual.gd，騎師要跟著降低
 def clips():
-    C = {}
+    C = styles()
     for n, (s, df, dh, k, l) in STRIDES.items():
         for sd, m in (('L', False), ('R', True)):
             C['gallop_%s_%s-loop' % (sd, n)], rep = bake(gallop(s, df, dh, k, l), m)

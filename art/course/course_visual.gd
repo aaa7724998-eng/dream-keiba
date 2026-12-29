@@ -81,7 +81,7 @@ func build(c: Object, distance := 0.0, stalls := 0) -> void:
 	for n in ["ground", "structure", "foliage", "sky", "rain", "splash"]:
 		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % n); m.set_shader_parameter("tex", _tex); _mats[n] = m
 	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); _weather_nodes()
-	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(.3)
+	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(0.0)
 	if stalls > 0:
 		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
 	set_weather(Weather.CLEAR)
@@ -144,10 +144,11 @@ func _poles(distance: float) -> void:
 	for k in range(1, int(course.lap / 200.0) + 1):
 		var rem := k * 200.0; if course.lap - rem < 60.0: continue
 		var t := place(rem, -1.15); b.xf = t; b.tube([Vector3(0, 0, 0), Vector3(0, 3.1, 0)], .085, 8, Color.WHITE, 3)
-		b.box(Vector3(0, 3.5, 0), Vector3(.80, .82, .80), Color(.88,.88,.86))
-		for q in [[PI, Vector3(0, 0, -.41)], [0.0, Vector3(0, 0, .41)], [-PI * .5 * _dir, Vector3(-.41 * _dir, 0, 0)]]:
+		b.xf = t * Transform3D(Basis(Vector3.UP, .6 * _dir), Vector3.ZERO); b.box(Vector3(0, 3.5, 0), Vector3(.96, .86, .20), Color(.88,.88,.86))
+		var turn := Basis(Vector3.UP, .6 * _dir)     # 單片斜板：迎面與場外都讀得到，不會同時露出兩面的數字
+		for q: float in [PI, 0.0]:
 			var l := Label3D.new(); l.text = str(k * 2); l.font_size = 96; l.pixel_size = .0062; l.modulate = Color(.72,.05,.06); l.outline_size = 0; l.double_sided = false; l.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-			l.transform = t * Transform3D(Basis(Vector3.UP, q[0]), Vector3(0, 3.5, 0) + q[1]); l.visibility_range_end = 220.0; add_child(l)
+			l.transform = t * Transform3D(turn * Basis(Vector3.UP, q), Vector3(0, 3.5, 0) + turn * Vector3(0, 0, -.11 if q > 0.0 else .11)); l.visibility_range_end = 220.0; add_child(l)
 	# 終點標：內側高柱、圓形標誌；外側細柱
 	b.xf = place(0.0, -1.6); b.tube([Vector3(0, 0, 0), Vector3(0, 6.6, 0)], .20, 10, Color.WHITE, 3)
 	b.xf = place(0.0, -1.6, PI * .5)     # 標誌面向看台
@@ -290,7 +291,7 @@ func set_banners(fans: Array) -> void:
 	var face := Basis(Vector3.UP, PI if _dir > 0 else 0.0)     # 面向跑道
 	for i in fans.size():
 		var q: Dictionary = fans[i]; var x := (i - (fans.size() - 1) * .5) * 5.6 - 30.0
-		var u := PaddockVisual.LOOP * (i + .5) / fans.size(); var pt: Transform3D = paddock.transform * paddock.local(u, PaddockVisual.WIDE * .5 + .02); pt.basis = pt.basis * Basis(Vector3.UP, PI * .5 + PI)
+		var u := PaddockVisual.LOOP * (i + .5) / fans.size(); var pt: Transform3D = paddock.transform * paddock.local(u, PaddockVisual.WIDE * .5 + .02); pt.basis = pt.basis * Basis(Vector3.UP, PI * .5)
 		pt.origin.y = 1.02
 		for xf: Transform3D in [Transform3D(face, Vector3(x, 1.02, (_w + 7.34) * _dir)), pt]:
 			H.append([xf, q]); var l := Label3D.new(); l.text = q.name; l.font_size = 72; l.pixel_size = minf(.0085, 3.2 / (72.0 * maxf(1.0, q.name.length()))); l.outline_size = 10; l.modulate = Color.WHITE if q.a.get_luminance() < .55 else Color(.05,.05,.08); l.outline_modulate = Color(0, 0, 0, .55) if q.a.get_luminance() < .55 else Color(1, 1, 1, .5); l.double_sided = false; l.transform = xf * Transform3D(Basis.IDENTITY, Vector3(.52, -.42, .075)); l.visibility_range_end = 70.0; add_child(l); _banners.append(l)

@@ -21,6 +21,8 @@ const RISE_TIME := 3.8
 const UNSEAT_TIME := 4.4          ## 落馬 → 翻滾 → 坐起
 const UNSEAT_FLIGHT := 0.5        ## 落馬後保持原速的時間
 const UNSEAT_SLIDE := 0.95        ## 著地後減速到停的時間
+const EFFORT_DROP := 0.050        ## 同 tools/horse_anim.py
+const FATIGUE_DROP := 0.015
 const BIT := Vector3(0.058, -0.335, 0.29)   ## 銜鐵相對 Head 骨
 
 var gait: Gait = Gait.STAND
@@ -40,10 +42,9 @@ var fall_side := -1                  ## -1 往左倒、+1 往右倒；騎師也�
 var action_time := -1.0
 ## 出閘後已前進的公尺數。負值 = 由 speed 自動累計；玩法端有里程時請直接指定。
 var start_distance := -1.0
-# 尚未接上動作的欄位，先保留介面
-var knee_action := 0.5
-var effort := 0.0
-var fatigue := 0.0
+var knee_action := 0.5            ## 0 貼地掠過，0.5 標準，1 高抬膝
+var effort := 0.0                 ## 0.3 以下為巡航，0.95 為全力：身體壓低、後軀收放加大、頭頸前送
+var fatigue := 0.0                ## 毛色隨出汗變深；0.55 以上步伐開始垮：後軀僵硬、點頭加重、身體搖晃
 
 var horse_mat: ShaderMaterial
 var jockey_mat: ShaderMaterial
@@ -51,7 +52,10 @@ var horse_skel: Skeleton3D
 var jockey_skel: Skeleton3D
 var _ht: AnimationTree
 var _jt: AnimationTree
-var _w := {walk = 0.0, gallop = 0.0, lead = 0.0, j_walk = 0.0, cruise = 0.0, push = 0.0, whip = 0.0, restrain = 0.0}
+var _w := {walk = 0.0, gallop = 0.0, lead = 0.0, j_walk = 0.0, cruise = 0.0, push = 0.0, whip = 0.0, restrain = 0.0, celebrate = 0.0}
+var _style := 0.0                 ## 個性與狀態的疊加量；特殊動作期間淡出
+var _sweat := -1.0
+var _breath := 0.0
 var _run := {stumble = 0.0, jump = 0.0, start = 0.0, act = 0.0, unseat = 0.0}
 var _gait_prev: Gait = Gait.STAND
 var _act_t := 0.0
@@ -208,6 +212,7 @@ func refresh(delta: float) -> void:
 	var k := 1.0 - exp(-delta * 8.0)
 	_to("walk", moving, k); _to("gallop", run, k); _to("j_walk", moving, k); _to("cruise", run, k)
 	_to("push", jockey == Jockey.PUSH, k); _to("whip", jockey == Jockey.WHIP, k); _to("restrain", jockey == Jockey.RESTRAIN, k)
+	_to("celebrate", jockey == Jockey.CELEBRATE, k)
 	_change_lead(run)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "gallop"]: _ht["parameters/seek_%s/seek_request" % s] = t
@@ -217,15 +222,34 @@ func refresh(delta: float) -> void:
 	_actions(delta)
 	var free: float = 1.0 - _run.act   # 倒地時不疊加頭頸姿勢，以免穿地
 	_ht["parameters/head/add_amount"] = clampf(head_height, -1, 1) * free; _ht["parameters/look/add_amount"] = clampf(look, -1, 1) * free; _ht["parameters/ears/add_amount"] = clampf(ears, -1, 1)
+	var tired := _add_style(delta, t)
 	_ht.advance(delta)
 	_jt["parameters/seek_walk/seek_request"] = t; _jt["parameters/seek_ride/seek_request"] = t
-	for n in ["j_walk", "cruise", "push", "whip", "restrain"]: _jt["parameters/%s/blend_amount" % n] = _w[n]
+	for n in ["j_walk", "cruise", "push", "whip", "restrain", "celebrate"]: _jt["parameters/%s/blend_amount" % n] = _w[n]
 	_jt.advance(delta)
-	var r := Vector3(0, 0, lean * LEAN_MAX * free)
+	var r := Vector3(0, 0, lean * LEAN_MAX * free + tired * .032 * sin((stride_phase - .15) * TAU))
 	horse_skel.rotation = r; jockey_skel.rotation = Vector3.ZERO if _unseated else r
+	jockey_skel.position.y = 0.0 if _unseated else -_drop
 	if absf(dirt - _dirt) > 0.01:
 		_dirt = dirt; horse_mat.set_shader_parameter("dirt", dirt); jockey_mat.set_shader_parameter("dirt", dirt)
 	if not _unseated: _update_reins()
+
+var _drop := 0.0
+## 抬膝、出力、疲勞疊加在奔跑上。回傳疲勞的動作強度
+func _add_style(delta: float, t: float) -> float:
+	var busy: float = maxf(maxf(_run.stumble, _run.jump), maxf(_run.start, _run.act))
+	_style = move_toward(_style, 1.0 if gait == Gait.GALLOP or gait == Gait.CANTER else 0.0, delta / 0.35) if delta > 0.0 else float(gait == Gait.GALLOP or gait == Gait.CANTER)
+	var w: float = _style * _w.gallop * (1.0 - busy); var kn := clampf(knee_action * 2.0 - 1.0, -1.0, 1.0) * w; var ti := smoothstep(.55, 1.0, fatigue) * w; var ef := smoothstep(.30, .95, effort) * w * (1.0 - .45 * ti)
+	_ht["parameters/knee/add_amount"] = kn; _ht["parameters/effort/add_amount"] = ef; _ht["parameters/fatigue/add_amount"] = ti; _drop = ef * EFFORT_DROP + ti * FATIGUE_DROP
+	for q in [["knee_high", kn > 0.0], ["knee_low", kn < 0.0], ["effort_c", ef > 0.0], ["fatigue_c", ti > 0.0]]:
+		if q[1]: _ht["parameters/seek_%s/seek_request" % q[0]] = t; _ht["parameters/lead_%s/blend_amount" % q[0]] = _w.lead
+	# 汗水與呼吸。奔跑時一步呼吸一次；停下後越累喘得越快
+	var sw := smoothstep(.15, .95, fatigue)
+	if absf(sw - _sweat) > .01: _sweat = sw; horse_mat.set_shader_parameter("sweat", sw)
+	if _w.gallop > .5: _breath = stride_phase + .45
+	else: _breath = fposmod(_breath + delta * lerpf(.25, 1.9, fatigue), 1.0)
+	horse_mat.set_shader_parameter("breath", (.5 + .5 * sin(_breath * TAU)) * lerpf(.25, 1.0, maxf(fatigue, effort * .5)))
+	return ti
 
 ## 飛躍換腳：等到四腳騰空（相位 0.70 之後）才換，落地前換完，蹄子不會在地上滑
 func _change_lead(run: bool) -> void:
@@ -243,7 +267,10 @@ func _update_reins() -> void:
 	var hd := horse_skel.transform * horse_skel.get_bone_global_pose(_head)
 	for i in 2:
 		var a := hd * (BIT * Vector3(1 - 2 * i, 1, 1)); var hp := jockey_skel.transform * jockey_skel.get_bone_global_pose(_hands[i])
-		var b := hp * Vector3(0, -0.045, 0.0); var d := b - a
+		var b := hp * Vector3(0, -0.045, 0.0)
+		if i == 1 and _w.whip + _w.celebrate > 0.0:   # 揮鞭或舉手慶祝時，兩條韁繩都交到左手
+			var lh := jockey_skel.transform * jockey_skel.get_bone_global_pose(_hands[0]); b = b.lerp(lh * Vector3(-0.03, -0.045, 0.0), minf((_w.whip + _w.celebrate) * 2.0, 1.0))
+		var d := b - a
 		_reins[i].transform = Transform3D(Basis.looking_at(d, Vector3.UP) * Basis.from_scale(Vector3(1, 1, d.length())), (a + b) * 0.5)
 
 func _part(path: String, mat: Material) -> Array:
@@ -279,6 +306,14 @@ func _horse_graph() -> AnimationNodeBlendTree:
 	for q in [["seek_walk", "c_walk"], ["seek_gallop", "lead"], ["seek_stumble", "s_lead"], ["seek_jump", "j_lead"], ["seek_start", "g_lead"], ["seek_act", "c_act"]]: g.add_node(q[0], AnimationNodeTimeSeek.new()); g.connect_node(q[0], 0, q[1])
 	_chain(g, [["idle"], ["walk", "seek_walk"], ["gallop", "seek_gallop"], ["stumble", "seek_stumble"], ["jump", "seek_jump"], ["start", "seek_start"], ["act", "seek_act"]])
 	var prev := "act"
+	# 抬膝（高、低）、出力、疲勞：各有左右領先腳兩段
+	for n in ["knee_high", "knee_low", "effort_c", "fatigue_c"]:
+		var c: String = n.trim_suffix("_c")
+		for s in ["L", "R"]: g.add_node("c_%s_%s" % [n, s], _anim("%s_%s" % [c, s]))
+		g.add_node("lead_" + n, AnimationNodeBlend2.new()); g.connect_node("lead_" + n, 0, "c_%s_L" % n); g.connect_node("lead_" + n, 1, "c_%s_R" % n)
+		g.add_node("seek_" + n, AnimationNodeTimeSeek.new()); g.connect_node("seek_" + n, 0, "lead_" + n)
+	g.add_node("knee", AnimationNodeAdd3.new()); g.connect_node("knee", 0, "seek_knee_low"); g.connect_node("knee", 1, prev); g.connect_node("knee", 2, "seek_knee_high"); prev = "knee"
+	for n in ["effort", "fatigue"]: g.add_node(n, AnimationNodeAdd2.new()); g.connect_node(n, 0, prev); g.connect_node(n, 1, "seek_%s_c" % n); prev = n
 	for q in [["head", "add_head_low", "add_head_high"], ["look", "add_look_left", "add_look_right"], ["ears", "add_ears_back", "add_ears_fwd"]]:
 		g.add_node(q[0], AnimationNodeAdd3.new()); g.add_node(q[1], _anim(q[1])); g.add_node(q[2], _anim(q[2]))
 		g.connect_node(q[0], 0, q[1]); g.connect_node(q[0], 1, prev); g.connect_node(q[0], 2, q[2]); prev = q[0]
@@ -286,10 +321,10 @@ func _horse_graph() -> AnimationNodeBlendTree:
 
 func _jockey_graph() -> AnimationNodeBlendTree:
 	var g := AnimationNodeBlendTree.new(); g.add_node("idle", _anim("ride_idle")); g.add_node("c_walk", _anim("ride_walk"))
-	for n in ["cruise", "push", "whip", "restrain"]: g.add_node("c_" + n, _anim("ride_" + n))
-	_chain(g, [["c_cruise"], ["push", "c_push"], ["whip", "c_whip"], ["restrain", "c_restrain"]])
+	for n in ["cruise", "push", "whip", "restrain", "celebrate"]: g.add_node("c_" + n, _anim("ride_" + n))
+	_chain(g, [["c_cruise"], ["push", "c_push"], ["whip", "c_whip"], ["restrain", "c_restrain"], ["celebrate", "c_celebrate"]])
 	_un_node = _anim("unseat_L"); g.add_node("c_unseat", _un_node); 
 	for n in ["stumble", "jump", "start"]: g.add_node("c_" + n, _anim("ride_" + n))
-	for q in [["seek_walk", "c_walk"], ["seek_ride", "restrain"], ["seek_stumble", "c_stumble"], ["seek_jump", "c_jump"], ["seek_start", "c_start"], ["seek_unseat", "c_unseat"]]: g.add_node(q[0], AnimationNodeTimeSeek.new()); g.connect_node(q[0], 0, q[1])
+	for q in [["seek_walk", "c_walk"], ["seek_ride", "celebrate"], ["seek_stumble", "c_stumble"], ["seek_jump", "c_jump"], ["seek_start", "c_start"], ["seek_unseat", "c_unseat"]]: g.add_node(q[0], AnimationNodeTimeSeek.new()); g.connect_node(q[0], 0, q[1])
 	_chain(g, [["idle"], ["j_walk", "seek_walk"], ["cruise", "seek_ride"], ["j_stumble", "seek_stumble"], ["j_jump", "seek_jump"], ["j_start", "seek_start"], ["unseat", "seek_unseat"]])
 	g.connect_node("output", 0, "unseat"); return g
