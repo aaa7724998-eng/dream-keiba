@@ -11,11 +11,11 @@ for sd, s in (('L', 1), ('R', -1)):
           ('UpperArm.' + sd, 'Chest', (.165 * s, 1.32, -.005)), ('ForeArm.' + sd, 'UpperArm.' + sd, (.215 * s, 1.07, -.005)), ('Hand.' + sd, 'ForeArm.' + sd, (.235 * s, .84, .01))]
 J.append(('Whip', 'Hand.R', (-.235, .80, .03)))
 NAMES = [j[0] for j in J]; JOINTS = [(n, NAMES.index(p) if p else -1, q) for n, p, q in J]; POS = {n: np.array(q, float) for n, _, q in J}
-# 分區：0 勝負服 1 袖 2 白褲 3 靴 4 膚 5 帽 6 護目鏡 7 手套 8 鞭
+# 分區：0 勝負服 1 袖 2 白褲 3 靴 4 膚 5 帽 6 護目鏡（戴上）7 手套 8 鞭 9 臉 10 護目鏡（推到帽上）11、12 各自的鬆緊帶 13 下巴帶
 def prims():
     P = [Loft((0, .80, 0), (0, 1.40, 0), [(0, 0, .07, .09, .10), (.12, 0, .10, .125, .150), (.3, 0, .095, .10, .130), (.55, 0, .105, .105, .150), (.78, 0, .10, .11, .175), (.93, -.0, .07, .08, .14), (1., 0, .045, .05, .06)], [(.12, 'Hips'), (.32, 'Spine'), (.5, 'Spine'), (.68, 'Chest')], .05),
          Loft((0, 1.34, -.01), (0, 1.47, .01), [(0, 0, .055, .055, .055), (1., 0, .052, .052, .05)], [(.2, 'Chest'), (.6, 'Neck')], .03),
-         Loft((0, 1.39, .025), (0, 1.62, .015), [(0, 0, .055, .05, .045), (.2, .0, .088, .078, .065), (.5, 0, .098, .10, .078), (.8, 0, .08, .09, .068), (1., 0, .03, .03, .03)], 'Head', .02)]
+         Loft((0, 1.39, .025), (0, 1.62, .015), [(0, 0, .052, .05, .036), (.2, .0, .088, .078, .056), (.5, 0, .098, .10, .074), (.8, 0, .08, .09, .068), (1., 0, .03, .03, .03)], 'Head', .02)]
     for s, sd in ((1, 'L'), (-1, 'R')):
         def seg(a, b, rows, bone, k): P.append(Loft(np.array(a) * [s, 1, 1], np.array(b) * [s, 1, 1], rows, bone + '.' + sd, k))
         seg((.085, .86, 0), (.085, .45, .005), [(0, 0, .085, .10, .080), (.4, 0, .080, .078, .072), (.85, 0, .056, .054, .052), (1., 0, .054, .050, .050)], 'Thigh', .04)
@@ -25,6 +25,13 @@ def prims():
         seg((.215, 1.08, -.005), (.235, .85, .01), [(0, 0, .043, .043, .043), (.4, 0, .043, .043, .040), (.93, 0, .029, .029, .029), (1., 0, .024, .024, .026)], 'ForeArm', .03)
         seg((.235, .855, .01), (.235, .76, .03), [(0, 0, .024, .026, .022), (.5, 0, .036, .034, .026), (1., 0, .024, .024, .020)], 'Hand', .02)
     return P
+def face_prims(P):      # 臉部細節只用來取形，不佔骨骼
+    q = [P[2]]
+    def dot(x, y, z, r, k, h=0., rz=None): q.append(Loft((x, y - .004 - h, z), (x, y + .004 + h, z), [(0, 0, rz or r, rz or r, r), (1., 0, rz or r, rz or r, r)], 'Head', k))
+    q.append(Loft((0, 1.527, .112), (0, 1.490, .131), [(0, 0, .008, .012, .008), (.6, 0, .010, .014, .0105), (1., 0, .0095, .012, .0125)], 'Head', .014))      # 鼻
+    dot(0, 1.424, .098, .017, .03)      # 下巴
+    for s in (1, -1): dot(.013 * s, 1.490, .118, .0062, .010); dot(.043 * s, 1.488, .086, .017, .035); dot(.030 * s, 1.538, .106, .009, .018); dot(.006 * s, 1.4595, .1140, .0055, .010); dot(.006 * s, 1.449, .1130, .0063, .011); dot(.014 * s, 1.4545, .1090, .0055, .012); dot(.038 * s, 1.440, .055, .014, .04)
+    return q
 def build(tris=1900):
     P = prims(); V, N, F = polygonize(P, (0, -.02, -.16), (.32, 1.70, .20), .0085, tris); W = skin(P, V, NAMES, .015); m = Mesh(NAMES); A = ao(P, V, N)
     mid = np.abs(V[:, 0]) < .008
@@ -35,20 +42,33 @@ def build(tris=1900):
     pt[of == 0] = 0; pt[of == 1] = 0; pt[of == 2] = 4
     pt[body & (lim == 0)] = 2; pt[body & (lim == 1)] = 2; pt[body & (lim == 2)] = 3
     pt[body & ((lim == 3) | (lim == 4))] = 1; pt[body & (lim == 5)] = 7
-    ang = np.arctan2(V[:, 0], V[:, 2]) / np.pi
+    ang = np.arctan2(V[:, 0], V[:, 2]) / np.pi; c0 = np.array([0, 1.52, .02]); dc = c - c0; el = np.arctan2(dc[:, 1], np.hypot(dc[:, 0], dc[:, 2])); az = np.abs(np.arctan2(dc[:, 0], dc[:, 2]))
+    pt[(of == 2) & (((az < 1.45) & (el > -.85) & (el < .25)) | (el > .35))] = -1      # 由臉與帽蓋住，不必畫
     for p in range(8):
         if (pt == p).any():
             u, inv = np.unique(F[pt == p], return_inverse=True); vt = (V[u, 1] - .93) / .45 if p != 1 else (V[u, 1] - .85) / .47
             m.add(V[u], N[u], inv.reshape(-1, 3), W[u], p, np.stack([ang[u], vt], 1), ao=A[u])
     # 帽（帽殼 + 帽簷）、護目鏡
-    hd = P[2:3]; c0 = np.array([0, 1.52, .02])
+    hd = P[2:3]
     def patch(a0, a1, e0, e1, na, ne, off, part, brim=False):
         a, e = np.meshgrid(np.linspace(a0, a1, na), np.linspace(e0, e1, ne), indexing='ij'); a = a.ravel(); e = e.ravel()
+        if e0 == -.18: q = np.clip((np.abs(a - np.pi) - 1.45) / .75, 0, 1); e = e1 + (e - e1) * (1 - .62 * q * q * (3 - 2 * q))      # 帽側往臉的方向收高
         d = np.stack([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)], 1); X = drape(hd, np.tile(c0, (len(a), 1)), d, off, .3); n = d.copy()
         if brim: X = c0 + d * np.linalg.norm(X - c0, axis=1, keepdims=True); X[:, 2] += np.where(e < .16, .045, 0) * np.cos(a); n = d + [0, .6, 0]; n /= np.linalg.norm(n, axis=1, keepdims=True)
         m.add(X, n, orient(X, grid_faces(na, ne), n), m.rigid(len(X), 'Head'), part, np.stack([a / np.pi, e / 1.6], 1))
-    patch(-np.pi, np.pi, .22, np.pi / 2, 17, 6, .022, 5);
-    patch(.95, 2 * np.pi - .95, -.18, .22, 13, 2, .022, 5); patch(-1.0, 1.0, .10, .24, 9, 3, .024, 5, True); patch(-.95, .95, -.10, .14, 9, 3, .014, 6)
+    patch(-np.pi, np.pi, .22, np.pi / 2, 25, 8, .022, 5);
+    patch(.95, 2 * np.pi - .95, -.18, .22, 17, 3, .022, 5); patch(-1.0, 1.0, .10, .24, 13, 3, .024, 5, True)
+    patch(-1.02, 1.02, -.145, .115, 15, 4, .0215, 6); patch(-.80, .80, .40, .66, 13, 4, .034, 10)
+    patch(.98, 2 * np.pi - .98, -.045, .035, 17, 2, .0255, 11); patch(.78, 2 * np.pi - .78, .47, .56, 17, 2, .0245, 12)
+    # 臉：中央較密的格子，五官形狀取自 face_prims，顏色由著色器畫
+    fp = face_prims(P); u = np.linspace(-1, 1, 25); a, e = np.meshgrid(1.62 * np.sign(u) * np.abs(u) ** 1.45, np.concatenate([np.linspace(-1.0, -.62, 4), np.linspace(-.55, .10, 13), [.24]]), indexing='ij'); a = a.ravel(); e = e.ravel()
+    d = np.stack([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)], 1); X = drape(fp, np.tile(c0, (len(a), 1)), d, .0008, .3); n = grad(fp, X, .006) * .42 + grad(hd, X) * .58 + [0, .12, 0]; n /= np.linalg.norm(n, axis=1, keepdims=True)      # 法線取柔和，避免頂光下鼻與顴骨下方整塊變暗
+    m.add(X, n, orient(X, grid_faces(25, 18), n), m.rigid(len(X), 'Head'), 9, np.stack([X[:, 0], X[:, 1] - 1.5], 1) * 10, ao=ao(P, X, n) * (1 - .6 * (1 - ao(fp, X, n)) * np.clip(1.3 - np.abs(a), 0, 1)))
+    # 帽頂扣、下巴帶
+    la, lo = np.meshgrid(np.linspace(0, np.pi / 2, 3), np.linspace(0, 2 * np.pi, 9), indexing='ij'); la = la.ravel(); lo = lo.ravel(); d = np.stack([np.sin(la) * np.cos(lo), np.cos(la), np.sin(la) * np.sin(lo)], 1); top = drape(hd, c0[None], np.array([[0, 1., 0]]), .020, .3)[0]
+    X = top + d * [.011, .007, .011]; m.add(X, d, orient(X, grid_faces(3, 9), d), m.rigid(len(X), 'Head'), 5, np.tile([.5, 1.], (len(X), 1)))
+    th = np.linspace(-1.95, 1.95, 17); z = np.repeat([.034, .046], 17); th = np.tile(th, 2); O = np.stack([th * 0, th * 0 + 1.475, z + .030 * np.cos(th / 1.3)], 1); d = np.stack([np.sin(th), -np.cos(th), th * 0], 1); X = drape(fp, O, d, .0032, .3); n = grad(fp, X)
+    m.add(X, n, orient(X, grid_faces(2, 17), n), m.rigid(len(X), 'Head'), 13)
     # 鞭
     a = np.array([-.235, .84, .03]); b = np.array([-.235, .28, .03]); th = np.arange(4) * np.pi / 2; ring = np.stack([np.cos(th), 0 * th, np.sin(th)], 1)
     X = np.concatenate([a + ring * .008, b + ring * .006, b + [0, -.09, 0] + ring * [.004, 0, .016]]); n = np.tile(ring, (3, 1)); i = np.arange(12).reshape(3, 4)

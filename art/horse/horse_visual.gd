@@ -93,6 +93,9 @@ var _arm_tracks: Array[String] = []
 var _reins: Array[MeshInstance3D] = []
 var _head := -1
 var _hands: Array[int] = []
+var goggles := true               ## 護目鏡：true 戴上（比賽），false 推到帽上（亮相、賽後）
+var smile := 0.0                  ## 騎師的笑容 0 到 1
+var _goggles := true; var _smile := 0.0
 var _dirt := -1.0
 static var _rein_mesh: BoxMesh
 static var _rein_mat: StandardMaterial3D
@@ -123,6 +126,11 @@ func set_horse_look(coat: Color, points: Color, hair: Color, dark_points: float,
 func set_silks(number: int, cloth: Color, a: Color, b: Color, cap: Color, pattern: int, sleeve_stripe := false) -> void:
 	horse_mat.set_shader_parameter("number", number); horse_mat.set_shader_parameter("cloth", cloth)
 	for p in [["silk", a], ["silk2", b], ["cap", cap], ["pattern", pattern], ["sleeve_stripe", sleeve_stripe]]: jockey_mat.set_shader_parameter(p[0], p[1])
+
+## 騎師長相由種子決定：膚色、髮色、眉毛、鬍渣
+func set_face(seed_: int) -> void:
+	var r := RandomNumberGenerator.new(); r.seed = seed_; var tone := r.randf(); var hair := Color(.035, .026, .021).lerp(Color(.20, .11, .055), pow(r.randf(), 3.0))
+	for p in [["skin", Color(.86, .64, .50).lerp(Color(.55, .35, .24), tone * tone)], ["hair", hair], ["iris", Color(.13, .065, .03).lerp(Color(.24, .15, .07), r.randf())], ["brow", r.randf()], ["stubble", maxf(r.randf() * 1.6 - .8, 0.0)]]: jockey_mat.set_shader_parameter(p[0], p[1])
 
 ## 位移由玩法端控制；若玩法端只給速度，可用這個推進相位。
 func advance_phase(delta: float) -> void:
@@ -244,6 +252,8 @@ func refresh(delta: float) -> void:
 	elif _w.wave == 0.0: _wave_t = 0.0
 	if not _unseated and _whip_on == wv: _whip_on = not wv; jockey_mat.set_shader_parameter("whip", _whip_on)
 	_change_lead(run or gait == Gait.CANTER)
+	if goggles != _goggles: _goggles = goggles; jockey_mat.set_shader_parameter("goggles", goggles)
+	if absf(smile - _smile) > .01: _smile = smile; jockey_mat.set_shader_parameter("smile", smile)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "trot", "canter", "gallop"]:      # 上層完全蓋住時不必更新下層
 		if _w[s] > 0.0 and (s == "gallop" or _w.gallop < 1.0): _ht["parameters/seek_%s/seek_request" % s] = t

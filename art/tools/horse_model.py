@@ -14,6 +14,8 @@ for sd, s in (('L', 1), ('R', -1)):
         for n, q in ch: J.append((n + '.' + sd, p, (q[0] * s, q[1], q[2]))); p = n + '.' + sd
 NAMES = [j[0] for j in J]; JOINTS = [(n, NAMES.index(p) if p else -1, q) for n, p, q in J]; POS = {n: np.array(q, float) for n, _, q in J}
 
+HA = np.array([0, 1.925, 1.13]); HD = np.array([0, -.455, .42]) / np.hypot(.455, .42); HN = np.array([0, .42, .455]) / np.hypot(.455, .42); HL = .6192
+def hp(t, n, x=0.): return HA + HD * HL * t + HN * n + [x, 0, 0]      # 頭部座標：t 由頂到唇，n 朝臉的正面
 def prims():
     P = [Loft((0, 1.27, -.92), (0, 1.27, .80), [  # 軀幹：臀、腰、胸
         (.0, .02, .03, .10, .05), (.05, .02, .13, .20, .16), (.14, .0, .245, .25, .235), (.26, .0, .265, .24, .265), (.38, .0, .235, .235, .245),
@@ -25,6 +27,13 @@ def prims():
     P.append(Loft((0, 1.925, 1.13), (0, 1.47, 1.55), [  # 頭
         (.0, -.02, .05, .06, .055), (.10, -.03, .085, .125, .085), (.28, -.03, .098, .155, .100), (.42, -.03, .090, .135, .084), (.60, -.03, .078, .095, .060),
         (.78, -.03, .068, .072, .053), (.90, -.035, .064, .070, .058), (.97, -.04, .052, .060, .050), (1.01, -.045, .025, .035, .03)], 'Head', .05, p=2.3))
+    def knob(t0, n0, x0, t1, n1, x1, r, k): a, b = hp(t0, n0, x0), hp(t1, n1, x1); P.append(Loft(a, b, [(0, 0, r * .7, r * .7, r * .7), (.5, 0, r, r, r), (1., 0, r * .7, r * .7, r * .7)], 'Head', k))
+    knob(.93, -.088, 0, .97, -.086, 0, .020, .03)                                   # 下巴
+    for s in (1, -1):
+        knob(.20, .044, .062 * s, .33, .052, .066 * s, .017, .03)                    # 眉骨
+        knob(.36, -.004, .074 * s, .58, -.020, .054 * s, .010, .03)                  # 顴嵴
+        knob(.16, -.095, .058 * s, .30, -.110, .056 * s, .042, .05)                  # 咬肌
+        knob(.885, .004, .043 * s, .955, -.012, .044 * s, .015, .025)                # 鼻翼
     sc, hu, ra, ca, pa, ho = [np.array(q) for _, q in FORE]
     def seg(a, b, rows, bone, k): P.append(Loft(a, b, rows, bone, k))
     for s, sd in ((1, 'L'), (-1, 'R')):
@@ -47,6 +56,7 @@ def prims():
     return P
 
 # 材質分區：0 毛皮與蹄 2 鬃尾 3 眼 4 號碼布 5 皮具 6 鞍 7 蹄鐵以外的深色（鼻孔）
+skin_ao = ao
 class Mesh:
     def __init__(s, names): s.names = names; s.d = {k: [] for k in ('V', 'N', 'uv', 'uv2', 'col', 'W', 'F')}; s.n = 0
     def add(s, V, N, F, W, part, uv=None, uv2=None, g=0., b=0., ao=1.):
@@ -82,8 +92,8 @@ def lock(m, pts, r, bones, part=2, sides=4, flat=.45, side=(1, 0, 0)):
     uv = np.stack([np.tile(np.arange(sides) / sides, n), np.repeat(np.linspace(0, 1, n), sides)], 1)
     m.add(V, N, orient(V, F, N), W, part, uv, ao=np.repeat(np.linspace(.75, 1, n), sides))
 
-def build(tris=5200):
-    P = prims(); V, N, F = polygonize(P, (0, -.03, -1.12), (.42, 2.16, 1.72), .0105, tris); m = Mesh(NAMES)
+def build(tris=5300):
+    P = prims(); V, N, F = polygonize(P, (0, -.03, -1.12), (.42, 2.16, 1.72), .0105, tris, lambda V: .25 + .5 * ((V[:, 2] > 1.05) & (V[:, 1] > 1.40))); m = Mesh(NAMES)
     y, z = V[:, 1], V[:, 2]; W = skin(P, V, NAMES)
     mid = np.abs(V[:, 0]) < .012  # 中線兩側腿骨權重取平均
     for a, n in enumerate(NAMES):
@@ -108,37 +118,76 @@ def build(tris=5200):
         pts = [(x, drape(P, np.array([[0, 1.27, z0]]), np.array([[np.sin(x), np.cos(x), 0]]), .03 + h * (1 - abs(x) / .6))[0]) for x in np.linspace(-.6, .6, 7)]
         lock(m, [p for _, p in pts], [.012, .018, .022, .024, .022, .018, .012], [{'Chest': 1. if z0 > 0 else .35, 'Body': 0. if z0 > 0 else .65}] * 7, 6, 4, .9, (0, 0, 1))
     # 籠頭：鼻革、額革、頰革
-    hd = P[2]; nax = hd.n
+    hd = P[2]; PH = P[2:3] + [q for q in P[3:] if q.bones[0][1] == 'Head']      # 頭部含眉骨、鼻翼等
     def ring(t, tilt, w):
-        th = np.linspace(0, 2 * np.pi, 13); O = []; D = []
-        for e in (-w, w):
+        th = np.linspace(0, 2 * np.pi, 25); O = []; D = []
+        for e in (-w, 0, w):
             for a in th: O.append(hd.a + hd.d * hd.L * (t + e + tilt * np.cos(a)) + hd.n * -.03); D.append(np.array([np.sin(a), 0, 0]) + hd.n * np.cos(a))
-        strip(np.array(O), np.array(D), (2, 13), .006, 5, wb=m.rigid(26, 'Head'), P=P[2:3])
-    ring(.62, .0, .016); ring(.13, .05, .014)
+        strip(np.array(O), np.array(D), (3, 25), .007, 5, wb=m.rigid(75, 'Head'), P=PH)
+    ring(.60, .0, .014); ring(.125, .045, .013)
+    def shell(rings, part, g=0., ao=1., uv=None, out=None, close=True, rim=False):      # rim：最外圈法線與皮膚一致
+             # 由多圈點連成的曲面，法線取平均
+        X = np.array(rings); a, b = X.shape[:2]; X = X.reshape(-1, 3); f = grid_faces(a, b); f = orient(X, f, np.tile(out, (len(X), 1))); n = np.zeros_like(X); c = np.cross(X[f[:, 1]] - X[f[:, 0]], X[f[:, 2]] - X[f[:, 0]])
+        for k in range(3): np.add.at(n, f[:, k], c)
+        n = n.reshape(a, b, 3)
+        if close: q = n[:, 0] + n[:, -1]; n[:, 0] = q; n[:, -1] = q
+        n = n.reshape(-1, 3); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        ao = np.repeat(np.broadcast_to(ao, a), b).astype(float)
+        if rim: ao[-3 * b:] *= skin_ao(P, X[-3 * b:], grad(PH, X[-3 * b:]))
+        if rim: n[-b:] = grad(PH, X[-b:]); q = n[-2 * b:-b] + grad(PH, X[-2 * b:-b]); n[-2 * b:-b] = q / np.linalg.norm(q, axis=1, keepdims=True)
+        m.add(X, n, f, m.rigid(len(X), 'Head'), part, uv, np.stack([X[:, 0], X[:, 0] * 0], 1), g=np.repeat(np.broadcast_to(g, a), b), ao=ao)
     for s in (1, -1):
-        ts = np.linspace(.15, .80, 7); O = []; D = []
+        ts = np.linspace(.14, .775, 12); O = []; D = []
         for e in (-.008, .008):
-            for t in ts: O.append(hd.a + hd.d * hd.L * t + hd.n * (-.055 + e + .01 * t)); D.append([s, 0, 0])
-        strip(np.array(O), np.array(D, float), (2, 7), .006, 5, wb=m.rigid(14, 'Head'))
-        # 眼、鼻孔
-        for t, no, rad, part, sink in ((.30, .035, (.017, .021, .026), 3, .008), (.93, -.010, (.007, .012, .017), 7, .003)):
-            c = drape(P, (hd.a + hd.d * hd.L * t + hd.n * no)[None], np.array([[s, 0, 0.]]), -sink)[0]
-            la, lo = np.meshgrid(np.linspace(0, np.pi, 5), np.linspace(0, 2 * np.pi, 9), indexing='ij'); la = la.ravel(); lo = lo.ravel()
-            n = np.stack([np.cos(la), np.sin(la) * np.cos(lo), np.sin(la) * np.sin(lo)], 1); R = np.stack([[1, 0, 0], hd.n, hd.d]); nn = n @ R; X = c + (n * rad) @ R
-            fc2 = orient(X, grid_faces(5, 9), nn); m.add(X, nn, fc2, m.rigid(len(X), 'Head'), part)
+            for t in ts: O.append(hp(t, -.058 + e + .032 * max(t - .3, 0) / .5)); D.append([s, 0, 0])
+        strip(np.array(O), np.array(D, float), (2, 12), .006, 5, wb=m.rigid(24, 'Head'), P=PH)
+        side = lambda t, n, off: drape(PH, hp(t, n)[None], np.array([[s, 0, 0.]]), off)[0]
+        # 銜鐵環
+        c = side(.808, -.026, .010); th = np.linspace(0, 2 * np.pi, 13); shell([[c + (HD * np.cos(a) + HN * np.sin(a)) * (.021 + .0035 * np.cos(b)) + np.array([s, 0, 0]) * .0035 * np.sin(b) for a in th] for b in np.linspace(0, 2 * np.pi, 5)[::-1]], 8, out=[s, 0, 0])
+        # 眼球：露出的部分為球面，UV 以眼角為 ±1
+        c = side(.292, .022, -.0165); R = .0265; th = np.linspace(0, 2 * np.pi, 17); la = np.linspace(.02, 1.25, 6); ax = np.array([s * .97, 0, 0]) + HD * .10 + HN * .22; ax /= np.linalg.norm(ax); eu = HD - ax * (HD @ ax); eu /= np.linalg.norm(eu); ev = HN - ax * (HN @ ax) - eu * (HN @ eu); ev /= np.linalg.norm(ev)
+        dv = np.array([[eu * np.sin(l) * np.cos(a) + ev * np.sin(l) * np.sin(a) + ax * np.cos(l) for a in th] for l in la]); X = (c + dv * R).reshape(-1, 3); dv = dv.reshape(-1, 3)
+        m.add(X, dv, orient(X, grid_faces(6, 17), dv), m.rigid(len(X), 'Head'), 3, np.stack([dv @ eu, dv @ ev], 1))
+        # 眼瞼：杏形開口，由眼球表面過渡到臉
+        def lid(a, k, lift):
+            u, v = np.cos(a), np.sin(a); x = .0235 * k * u; y = (.0150 if v > 0 else .0115) * (abs(v) ** 1.25) * np.sign(v) * (k + .15 * (k - 1)) - .0025 * u; q = min(np.hypot(x, y) / R, .97); return c + eu * x + ev * y + ax * (np.sqrt(1 - q * q) * R + lift)
+        r0 = [lid(a, 1., -.0015) for a in th]; r1 = [lid(a, 1.03, .0022) for a in th]; r2 = [lid(a, 1.22, .0030) for a in th]; r3 = []
+        for a in th:
+            p = c + eu * .0235 * 1.95 * np.cos(a) + ev * (.030 if np.sin(a) > 0 else .025) * np.sin(a); o = np.array([0, p[1], p[2]]); r3.append(drape(PH, o[None], np.array([[s, 0, 0.]]), -.0030)[0])
+        shell([r0, r1, r2, [a * .55 + b * .45 for a, b in zip(r2, r3)], r3], 0, (1., .95, .30, 0., 0.), (.25, .45, .85, 1., 1.), out=ax, rim=True)
+        # 鼻孔：逗號形的深色凹面，外圍一圈鼻翼
+        g = [];
+        for k, off in ((0., .0016), (.80, .0020), (1.0, .0038), (1.35, .0028), (1.75, -.0025)):
+            g.append([side(.922 + (.0215 * k * np.cos(a) + .004 * np.sin(a)) / HL, -.004 - .010 * k * np.cos(a) * .55 + (.0125 - .0045 * np.cos(a)) * k * np.sin(a), off) for a in th])
+        shell(g[:3], 7, out=[s, 0, 0]); shell(g[2:], 0, (1., .9, .75), (.45, .9, 1.), out=[s, 0, 0], rim=True)
     # 鬃毛
     nk = P[1]; nb = [(.04, 'Chest'), (.22, 'Neck1'), (.42, 'Neck1'), (.55, 'Neck2'), (.7, 'Neck2'), (.8, 'Neck3'), (.93, 'Neck3'), (1.03, 'Head')]
-    ts = np.linspace(.24, 1.0, 25); X = []; Wm = []; UVm = []
-    for i, t in enumerate(ts):
-        o, up, dn, w = nk.f(t); c = nk.a + nk.d * nk.L * t + nk.n * o; bw = np.zeros(len(NAMES)); ln = 1.25 + .16 * np.sin(i * 1.9) + .1 * np.sin(i * 4.3)
+    def bone(t):
+        bw = np.zeros(len(NAMES)); t = max(t, nb[0][0])
         for (t0, b0), (t1, b1) in zip(nb[:-1], nb[1:]):
-            if t0 <= t <= t1 or (t < nb[0][0] and t0 == nb[0][0]):
-                q = np.clip((t - t0) / (t1 - t0), 0, 1); bw[NAMES.index(b0)] += 1 - q; bw[NAMES.index(b1)] += q; break
-        for j, a in enumerate((.10, .0, -.30, -.62, -1.0)):
-            a *= ln if j > 1 else 1.; e = (-.012, .014, .024, .022, .003)[j]
-            X.append(drape(P[:3], c[None], np.array([[np.sin(a), 0, 0]]) + nk.n * np.cos(a), e)[0]); Wm.append(bw); UVm.append((i / 3., j / 4))
-    X = np.array(X); Nn = grad(P[:3], X); m.add(X, Nn, orient(X, grid_faces(25, 5), Nn), np.array(Wm), 2, np.array(UVm), ao=.95)
-    for x in (-.025, 0, .025): lock(m, [(x * .5, 1.985, 1.13), (x, 1.985, 1.185), (x * 1.3, 1.915, 1.255), (x * 1.2, 1.835, 1.315)], [.02, .022, .018, .004], [{'Head': 1}] * 4, 2, 4, .4)
+            if t0 <= t <= t1: q = (t - t0) / (t1 - t0); bw[NAMES.index(b0)] += 1 - q; bw[NAMES.index(b1)] += q; break
+        return bw
+    def neck(t, a, off): o = nk.f(t)[0]; c = nk.a + nk.d * nk.L * t + nk.n * o; return drape(PN, c[None], np.array([[np.sin(a), 0, 0]]) + nk.n * np.cos(a), off)[0]
+    PN = P[:3]; ts = np.linspace(.22, 1.0, 20); an = (.13, .0, -.28, -.55); X = []; Wm = []; UVm = []      # 底層貼頸，外層為一束束的鬃毛
+    for i, t in enumerate(ts):
+        for j, a in enumerate(an): X.append(neck(t, a, (-.012, .016, .018, .004)[j])); Wm.append(bone(t)); UVm.append((i * .9, j / 6))
+    X = np.array(X); Nn = grad(PN, X); m.add(X, Nn, orient(X, grid_faces(20, 4), Nn), np.array(Wm), 2, np.array(UVm), ao=np.tile([.9, .95, .8, .6], 20))
+    def ribbon(C, w, Nr, Wr, u0, thick=.0055, ao=(.95, 1., .95, .9, .85)):      # 中間隆起、末端收尖的髮束
+        C = np.array(C); T = np.gradient(C, axis=0); B = np.cross(T, Nr); B /= np.linalg.norm(B, axis=1, keepdims=True); n = len(C); X = []; Nn = []; uv = []; W2 = []; A2 = []
+        for i in range(n):
+            for e in (-1, 0, 1): X.append(C[i] + B[i] * e * w[i] / 2 + Nr[i] * (thick * (e == 0) * w[i] / max(w))); q = Nr[i] + B[i] * e * .75; Nn.append(q / np.linalg.norm(q)); uv.append((u0 + e * .5, i / (n - 1))); W2.append(Wr[i]); A2.append(ao[min(i, 4)])
+        X = np.array(X); Nn = np.array(Nn); m.add(X, Nn, orient(X, grid_faces(n, 3), Nn), np.array(W2), 2, np.array(uv), ao=np.array(A2))
+    rs = np.random.default_rng(4); nr = 30
+    for i in range(nr):
+        t = .225 + .765 * (i + .5) / nr; ln = (1.02 + .30 * rs.random()) * (1. - .25 * max(t - .85, 0) / .15); sw = rs.normal() * .012 - .015; lay = .003 * (i % 2)
+        a5 = np.linspace(.04, -ln, 6); C = [neck(min(t + sw * k * k / 9, 1.), a, (.0165, .022, .021, .018, .013, .005)[k] + lay) for k, a in enumerate(a5)]; Nr = grad(PN, np.array(C)); wd = .038 * (.9 + .4 * rs.random())
+        ribbon(C, np.array([.9, 1.05, 1.1, .92, .55, .06]) * wd, Nr, [bone(min(t + sw * k * k / 9, 1.)) for k in range(6)], i * 1.7)
+    # 額毛：由兩耳間往前垂在額頭
+    PF = P[1:3] + PH[1:]; hw = np.zeros(len(NAMES)); hw[NAMES.index('Head')] = 1
+    for i, (x0, x1, l, w) in enumerate([(-.026, -.050, .23, .022), (.024, .046, .21, .022), (-.014, -.024, .30, .026), (.013, .026, .28, .026), (0, .004, .33, .028)]):
+        C = []
+        for k, q in enumerate(np.linspace(0, 1, 6)): x = x0 + (x1 - x0) * q ** .7; C.append(drape(PF, hp(-.03 + l * q, -.03, x * .5)[None], (HN + np.array([x * 6, 0, 0]))[None] - HD * .8 * max(.3 - q, 0), (.008, .011, .009, .006, .003, .001)[k] + .0012 * i)[0])
+        ribbon(C, np.array([.8, 1.1, 1.1, .9, .55, .08]) * w, grad(PF, np.array(C)), [hw] * 6, 60 + i * 1.7, .004)
     # 尾
     ps = [np.array(POS['Tail%d' % i]) for i in (1, 2, 3, 4)] + [np.array([0, .62, -1.03])]
     for i, (dx, dz, l) in enumerate([(0, 0, 1), (.035, .01, .93), (-.035, .01, .95), (.02, -.035, .9), (-.02, -.035, .97), (.015, .035, .82), (-.02, .035, .86)]):

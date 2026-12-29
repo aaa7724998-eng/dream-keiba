@@ -19,6 +19,7 @@ func _init() -> void:
 	if a.is_empty() or "post" in a: _post()
 	if a.is_empty() or "manner" in a: _manner()
 	if a.is_empty() or "sky" in a: _sky()
+	if a.is_empty() or "face" in a: _face()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -246,3 +247,16 @@ func _sky() -> void:
 			for r in range(0, int(c.lap), 6): var a := v.point(r, 0.0); lat = minf(lat, Vector2(p.x - a.x, p.z - a.z).length())
 		check(fl.size() > 10 and near > 5.0 and lat > 3.2, "%s 旗桿 %d 支，離內欄最近 %.1f m，離燈塔與大螢幕最近 %.1f m" % [c.name, fl.size(), lat, near]); v.free()
 	cam.free()
+
+## 近看細節：面數、臉部零件齊全、長相隨種子固定且各不相同、護目鏡依場合
+func _face() -> void:
+	var v := HorseVisual.new(); root.add_child(v); var n := {}; var parts := {}
+	for k in [["馬", v.horse_skel], ["騎師", v.jockey_skel]]:
+		var m: Mesh = (k[1].find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh; var a := m.surface_get_arrays(0); n[k[0]] = a[Mesh.ARRAY_INDEX].size() / 3; parts[k[0]] = {}
+		for c: Color in a[Mesh.ARRAY_COLOR]: parts[k[0]][int(c.r * 25.5 + .5)] = true
+	check(n["馬"] <= 8500 and n["騎師"] <= 3600, "近看面數：馬 %d、騎師 %d" % [n["馬"], n["騎師"]])
+	check(parts["馬"].keys().all(func(x): return x <= 8) and parts["馬"].has(8) and parts["馬"].has(3) and [5, 6, 9, 10, 11, 12, 13].all(func(x): return parts["騎師"].has(x)), "眼、銜鐵、臉、護目鏡、下巴帶都在")
+	var seen := {}; var same := true
+	for i in 30: v.set_face(i); var c: Color = v.jockey_mat.get_shader_parameter("skin"); seen[c.to_html()] = true; v.set_face(i); same = same and c == v.jockey_mat.get_shader_parameter("skin")
+	check(seen.size() > 25 and same, "30 個種子有 %d 種膚色，同種子長相固定" % seen.size())
+	v.goggles = false; v.smile = 1.0; v.refresh(.02); var up: bool = v.jockey_mat.get_shader_parameter("goggles") == false and v.jockey_mat.get_shader_parameter("smile") == 1.0; v.goggles = true; v.refresh(.02); check(up and v.jockey_mat.get_shader_parameter("goggles"), "護目鏡可推高、可戴上"); v.free()
