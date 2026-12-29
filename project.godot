@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+config/name="夢想賽馬"
+config/version="0.1.0"
+run/main_scene="res://game/view/race_viewer.tscn"
+config/features=PackedStringArray("4.5", "GL Compatibility")
+
+[display]
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[gui]
+theme/custom_font="res://assets/NotoSansTC_700Bold.ttf"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

@@ -1,0 +1,116 @@
+extends SceneTree
+## godot --headless --path . -s tests/test_race.gd
+var bad := 0
+
+func check(ok: bool, what: String) -> void:
+	print(("通過  " if ok else "失敗  ") + what)
+	if not ok:
+		bad += 1
+
+func make(sd: int, course := -1) -> RaceSetup:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sd
+	return RaceSetup.random(rng, course)
+
+func _init() -> void:
+	_geometry()
+	_races()
+	_style_spread()
+	_tactics()
+	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
+	quit(1 if bad else 0)
+
+func _geometry() -> void:
+	for ci in Course.LIST.size():
+		var c := Course.load_index(ci)
+		var ok := true
+		var prev: Array = c.locate(0.0, 3.0)
+		for k in range(1, int(c.lap) + 2):
+			var x: Array = c.locate(float(k), 3.0)
+			var d: float = (x[0] as Vector2).distance_to(prev[0])
+			# rem 變大是往回走，方向應與前進角相反
+			var back: Vector2 = ((x[0] as Vector2) - (prev[0] as Vector2)).normalized()
+			if d > 1.0 + 3.0 / c.radius + 0.01 or d < 0.99 or back.dot(Vector2.from_angle(x[1])) > -0.99:
+				ok = false
+			prev = x
+		check(ok, "%s 賽道連續且方向正確" % c.name)
+		for d in c.dists:
+			check(c.radius_at(float(d)) == 0.0, "%s %dm 從直線起跑" % [c.name, d])
+
+func _races() -> void:
+	var same := true
+	var complete := true
+	var sorted := true
+	var overlap := 0
+	var samples := 0
+	var jump := 0.0
+	for k in 40:
+		var r := make(5000 + k)
+		var x := RaceSim.run(r)
+		if k < 8:
+			var y := RaceSim.run(make(5000 + k))
+			same = same and x.s == y.s and x.lat == y.lat and x.order == y.order and str(x.events) == str(y.events)
+		var out := 0
+		for i in x.n:
+			var z := x.state_at(i, x.length())
+			if x.times[i] < 0.0:
+				out += 1
+				complete = complete and z in [RaceSim.State.DOWN, RaceSim.State.LOOSE]
+		complete = complete and x.order.size() + out == x.n
+		for q in range(1, x.finish_order.size()):
+			sorted = sorted and x.times[x.finish_order[q]] >= x.times[x.finish_order[q - 1]]
+		for f in range(0, x.frames, 5):
+			for a in x.n:
+				if f > 0:
+					jump = maxf(jump, absf(x.s[f * x.n + a] - x.s[(f - 1) * x.n + a]))
+				for b in range(a + 1, x.n):
+					if x.state[f * x.n + a] >= 2 or x.state[f * x.n + b] >= 2:
+						continue
+					samples += 1
+					if absf(x.s[f * x.n + a] - x.s[f * x.n + b]) < 1.6 and absf(x.lat[f * x.n + a] - x.lat[f * x.n + b]) < 0.55:
+						overlap += 1
+	var wide := 0.0
+	for k in 20:
+		var x := RaceSim.run(make(6000 + k, 0))
+		for i in x.n:
+			wide += x.sample(x.lat, i, 35.0) / x.n / 20.0
+	check(wide < 6.0, "前段直線後馬群向內欄靠攏（平均 %.1f m）" % wide)
+	check(same, "相同種子得到完全相同的比賽")
+	check(complete, "每匹馬不是完賽就是有原因退賽")
+	check(sorted, "衝線順序與時間一致")
+	check(jump < 2.6, "沒有瞬間移動（每 0.1 秒最多 %.2f m）" % jump)
+	check(overlap < samples * 0.0005, "馬身重疊極少（%d / %d）" % [overlap, samples])
+
+func _style_spread() -> void:
+	var sum := [0.0, 0.0, 0.0, 0.0]
+	var cnt := [0, 0, 0, 0]
+	for k in 60:
+		var r := make(9000 + k)
+		var x := RaceSim.run(r)
+		var o := x.ranking(x.times[x.finish_order[0]] * 0.5)
+		for p in x.n:
+			var z: int = r.entries[o[p]].style
+			sum[z] += float(p) / (x.n - 1)
+			cnt[z] += 1
+	var m := []
+	for z in 4:
+		m.append(sum[z] / cnt[z])
+	check(m[0] + 0.1 < m[1] and m[1] + 0.1 < m[2] and m[2] + 0.1 < m[3], "中段位置 逃<先<差<追 %s" % str(m.map(func(q): return snappedf(q, 0.01))))
+
+func _tactics() -> void:
+	var lat := [0.0, 0.0]
+	var pos := [0.0, 0.0]
+	for k in 40:
+		for m in 2:
+			var r := make(7000 + k)
+			var e := r.entries[k % r.entries.size()]
+			e.route = RaceEntry.Route.OUTSIDE if m else RaceEntry.Route.RAIL
+			var x := RaceSim.run(r)
+			lat[m] += x.sample(x.lat, k % x.n, 45.0) / 40.0
+			r = make(7000 + k)
+			e = r.entries[k % r.entries.size()]
+			e.position = RaceEntry.Position.BACK if m else RaceEntry.Position.FRONT
+			x = RaceSim.run(r)
+			pos[m] += x.ranking(45.0).find(k % x.n) / 40.0
+	check(lat[1] > lat[0] + 1.0, "走外戰術比貼內更靠外 %.1f / %.1f m" % [lat[1], lat[0]])
+	check(pos[1] > pos[0] + 3.0, "殿後戰術比搶前更靠後 %.1f / %.1f 名" % [pos[1], pos[0]])
