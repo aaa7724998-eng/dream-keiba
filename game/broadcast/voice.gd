@@ -1,42 +1,82 @@
 class_name Voice
-extends RefCounted
-## 用裝置內建語音唸出播報。播報員較高亢，解說員較低沉。沒有中文語音時只顯示字幕。
+extends AudioStreamPlayer
+## 播放預先錄好的日語播報。一句話由幾個片段接成（見 TalkBook），錄音集中在 ja.pack，用到才取出。
+## 聲音：VOICEVOX:青山龍星（播報）、VOICEVOX:玄野武宏（解說）。
+
+const DIR := "res://assets/voice/"
+const JOIN := 0.03                     ## 片段之間的間隔
+static var _index := {}                ## 編號 -> [位置, 大小, 秒]
+static var _cache := {}
 
 var on := true
-var _ids: Array[String] = []
-var _next := 0
+var _queue: Array = []
+var _wait := 0.0
+var _left := 0.0
 
-## 手機的語音引擎啟動要一兩秒，找不到時每秒再試一次
-func _find() -> void:
-	if not _ids.is_empty() or Time.get_ticks_msec() < _next:
-		return
-	_next = Time.get_ticks_msec() + 1000
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
-		return
-	var best := []
-	for v in DisplayServer.tts_get_voices():
-		var l: String = String(v.get("language", "")).to_lower().replace("_", "-")
-		var s := 0
-		if "tw" in l or "hant" in l: s = 3
-		elif l.begins_with("zh") or l.begins_with("cmn"): s = 2
-		if s > 0 and not ("hk" in l or "yue" in l):
-			best.append([s, v.id])
-	best.sort_custom(func(a, b): return a[0] > b[0])
-	for x in best:
-		if x[0] == best[0][0]:
-			_ids.append(x[1])
+static func index() -> Dictionary:
+	if _index.is_empty():
+		_index = JSON.parse_string(FileAccess.get_file_as_string(DIR + "ja.json"))
+	return _index
 
-func available() -> bool:
-	_find()
-	return not _ids.is_empty()
+## 整句要說幾秒
+static func length(clips: PackedStringArray) -> float:
+	var s := 0.0
+	for c in clips:
+		s += (index()[c][2] if index().has(c) else 1.0) + JOIN
+	return s
+
+static func clip(c: String) -> AudioStream:
+	if not index().has(c):
+		push_warning("沒有錄音：" + c)
+		return null
+	if not _cache.has(c):
+		if _cache.size() > 200:
+			_cache.clear()
+		var f := FileAccess.open(DIR + "ja.pack", FileAccess.READ)
+		f.seek(int(_index[c][0]))
+		_cache[c] = AudioStreamOggVorbis.load_from_buffer(f.get_buffer(int(_index[c][1])))
+	return _cache[c]
+
+func _ready() -> void:
+	volume_db = 5.0
+	if AudioServer.get_bus_effect_count(0) == 0:      # 避免播報加上歡呼時破音
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.5
+		AudioServer.add_bus_effect(0, lim)
 
 func say(line: Dictionary) -> void:
-	if not on or not available():
-		return
-	var id := _ids[1] if line.who == 1 and _ids.size() > 1 else _ids[0]
-	var pitch: float = 0.88 if line.who == 1 else 1.0 + 0.18 * line.heat
-	DisplayServer.tts_speak(line.text, id, 90, pitch, 1.15 + 0.4 * line.heat, 0, true)
+	hush()
+	if on:
+		_queue = Array(line.clips)
+		_next()
 
-func stop() -> void:
-	if not _ids.is_empty():
-		DisplayServer.tts_stop()
+## 正在說話（觀眾聲會稍微壓低）
+func talking() -> bool:
+	return not _queue.is_empty() or _left > 0.0
+
+func hush() -> void:
+	_queue.clear()
+	_wait = 0.0
+	_left = 0.0
+	stop()
+
+func _next() -> void:
+	if _queue.is_empty():
+		return
+	var c: String = _queue.pop_front()
+	stream_paused = false
+	stream = Voice.clip(c)
+	if stream:
+		_left = index()[c][2]
+		play()
+
+func _process(dt: float) -> void:
+	if _left > 0.0:
+		_left -= dt
+		if _left <= 0.0:
+			_wait = JOIN + _left
+			_left = 0.0
+	elif not _queue.is_empty():
+		_wait -= dt
+		if _wait <= 0.0:
+			_next()

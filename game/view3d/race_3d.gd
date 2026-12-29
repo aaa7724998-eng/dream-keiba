@@ -53,6 +53,7 @@ func _ready() -> void:
 	sound = RaceSound.new()
 	add_child(sound)
 	voice = Voice.new()
+	add_child(voice)
 	_ui()
 	new_race()
 
@@ -120,7 +121,7 @@ func _label(p: Control, size: int) -> Label:
 	return l
 
 func _open(path: String) -> void:
-	voice.stop()
+	voice.hush()
 	get_tree().change_scene_to_file(path)
 func _next_cam() -> void:
 	cam_mode = (cam_mode + 1) % CAMS.size()
@@ -130,15 +131,15 @@ func _next_rate() -> void:
 	rate = {1.0: 0.5, 0.5: 0.25, 0.25: 2.0, 2.0: 4.0, 4.0: 1.0}[rate]
 	b.rate.text = "%s 倍" % (str(int(rate)) if rate >= 1.0 else str(rate))
 	if rate != 1.0:
-		voice.stop()
+		voice.hush()
 func _toggle() -> void:
 	playing = not playing
 	b.play.text = "暫停" if playing else "繼續"
 	if not playing:
-		voice.stop()
+		voice.hush()
 func _toggle_voice() -> void:
 	voice.on = not voice.on
-	voice.stop()
+	voice.hush()
 func _toggle_sound() -> void:
 	sound.on = not sound.on
 	b.sound.text = "音效：" + ("開" if sound.on else "關")
@@ -258,7 +259,7 @@ func restart() -> void:
 	_line = -1
 	_enter(0)
 	l_say.text = ""
-	voice.stop()
+	voice.hush()
 	if not playing:
 		_toggle()
 
@@ -350,6 +351,7 @@ func refresh(step: float, dt: float) -> void:
 	course.update(step, cam, clampf(D - rec.sample(rec.s, target, now), -200.0, D))
 	stands.update(step, t)
 	var pack := rigs[rank[0]].position
+	sound.duck = voice.talking()
 	sound.update(dt, t, crowd, cam.global_position.distance_to(pack), rec.sample(rec.v, rank[0], now) if t > 0.0 else 0.0, course.rain_amount(), rate * p.rate if playing else 0.0, not p.replay)
 	_talk()
 	_hud()
@@ -393,5 +395,5 @@ func _hud() -> void:
 			rows.append("%d　%d號 %s" % [rec.order.find(mine) + 1, mine + 1, r.entries[mine].name])
 		l_card.text = "比賽結果\n" + "\n".join(rows)
 	if more.visible:
-		b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
-		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
+		b.voice.text = "語音：" + ("開" if voice.on else "關")
+		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s\n播報聲音 VOICEVOX:青山龍星　解說聲音 VOICEVOX:玄野武宏" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
