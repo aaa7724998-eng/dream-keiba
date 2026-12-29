@@ -1,6 +1,6 @@
 extends SceneTree
 ## 用玩法端的真實比賽資料驗證 RaceHorse 與 CourseVisual。需在完整專案內執行。
-## 用法：godot --headless --path . -s res://art/tools/test_race.gd -- course | slip | jump
+## 用法：godot --headless --path . -s res://art/tools/test_race.gd -- course | slip | jump | leave | show
 const SOLE := Vector3(0, -.075, .03)
 const FEET := ["HoofF.L", "HoofF.R", "HoofH.L", "HoofH.R"]
 var bad := 0
@@ -13,6 +13,12 @@ func _init() -> void:
 	if a.is_empty() or "course" in a: await _course()
 	if a.is_empty() or "slip" in a: _slip()
 	if a.is_empty() or "jump" in a: _jump()
+	if a.is_empty() or "leave" in a: _leave()
+	if a.is_empty() or "show" in a: _show()
+	if a.is_empty() or "pre" in a: _pre()
+	if a.is_empty() or "post" in a: _post()
+	if a.is_empty() or "manner" in a: _manner()
+	if a.is_empty() or "sky" in a: _sky()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -31,9 +37,32 @@ func _course() -> void:
 				for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); near = minf(near, Vector2(p.x - q.x, p.z - q.z).length())
 		check(near > c.width * .5 + 10.0, "%s 樹離賽道邊緣至少 %.1f m" % [c.name, near - c.width * .5])
 		var mi: MeshInstance3D = v.find_children("*", "MeshInstance3D", true, false)[0]
-		for q: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]: n += 1; up += int(q.y > .5)
+		var ga := mi.mesh.surface_get_arrays(0)      # 場外遠山可以有陡壁，但不能翻面
+		for k in ga[Mesh.ARRAY_NORMAL].size(): n += 1; up += int(ga[Mesh.ARRAY_NORMAL][k].y > (.5 if ga[Mesh.ARRAY_TEX_UV][k].y < c.width + 170.0 else .2))
 		check(up == n, "%s 地面法線朝上" % c.name)
 		var st := v._stand_a() < c.home and v._stand_b() > -(c.straight - c.home); check(st, "%s 看台在直線範圍內（%.0f 到 %.0f m）" % [c.name, v._stand_a(), v._stand_b()])
+		# 觀眾不能站到賽道或圍場步道上；人數隨密度遞增
+		var gap2 := INF; for g in v.crowd._groups: var b: AABB = g.nodes[0].custom_aabb; gap2 = minf(gap2, minf(absf(b.position.z + 1.0), absf(b.end.z - 1.0)) - c.width)
+		var inv := v.paddock.global_transform.affine_inverse(); var gap3 := INF
+		for g in v.paddock.crowd._groups:
+			for p in g.spots: var l: Vector3 = inv * p; gap3 = minf(gap3, Vector2(maxf(absf(l.x) - PaddockVisual.HALF, 0.0), l.z).length() - PaddockVisual.R - PaddockVisual.WIDE * .5)
+		var heads := []; for d in [0.0, .1, .3, .65, .95]: v.set_crowd(d); heads.append(v.crowd.people() + v.paddock.crowd.people())
+		check(gap2 > 7.0 and gap3 > 1.0, "%s 觀眾離賽道 %.1f m、離圍場步道 %.1f m" % [c.name, gap2, gap3]); check(heads[0] == 0 and heads[1] < heads[2] and heads[2] < heads[3] and heads[3] < heads[4], "%s 人數 %s" % [c.name, heads])
+		v.set_banners([{number = 3, name = "測試", count = 5, a = Color.RED, b = Color.WHITE}]); for m in 6: v.set_mood(m)
+		# 夜賽依賽場自動開啟；照明塔離賽道夠遠
+		check((v._night > 0.0) == c.night and (v._lamps != null) == c.night, "%s 夜間照明 %s" % [c.name, "開" if c.night else "關"]); v.set_night(true); var clear := INF; var halo: MultiMeshInstance3D = v._lamps.find_children("*", "MultiMeshInstance3D", true, false)[0]
+		for p in v.lamp_spots:
+			for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); clear = minf(clear, Vector2(p.x - q.x, p.z - q.z).length())
+		check(clear > c.width * .5 + 15.0 and halo.multimesh.instance_count >= v.lamp_spots.size(), "%s 照明塔 %d 座，離賽道至少 %.1f m" % [c.name, v.lamp_spots.size(), clear - c.width * .5])
+		v.set_night(c.night)
+		# 遠景不得進入賽道與鏡頭範圍（外欄外 34 m 以內），高度低於看台屋頂的才算
+		var sc: MeshInstance3D = v.get_node_or_null("Scenery"); var hit := 0
+		if sc:
+			var mid := Vector3(c.straight * .5 - c.home, 0, 0); var half: float = c.straight * .5
+			for p in sc.mesh.get_faces():
+				if p.y > 18.0: continue
+				var a := Vector2(maxf(absf(p.x - mid.x) - half, 0.0), p.z * c.dir + c.radius); if absf(a.length() - c.radius - c.width * .5) < c.width * .5 + 34.0: hit += 1
+		check(hit == 0 and (sc != null) == (v.scenery.t.land != "hills"), "%s 遠景（%s）離開賽道，侵入 %d 點" % [c.name, v.scenery.t.land, hit])
 		for w in 7: v.set_weather(w, .5, .5, .5, 1.0); var cam := Camera3D.new(); root.add_child(cam); v.update(.5, cam, 100.0); v.update(.6, cam, 100.0); cam.free()
 		v.free(); await process_frame
 
@@ -81,3 +110,139 @@ func _jump() -> void:
 				t += 1.0 / 120
 			check(clear > .50, "%s %.1f 秒、%.1f m/s：障礙 ±0.8 m 內蹄底最低 %.2f m，頂點偏差 %.2f m" % [rec.setup.course.name, at, rec.sample(rec.v, pick[0], at), clear, apex]); h.free(); rec.events.pop_back(); at += 6.0
 	check(seen >= 8, "共測 %d 次" % seen)
+
+## 跌倒太罕見，所以依 race_sim.gd 的規則改寫真實比賽中一匹馬的資料：減速 14 m/s²，9 秒後以 1.2 m/s 往外欄移動
+func _leave() -> void:
+	for ci in 4:
+		var rec := race(ci + 1, ci); var i := 3; var f0 := 250; var v0 := rec.v[f0 * rec.n + i]; var s0 := rec.s[f0 * rec.n + i]; var l0 := rec.lat[f0 * rec.n + i]; var T := f0 * rec.dt; var wide: float = rec.setup.course.width
+		for f in range(f0, rec.frames):
+			var k := f * rec.n + i; var dt := rec.dt; v0 = maxf(0.0, v0 - 14.0 * dt); s0 += v0 * dt; if (f - f0) * dt >= 9.0: l0 = move_toward(l0, wide + 2.0, 1.2 * dt)
+			rec.s[k] = s0; rec.v[k] = v0; rec.lat[k] = l0; rec.state[k] = RaceSim.State.DOWN; rec.flags[k] = 0
+		rec.events = rec.events.filter(func(e): return e.a != i or e.t < T - 8.0 and e.type != "stumble"); rec.events.append({t = T, type = "fall", a = i, b = -1, sev = 1.0})
+		var mo := HorseMotion.new(rec); var sm := HorseMotion.Sample.new(); var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], 1, rec.n); h.bind(rec, i)
+		var v := CourseVisual.new(); v.course = rec.setup.course; v._profile(); var sk := h.visual.horse_skel; var worst := 0.0; var run := {}; var t := T - 1.0; var walked := 0.0; var face := 0.0; var last := HorseVisual.Gait.STAND
+		while t < minf(T + 40.0, rec.length() - .2):
+			var s1 := rec.sample(rec.s, i, t); var la := rec.sample(rec.lat, i, t); var ds := maxf(1.0, rec.sample(rec.s, i, t + .15) - rec.sample(rec.s, i, t - .15)); var dl := rec.sample(rec.lat, i, t + .15) - rec.sample(rec.lat, i, t - .15); var rem := rec.setup.distance - s1 + 1.5
+			h.transform = v.place(rem, la, -rec.setup.course.dir * atan(dl / ds)); mo.sample(i, t, sm); h.apply(sm, t); last = h.visual.gait
+			if t > T + 11.0 and la < wide + 1.8:
+				walked += float(last == HorseVisual.Gait.WALK) / 60.0; face = maxf(face, rad_to_deg(h.visual.global_basis.z.angle_to((v.point(rem, la + 1.0) - v.point(rem, la)).normalized())))
+				for b in FEET:
+					var w: Vector3 = h.visual.global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - h.position.y > .006: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: worst = maxf(worst, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			t += 1.0 / 60
+		check(walked > 4.0 and worst < .10 and face < 5.0 and last == HorseVisual.Gait.STAND, "%s 起身後步行 %.0f 秒離場：滑動 %.0f mm，偏離外側方向 %.0f 度，走到後站住" % [rec.setup.course.name, walked, worst * 1000, face]); v.free(); h.free()
+
+## 玩法端的 Crowd 接上 CrowdShow：人數隨等級增加、情緒跟著走、布條馬號正確
+func _show() -> void:
+	var rec := race(5, 0); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var last := -1
+	check(v.crowd.people() == 0, "未接觀眾時看台為空，不會與 CrowdView 重疊")
+	for d in [.08, .3, .65, .95]:
+		rec.setup.crowd = d; var c := Crowd.new(rec, Odds.new(rec.setup), 60.0); var w := CrowdShow.new(); root.add_child(w); w.build(c, v, {})
+		check(w.count > last, "等級 %d：%d 人" % [c.grade, w.count]); last = w.count
+		for t in [-3.0, 1.0, 30.0, 70.0, rec.length()]: w.update(.1, t); check(v.crowd._goal[-1] == CrowdVisual.MOODS[c.mood(t)][-1], "%.0f 秒情緒 %s" % [t, Crowd.MOOD_NAMES[c.mood(t)]])
+		w.free()
+	v.free()
+
+## 賽前進場：馬身不重疊、入閘時不滑步、結束時就在起跑位置、跳回去結果相同
+func _pre() -> void:
+	for ci in 4:
+		var rec := race(ci + 3, ci); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var hs := []
+		for i in rec.n: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); hs.append(h)
+		var pre := PreRace.new(); root.add_child(pre); pre.setup(v, rec, hs); var gap := INF; var at := 0.0; var slip := 0.0; var run := {}; var u := 0.0; var who: int = pre._late.keys()[-1]; var sk: Skeleton3D = hs[who].visual.horse_skel; var mid := Vector3.ZERO; var k := 0; var through := false
+		var from: float = PreRace.LENGTH - PreRace.TIMES[3]
+		while u < PreRace.LENGTH:
+			pre.apply(u, 1.0 / 30)
+			if k % 6 == 0:
+				for i in rec.n: for j in i:
+					var a: Transform3D = hs[i].global_transform; var b: Transform3D = hs[j].global_transform
+					if a.origin.distance_squared_to(b.origin) > 16.0: continue
+					var c := Geometry3D.get_closest_points_between_segments(a * Vector3(0, 0, -.9), a * Vector3(0, 0, 1.0), b * Vector3(0, 0, -.9), b * Vector3(0, 0, 1.0)); var d := c[0].distance_to(c[1])
+					if d < gap: gap = d; at = u
+			if u > from + .5 and u < from + pre._late[who].at - .15:      # 停步收腿的半秒在閘內，另外記在 README
+				for b in FEET:
+					var w: Vector3 = hs[who].global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - hs[who].position.y > .008: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: slip = maxf(slip, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			through = through or (u < from - .05 and v.gate.visible)      # 閘門可能就在看台前，馬群經過時必須收起
+			if k == 960: mid = hs[who].global_position
+			u += 1.0 / 30; k += 1
+		var off := 0.0
+		pre.apply(PreRace.LENGTH, .01)
+		for i in rec.n: off = maxf(off, hs[i].position.distance_to(v.point(rec.setup.distance + RaceHorse.NOSE, rec.sample(rec.lat, i, 0.0))))
+		pre.apply(960.0 / 30, .01); var back: float = hs[who].global_position.distance_to(mid)
+		check(gap > .85 and slip < .17 and off < .02 and not through and back < .01, "%s 進場 %d 匹：馬身中線最近 %.2f m（%.1f 秒），轉彎入閘滑動 %.0f mm，終點誤差 %.3f m，倒轉誤差 %.3f m" % [rec.setup.course.name, rec.n, gap, at, slip * 1000, off, back])
+		for h in hs: h.free()
+		pre.free(); v.free()
+
+## 賽後：只留冠軍、面向看台、揮手高過頭、不滑步、可倒轉、離開後其他馬回來
+func _post() -> void:
+	for ci in 4:
+		var rec := race(ci + 3, ci); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var hs := []
+		for i in rec.n: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); hs.append(h)
+		var post := PostRace.new(); root.add_child(post); post.setup(v, rec, hs); var h: RaceHorse = hs[post.win]; var sk := h.visual.horse_skel; var js := h.visual.jockey_skel; var run := {}; var slip := 0.0; var hand := {}; var mid := Vector3.ZERO; var face := 0.0; var u := 0.0; var k := 0; var alone := true; var ped: float = PostRace.TIMES[0]
+		while u < PostRace.LENGTH:
+			post.apply(u, 1.0 / 60); var st: int = PostRace.stage_at(u)[0]
+			for i in rec.n: alone = alone and hs[i].visible == (i == post.win)
+			if PostRace.stage_at(u)[1] < .03 or (st == 1 and u > ped + PostRace.STOP - .25 and u < ped + PostRace.STOP + .8): run.clear()      # 停步收腿時鏡頭只拍上半身
+			else:
+				for b in FEET:
+					var w: Vector3 = h.global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - h.position.y > .006: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: slip = maxf(slip, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			hand[st] = maxf(hand.get(st, -INF), js.get_bone_global_pose(js.find_bone("Hand.R")).origin.y - js.get_bone_global_pose(js.find_bone("Head")).origin.y)
+			if k == 780: mid = h.global_position; face = rad_to_deg(h.global_basis.z.angle_to((v.point(38, 6.0) - v.point(38, 5.0)) * Vector3(1, 0, 1)))
+			u += 1.0 / 60; k += 1
+		post.apply(13.0, .01); var back := h.global_position.distance_to(mid); post.finish(); var all := true
+		for x in hs: all = all and x.visible
+		check(alone and all and slip < .06 and face < 3.0 and back < .01 and hand[0] > .15 and hand[1] > .15 and hand[2] > .15, "%s 賽後：滑動 %.0f mm，面向看台偏差 %.1f 度，揮手高過頭 %.2f / %.2f / %.2f m，倒轉誤差 %.3f m" % [rec.setup.course.name, slip * 1000, face, hand[0], hand[1], hand[2], back])
+		for x in hs: x.free()
+		post.free(); v.free()
+
+## 圍場個性：特性與狀態看得出差別、側步平滑、噴氣白霧會出現也會消失、進入比賽後不殘留
+func _manner() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 7; var v := HorseVisual.new(); root.add_child(v); var N := {}; var F := HorseVisual.Fidget; v.gait = HorseVisual.Gait.WALK; v.speed = 1.45; v.reset()
+	for q in [["平常", "", 0.0, .95], ["巨星", "star", 0.0, .95], ["巨星小賽事", "star", 0.0, .1], ["怕吵", "nervous", 0.0, .95], ["怕吵小賽事", "nervous", 0.0, .1], ["狀態差", "", -1.0, .95], ["狀態好", "", 1.0, .95]]:
+		var e := RaceEntry.random(rng); e.traits.clear(); e.condition = q[2]; if q[1] != "": e.traits.append(q[1])
+		var r := {proud = 0.0, side = 0.0, toss = 0, snort = 0, jerk = 0.0, sweat = 0.0, head = 0.0, puff = 0}; var last := 0.0; var was := 0
+		for k in 60 * 60:
+			PaddockManner.apply(v, e, q[3], k / 60.0, 3); r.jerk = maxf(r.jerk, absf(v.sidle - last)) if k else 0.0; last = v.sidle; r.side = maxf(r.side, absf(v.sidle)); r.proud = maxf(r.proud, v.proud); r.sweat = v.sweat; r.head += v.head_height / 3600.0
+			if v.fidget != was: r.toss += int(v.fidget == F.TOSS); r.snort += int(v.fidget == F.SNORT)
+			was = v.fidget
+			if k < 1800 and k % 6 == 0: v.advance_phase(.1); v.refresh(.1); r.puff += int(v._puff != null and v._puff.visible)
+		N[q[0]] = r; print("       ", q[0], " ", r)
+	check(N["巨星"].proud > .9 and N["巨星小賽事"].proud == 0.0 and N["狀態好"].proud > .5, "巨星在大賽昂首，小賽事提不起勁；狀態好也會昂首")
+	check(N["怕吵"].toss >= 4 and N["怕吵"].side > .9 and N["怕吵"].sweat > .7 and N["怕吵小賽事"].toss == 0 and N["怕吵小賽事"].sweat == 0.0, "怕吵在大賽流汗、甩頭、側步，小賽事正常")
+	check(N["狀態差"].head < N["平常"].head - .8 and N["平常"].toss == 0 and N["平常"].snort > 0, "狀態差會垂頭；平常的馬只偶爾噴氣")
+	check(N["怕吵"].jerk < .03 and N["平常"].puff > 0 and N["平常"].puff < 60, "側步變化平滑，白霧有出現且會消失")
+	v.free(); var rec := race(5, 0); rec.setup.entries[2].traits.assign(["nervous"]); rec.setup.crowd = .95; var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[2], 3, rec.n); h.bind(rec, 2); PaddockManner.apply(h.visual, rec.setup.entries[2], .95, 1.0, 6)
+	var mo := HorseMotion.new(rec); var sm := HorseMotion.Sample.new(); mo.sample(2, 5.0, sm); h.apply(sm, 5.0); check(h.visual.sidle == 0.0 and h.visual.proud == 0.0 and h.visual.fidget == F.NONE and h.visual.sweat > .7, "開賽後側步與小動作清除，汗水保留"); h.free()
+
+## 時刻與風：連續變化、舊的 set_night 相容、風向與錄製相同、旗桿不擋賽道也不撞燈塔與大螢幕
+func _sky() -> void:
+	var W := CourseVisual.Weather; var cam := Camera3D.new(); root.add_child(cam)
+	for ci in 4:
+		var c := Course.load_index(ci); var v := CourseVisual.new(); root.add_child(v); v.build(c, c.dists[0], 16); var jump := 0.0; var last := Color.BLACK; var last_e := 0.0; var low := INF
+		check(v.time_name() == ("夜間" if c.night else "白天"), "%s 預設時段 %s" % [c.name, v.time_name()])
+		for k in 24 * 20 + 1:
+			v.set_time(k / 20.0); var h: Color = v._mats.sky.get_shader_parameter("horizon")
+			if k: jump = maxf(jump, maxf(absf(h.r - last.r) + absf(h.g - last.g) + absf(h.b - last.b), absf(v.sun.light_energy - last_e)))
+			last = h; last_e = v.sun.light_energy; low = minf(low, v.sun.global_basis.z.y)
+		check(jump < .20 and low > .15, "%s 一天的光線連續：每 3 分鐘最大變化 %.2f，太陽最低 %.0f 度" % [c.name, jump, rad_to_deg(asin(low))])
+		var names := []; for h in [6.6, 13.0, 17.3, 20.0]: v.set_time(h); names.append(v.time_name())
+		v.set_night(false); var day: bool = v._night == 0.0 and v._dusk == 0.0; v.set_night(true); check(names == ["清晨", "白天", "黃昏", "夜間"] and day and v._night == 1.0 and v._lamps.visible, "%s 時段名稱正確，set_night 仍可用" % c.name)
+		var ok := true
+		for w in [W.CLEAR, W.FOG, W.WIND, W.SNOW, W.HEAVY_RAIN]:
+			for mps in [0.0, 9.0, -9.0]:
+				v.set_weather(w, 1.0, .3); v.set_wind(mps); v.update(.1, cam, 200.0); ok = ok and (mps == 0.0 or signf(v.wind.x) == signf(mps)) and v._mist.visible == (w == W.FOG) and (not v._leaves.visible or w not in [W.SNOW, W.HEAVY_RAIN])
+		v.set_weather(W.CLEAR); v.set_wind(0.0); var calm := v.wind.length(); v.set_weather(W.WIND); var windy := v.wind.length(); check(ok and calm < .12 and windy > calm * 3.0, "%s 風向同錄製，平時 %.1f m/s、強風天 %.1f m/s，霧團與落葉只在該出現時出現" % [c.name, calm * 10.0, windy * 10.0])
+		var fl := v.flag_spots; var near := INF; var lat := INF
+		for p in fl:
+			for q in v.lamp_spots: near = minf(near, Vector2(p.x - q.x, p.z - q.z).length())
+			near = minf(near, Vector2(p.x, p.z).distance_to(Vector2(v.point(55.0, -40.0).x, v.point(55.0, -40.0).z)) - 15.0)
+			for r in range(0, int(c.lap), 6): var a := v.point(r, 0.0); lat = minf(lat, Vector2(p.x - a.x, p.z - a.z).length())
+		check(fl.size() > 10 and near > 5.0 and lat > 3.2, "%s 旗桿 %d 支，離內欄最近 %.1f m，離燈塔與大螢幕最近 %.1f m" % [c.name, fl.size(), lat, near]); v.free()
+	cam.free()

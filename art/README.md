@@ -1,8 +1,8 @@
 # 美術端
 
-目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）與閘門完成。
+目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）、閘門、觀眾與圍場完成。
 
-實機跑分（Mali-G925 Immortalis，0.3 版測試場景）：18 匹加陰影穩定 60 fps，已達螢幕更新率上限。含賽場與雨的版本尚未實測。
+實機跑分（Mali-G925 Immortalis，0.7 版）：18 匹、滿場 3 萬人，60 fps；動作晴 6.2、夜間 6.3、夜間大雨 7.0、雪 7.0 ms；大雨加 2 倍像素仍 60 fps。54 匹（0.4 版）50 fps、動作 15 ms。瓶頸在處理器，觀眾幾乎不佔處理器時間。
 
 | 路徑 | 內容 |
 |---|---|
@@ -43,6 +43,18 @@ h.refresh(delta)
 | 步行，步幅 1.75 m | 0 | 0.50 | 0.25 | 0.75 |
 
 右領先時左右對調，所以左前腳在相位 0.33 著地。奔跑片段的步幅為 6.0、6.5、7.1、7.6、8.0 m，中間值自動混合。
+
+## 跑姿的個性與狀態
+
+三個欄位疊加在奔跑上，可任意組合，著地蹄仍不滑。踉蹌、跳躍、出閘期間自動淡出。比較畫面：`demo/gaits.tscn`。
+
+| 欄位 | 效果 |
+|---|---|
+| `knee_action` | 0 前蹄貼地掠過、0.5 標準、1 前臂抬平 |
+| `effort` | 0.3 以下無變化，0.95 全開：身體壓低 5 cm、頭頸前送壓低、後軀收放加大、尾巴揚起 |
+| `fatigue` | 0.15 起毛色因汗水變深發亮，0.55 起動作變化：點頭加重、後軀僵硬、後蹄拖低、身體左右搖晃、鞍邊起白沫。呼吸起伏隨之加大，停下後越累喘越快 |
+
+`jockey = CELEBRATE`：騎師半起身，右手高舉鞭子。揮鞭與慶祝時韁繩交到左手。
 
 ## 踉蹌、跌倒、起身、落馬
 
@@ -116,13 +128,117 @@ course.update(dt * rate, camera, rem)                           # 比賽時間�
 - **換領先腳**：只在四腳騰空時換，因此比 `Sample.lead` 晚最多一步。
 - **鏡頭**：`far` 建議 2600，否則看不到遠山。外欄外側 7 m 內沒有任何物件，樹至少離賽道 19 m。
 - 大螢幕文字是名為 `Screen` 的 Label3D 子節點。
-- 四個場地的路線、寬度、左右回與沙地顏色都正確，但外觀共用第一個賽場；夜間照明未做。霧和強風只有光線與能見度，雪暫時顯示為陰天。
+- 四個場地的路線、寬度、左右回與沙地顏色都正確，外觀各自不同；霧和強風只有光線與能見度。
 
-## 尚未支援
+## 賽前進場
 
-- `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
-- `jockey`：慶祝暫時顯示為巡航。
-- `knee_action`、`effort`、`fatigue`：收得到，但沒有效果。
+`PreRace`（`course/pre_race.gd`）用同一批 `RaceHorse` 演出 44 秒：圍場繞行 10 秒 → 快步入場 7 秒 → 看台前慢跑 8 秒 → 最後 6 匹逐匹入閘 19 秒。結束時的位置與比賽 `t = 0` 相同，可直接接上。
+
+```gdscript
+var pre := PreRace.new(); add_child(pre); pre.setup(course, rec, horses)     # 換場時重新 setup
+pre.apply(u, dt)              # u 從 0 到 PreRace.LENGTH；可任意跳轉或倒退。這段期間不要呼叫 RaceHorse.apply()
+var c := pre.camera(u)        # 建議鏡頭 [位置, 注視點, 視角]，也可以自己拍
+```
+
+- 只想要其中一段：`PreRace.stage_at(u)` 回傳 [階段, 秒數]，`TIMES` 是各段長度。例如只播入閘：`u` 從 25 開始。
+- 新步態：`TROT`（步幅 2.9 m，3 到 5 m/s，騎師隨步伐起坐）與 `CANTER`（4.6 m，5 到 9 m/s，左右領先腳）。這兩種與步行一樣步幅固定，`stride_length` 只影響奔跑；自己算相位時用 `HorseVisual.stride_of()`。
+- 賽後收步時，`RaceHorse` 會自動由奔跑降到慢跑、快步、步行。
+- `RaceHorse.stroll(步態, 已走公尺, 速度, dt)`：不靠比賽錄製也能移動馬匹。`gate.set_rear(閘位, 0 到 1)`：後門。
+
+- 閘後繞圈時蹄子最多滑 15 cm，直走小於 1 cm；停進閘位收腿時會滑約 40 cm，被隔板擋住。閘門只在入閘段顯示，因為有些距離的閘門就在看台前。
+
+## 賽後
+
+`PostRace`（`course/post_race.gd`）演出 30 秒：冠軍在看台前慢跑揮手 9 秒 → 走向看台扶帽致意 9 秒 → 頒獎合照 12 秒。冠軍取自 `rec.finish_order[0]`，看板上的馬名、賽場、距離與時間都來自同一份錄製。
+
+```gdscript
+var post := PostRace.new(); add_child(post); post.setup(course, rec, horses)   # 換場時重新 setup
+post.apply(u, dt)            # u 從 0 到 PostRace.LENGTH，可任意跳轉；這段期間不要呼叫 RaceHorse.apply()
+var c := post.camera(u)      # [位置, 注視點, 視角]
+post.finish()                # 離開時呼叫，其他馬會重新出現
+```
+
+- 新騎師姿勢：`jockey = WAVE`（揮手）與 `SALUTE`（扶帽再外揮）。只換右手臂，所有步態都能用，馬鞭會自動收起。
+- 致意段停步收腿時蹄子會滑約 40 cm，建議鏡頭在那一刻切到騎師近景；自己拍的話請避開馬腳。
+- 合照的觀眾布條與歡呼照舊由 `CrowdShow` 或 `set_mood(CHEER)` 控制。
+
+## 圍場的個性與狀態
+
+`PaddockManner.apply(visual, entry, crowd, clock, i, roam)`（`horse/paddock_manner.gd`）依 `RaceEntry` 的特性、`condition` 與觀眾密度設定下面的欄位，每個畫面在 `refresh()` 之前呼叫。完全由 `clock` 決定，可任意跳轉。`PreRace` 已經使用它，不必另外接。
+
+| 馬 | 看得見的樣子 |
+|---|---|
+| 大舞台巨星 | 人越多越昂首，步伐輕快；小賽事沒有反應 |
+| 怕吵 | 觀眾超過四成開始流汗、甩頭、側步，與 `race_sim.gd` 的扣體力門檻相同 |
+| 當日狀態好 | 昂首、耳朵朝前 |
+| 當日狀態差 | 垂頭、耳朵無力、很少張望 |
+
+也可以自己設定 `HorseVisual`：
+
+- `proud` 0 到 1：昂首步行。`sidle` -1 到 1：側步，馬身最多斜 21 度，前進方向仍是節點朝向；請平滑變化。兩者只在步行時有效，步幅同一般步行。
+- `fidget = TOSS / SNORT`（1.6 秒、1.3 秒）：站立或步行時疊加。`fidget_time` 可指定秒數，負值會自動累計；同一動作要連播兩次時，請先設回 `NONE` 或自行指定秒數。
+- `sweat` 0 到 1：緊張出汗，與疲勞分開。`RaceHorse.bind()` 會替怕吵的馬設定，比賽中也保留。
+- 步行時著地蹄滑動：昂首小於 2 cm，側步小於 5 cm。
+
+## 四座賽場的外觀
+
+- 由 `course_scenery.gd` 依 `Course.name` 自動套用，玩法端不需改程式：翠原（丘陵與湖）、港灣（海、貨櫃碼頭、大橋、椰子樹、帆布屋頂）、嶺山（雪峰、紅葉、纜車、木造屋頂）、星夜（高樓、摩天輪、電波塔、高架車流、霓虹屋簷）。
+- 新增賽場時在 `CourseScenery.THEME` 加一筆；沒有列出的名稱使用翠原的樣子。
+- 每座都支援全部天氣與日夜。遠景合成單一網格，只多 1 到 3 次繪製（嶺山的森林另有 8 組）。
+
+## 時段、風與霧
+
+```gdscript
+course.set_time(17.3)              # time_of_day，0 到 24。build() 依 Course.night 預設 20 點或 13 點
+course.set_wind(setup.wind)        # 最後直線的順風（正）或逆風（負），m/s，與 RaceSetup.wind 相同
+```
+
+- 約 16 點起漸入黃昏，17 點多最美，19 點起為夜賽；清晨 5 到 8 點也是低斜的暖光。每個畫面都可以改時刻，光線連續變化。`time_name()` 回傳 清晨、白天、黃昏、夜間。`set_night()` 仍可使用。
+- 黃昏的太陽低垂在最後直線前方，馬會迎著光跑，影子拉長；太陽一側的天空金橙、對側藍紫，雲越多越灰。任何天氣都能搭配。
+- `set_weather()` 之後請再呼叫 `set_wind()`；沒有呼叫時依天氣吹固定方向的微風。旗桿、樹、應援布條、草浪、雨雪、霧團和落葉共用同一個風向（`course.wind`），玩家看旗子就知道順風或逆風。
+- 旗桿在內場離內欄約 7 m：直線每 26 m 一支、對面直線每 65 m 一支。
+- 強風的草浪與落葉在風速約 5 m/s 以上才明顯；沙地賽場吹起的是沙粒，雨雪天不出現。
+- `Weather.FOG`：約 100 m 外只剩輪廓，貼地霧團會隨風飄。空拍與遠景鏡頭在霧天看不清楚，轉播請多用近景。
+
+## 夜賽與雪
+
+- `Course.night` 為真（星夜）時，`build()` 自動換成夜間：照明塔、屋簷燈、星空、月亮，燈照不到的內場與遠山變暗。其他賽場可用 `course.set_night(true)`，隨時可切換，任何天氣都適用。霧雨雪會讓燈的光暈變大。
+- 照明塔位置在 `course.lamp_spots`：外側離外欄 21 m（看台段沒有），內側離內欄 32 m。大螢幕與終點附近內側不設塔。
+- `set_weather(Weather.SNOW, ...)` 會降雪並積雪。場外幾乎全白，賽道被踏過而露出草或沙，`wear` 越大內側露出越多；馬蹄揚起雪粉。`snow_amount()` 為積雪量。
+
+## 觀眾與圍場
+
+取代 `CrowdView` 只要換類別，`build()`、`update()`、`count` 用法相同；換掉後不要再建立 `CrowdView`，兩者位置重疊：
+
+```gdscript
+stands = CrowdShow.new(); world.add_child(stands)
+stands.build(crowd, course, colors)          # 可加第四個參數 {馬: 副色}
+stands.update(step, t)
+```
+
+`CrowdShow` 會依 `stand`、`fans`、`grade`、`mood(t)`、`excitement(t)` 設定下面這些功能，也可以自行呼叫。`build()` 後預設沒有觀眾。觀眾會看向 `course.update()` 傳入的 `rem` 位置。動作全在著色器裡，人數不影響處理器；翠原滿場約 3 萬人。
+
+```gdscript
+course.set_crowd(r.crowd, 圍場密度)          # 0 到 1；圍場省略時與看台相同
+course.set_mood(CrowdVisual.Mood.CHEER)      # CALM 平靜 EXPECT 期待 TENSE 緊張 CHEER 歡呼 STUNNED 錯愕 GASP 驚呼
+course.set_banners([{number = 7, name = "馬名", count = 9, a = h.silk_a, b = h.silk_b}])   # fan_banners；count 為手搖旗數
+```
+
+- 情緒約 0.5 秒內漸變，每個人反應時間不同。馬群經過時，附近的人會多起身、舉手、舉手機。
+- 每匹有應援的馬掛兩幅布條（跑道欄邊與圍場），建議最多 9 匹。
+- 下雨時欄邊和圍場的人會撐傘。人數不會自動減少，由 `r.crowd` 決定。
+
+圍場在主看台後方，一圈 `PaddockVisual.LOOP` 約 118 公尺：
+
+```gdscript
+var p := course.paddock
+h.visual.global_transform = p.place(u, 0.35)          # u 為沿步道的公尺，每秒加 1.45；第二個參數為離步道中心的距離
+p.set_grooms([每匹馬的 u], 0.35, 累計步行公尺)         # 牽馬人員
+p.set_board("第 11 場\n出走馬")
+p.crowd.set_mood(...); p.crowd.update(dt, p.global_position)   # 只在鏡頭切到圍場時需要
+```
+
+跌倒的馬在 9 秒後會轉向外側步行離場，走到定點站住，不需要額外設定。
 
 ## 規格數字
 
@@ -145,7 +261,7 @@ godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_jump_start.gd
 # 以下需要完整專案（含 game/）
-godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump
+godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump、leave、show
 python3 art/tools/make_turf.py art/course/turf.png
 ```
 

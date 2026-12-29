@@ -12,7 +12,7 @@ class Glb:
         s.a.append(a); return len(s.a) - 1
 def f4(x): return np.ascontiguousarray(x, '<f4')
 def write(path, name, joints, mesh, clips):
-    """joints: [(名稱, 父索引, 位置)]；clips: {名稱: (秒數, 四元數[F,J,4], 位移[F,J,3])}"""
+    """joints: [(名稱, 父索引, 位置)]；clips: {名稱: (秒數, 四元數[F,J,4], 位移[F,J,3][, 只寫這些關節])}"""
     g = Glb(); n = len(joints); pos = np.array([j[2] for j in joints], float)
     loc = np.array([pos[i] - (pos[j[1]] if j[1] >= 0 else 0) for i, j in enumerate(joints)])
     nodes = [dict(name=j[0], translation=loc[i].tolist()) for i, j in enumerate(joints)]
@@ -27,9 +27,11 @@ def write(path, name, joints, mesh, clips):
     idx = g.acc(np.ascontiguousarray(mesh['F'].reshape(-1).astype('<u4')), 5125, 'SCALAR', 34963)
     nodes += [dict(name=name + 'Mesh', mesh=0, skin=0), dict(name=name, children=[0, n])]
     an = []
-    for cn, (T, Q, P) in clips.items():
+    for cn, c in clips.items():
+        T, Q, P = c[:3]; keep = c[3] if len(c) > 3 else None
         F = len(Q); ti = g.acc(f4(np.linspace(0, T, F)), 5126, 'SCALAR', mm=True); ch = []; sa = []
         for j in range(n):
+            if keep is not None and joints[j][0] not in keep: continue
             q = Q[:, j].copy()
             for i in range(1, F):
                 if q[i] @ q[i - 1] < 0: q[i] *= -1

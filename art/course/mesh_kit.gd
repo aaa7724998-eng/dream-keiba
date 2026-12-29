@@ -36,7 +36,7 @@ func disc(at: Vector3, r: float, thick: float, col: Color) -> void:
 		var a := TAU * s / 24; var b := TAU * (s + 1) / 24; var p := Vector3(cos(a), sin(a), 0) * r; var q := Vector3(cos(b), sin(b), 0) * r; var z := Vector3(0, 0, thick * .5)
 		tri(at + z, at + q + z, at + p + z, col); tri(at - z, at + p - z, at + q - z, col); quad(at + p + z, at + q + z, at + q - z, at + p - z, col)
 ## 樹葉團：頂點往外的平滑法線，越低越暗
-func blob(at: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, mid: float, top: float, rough: float) -> void:
+func blob(at: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, mid: float, top: float, rough: float, kind := 0) -> void:
 	const L := 7; const R := 4; var g := []; var core := Vector3(0, mid * .8, 0)
 	for i in R + 1:
 		var row := []; var th := PI * i / R
@@ -54,8 +54,8 @@ func blob(at: Vector3, r: Vector3, col: Color, rng: RandomNumberGenerator, mid: 
 			elif i == R - 1: T = [[A, B, C]]
 			for t in T:
 				# Godot 正面為順時針
-				var w: Array = t if (t[1][0] - t[0][0]).cross(t[2][0] - t[0][0]).dot(t[0][1] + t[1][1] + t[2][1]) < 0.0 else [t[0], t[2], t[1]]
-				for q in w: _put(q[0], q[1], q[2], Vector2.ZERO, 0)
+				var w: Array = t if (t[1][0] - t[0][0]).cross(t[2][0] - t[0][0]).dot(t[0][0] + t[1][0] + t[2][0] - at * 3.0) < 0.0 else [t[0], t[2], t[1]]
+				for q in w: _put(q[0], q[1], q[2], Vector2.ZERO, kind)
 func commit() -> ArrayMesh:
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = _v; arr[Mesh.ARRAY_NORMAL] = _n; arr[Mesh.ARRAY_COLOR] = _c; arr[Mesh.ARRAY_TEX_UV] = _u; arr[Mesh.ARRAY_TEX_UV2] = _k
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
