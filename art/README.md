@@ -1,6 +1,6 @@
 # 美術端
 
-目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬。手機效能尚未實測。
+目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。手機效能尚未實測。
 
 | 路徑 | 內容 |
 |---|---|
@@ -60,9 +60,37 @@ h.refresh(delta)
 - `is_action_done()`：目前動作是否播完。
 - **重播往回跳或換場時要呼叫 `reset()`**，騎師才會回到馬背。`action_time` 可直接指定跌倒、倒地、起身的秒數；騎師落馬目前只能從落馬當下開始播。
 
+## 出閘
+
+`gait` 新增 `START`（規格沒有這一項）。閘內用 `STAND`，反應時間到了切成 `START`；`is_action_done()` 後改 `GALLOP`。
+
+動作由**離開閘門的距離**驅動，不是時間，所以任何加速度都不會滑步。涵蓋 19 m、五個漸長的步伐（1.6 m 到 6.0 m）。
+
+```gdscript
+h.start_distance = 已前進公尺數        # 不設定就由 speed 自動累計
+h.stride_length = HorseVisual.start_stride(已前進公尺數, 這匹馬的步幅)
+h.stride_phase = HorseVisual.start_phase(已前進公尺數)   # 19 m 以內；自己算相位時才需要
+```
+
+19 m 時相位剛好回到 0，之後照常以 speed / stride_length 推進。
+
+## 跳過倒地的馬
+
+動作佔三個完整步，第 1.45 步時馬身在障礙正上方。前後各 0.9 m 內蹄底離地至少 0.7 m，倒地的馬約 0.5 m 高。
+
+`jump_over` 事件是在碰到時才發生，那時起跳已經太晚。比賽是先算完再播放，所以播放端要**提前看到事件**，從障礙前約 30 m 開始每格呼叫：
+
+```gdscript
+var q := HorseVisual.jump_approach(離障礙中心的公尺數, h.stride_phase, 原本步幅)
+h.stride_length = q.stride_length      # 微調步幅，讓頂點剛好落在障礙上方
+if q.jump: h.gait = HorseVisual.Gait.JUMP
+```
+
+切成 `JUMP` 後停止呼叫，步幅維持不變，`is_action_done()` 後改回 `GALLOP`。至少要有 22 m 助跑才能對準；只有 10 m 時最多會偏 2.2 m。
+
 ## 尚未支援
 
-- `gait`：快步暫時顯示為步行；慢跑、跳躍暫時顯示為奔跑。
+- `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
 - `jockey`：慶祝暫時顯示為巡航。
 - `knee_action`、`effort`、`fatigue`：收得到，但沒有效果。
 
@@ -74,7 +102,7 @@ h.refresh(delta)
 | 遠景 | 約 2,000 面 | 50 m 約 3,700、100 m 約 3,200（匯入時自動減面） |
 | 骨骼 | 約 50 | 馬 37、騎師 19（分開兩副骨架） |
 
-著地蹄滑動：奔跑小於 4 cm，踉蹌小於 7 cm。跌倒與起身時，馬身穿地不超過 3 cm，尾巴不超過 6 cm。
+著地蹄滑動：奔跑小於 4 cm，踉蹌與跳躍小於 7 cm，出閘小於 3 cm。跌倒與起身時，馬身穿地不超過 3 cm，尾巴不超過 6 cm。
 
 ## 重新產生
 
@@ -85,6 +113,7 @@ art/tools/make_test_project.sh /tmp/arttest <godot-3d 的路徑>
 godot --headless --path /tmp/arttest --import
 godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
+godot --headless --path /tmp/arttest -s res://art/tools/test_jump_start.gd
 ```
 
 模型為本專案自製。`horse/numbers.png` 沿用實驗版。

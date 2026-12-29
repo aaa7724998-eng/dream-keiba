@@ -14,7 +14,7 @@ def wave(p, amp, peak): return amp * np.cos(TAU * (p - peak))
 
 class Gait:
     """a: 各脊椎骨的絕對角 (N,)；by/bz: Body 位移；feet: {(F|H, 0 後側腿 | 1 領先側腿): (z(p), y(p), 蹄角(p), 著地遮罩)}"""
-    def __init__(s): s.a = {n: np.zeros(N) for n in SPINE}; s.by = np.zeros(N); s.bz = np.zeros(N); s.legs = {}
+    def __init__(s): s.a = {n: np.zeros(N) for n in SPINE}; s.by = np.zeros(N); s.bz = np.zeros(N); s.legs = {}; s.meta = {}; s.pin = False; s.warp = None
     def spine(s):
         """回傳每個脊椎骨的世界位置 (y,z)"""
         P = {'Root': np.zeros((N, 2))}
@@ -34,18 +34,34 @@ def foot_path(td, duty, stride, z_td, swing, off):
     z = np.where(st, z_td - stride * u, fz(np.clip(u - duty, 0, T))); y = np.where(st, 0, np.maximum(fy(np.clip(u - duty, 0, T)), 0))
     h = np.where(st, 0, fh(np.clip(u - duty, 0, T))); return z, y, h, st, u
 
-def solve_leg(chain, sole, base, base_a, path, ref, lim, par):
+def multi_path(tds, duty, z_td, swings, off, dist, first=None):
+    """多個不等距著地。tds/duty/z_td 逐次給定；dist(p)：根節點已前進的距離。swings[i] = 第 i 次著地之前的擺動。
+    first=(z, 離地時刻)：一開始就站著。回傳同 foot_path，另把 u 對應到 0..1 以套用參考曲線。"""
+    z = np.zeros(N); y = np.zeros(N); h = np.zeros(N); st = np.zeros(N, bool); u = np.zeros(N); p = PH; v = lambda t: (dist(t + 1e-3) - dist(t - 1e-3)) / 2e-3
+    lift = [(first[1], first[0] - dist(first[1]) + dist(0))] if first else []; segs = [(0., first[1], first[0], 0.)] if first else []
+    segs += [(t, t + d, zt, t) for t, d, zt in zip(tds, duty, z_td)]
+    for a, b, zt, t0 in segs:
+        m = (p >= a - 1e-9) & (p < b - 1e-9); z[m] = zt - (dist(p[m]) - dist(a)); st[m] = True; u[m] = (p[m] - a) / (b - a) * DU
+    for i in range(len(segs) - 1):
+        a, b = segs[i][1], segs[i + 1][0]; zb = segs[i][2] - (dist(a) - dist(segs[i][0])); zf = segs[i + 1][2]; T = b - a; sw = np.array(swings[i], float); t = np.r_[0, sw[:, 0], 1] * T
+        za = zb + (zf - zb) * sw[:, 1] + sw[:, 2]; k = min(T / .82, 1.)
+        fz = CubicSpline(t, np.r_[zb, za, zf], bc_type=((1, -v(a) * .85), (1, -v(b) * .75))); fy = CubicSpline(t, np.r_[0, sw[:, 3], 0], bc_type=((1, .8 * k), (1, -1.1 * k))); fh = CubicSpline(t, np.r_[off, sw[:, 4], 0], bc_type='natural')
+        m = (p >= a - 1e-9) & (p < b - 1e-9); x = p[m] - a; z[m] = fz(x); y[m] = np.maximum(fy(x), 0); h[m] = fh(x); u[m] = DU + (1 - DU) * x / T
+    return z, y, h, st, u
+DU = .18
+def solve_leg(chain, sole, base, base_a, path, ref, lim, par, pin=False):
     """整個週期的平面 IK。base: 第一個關節的世界位置"""
     z, y, h, st, u = path; n = len(chain); off = [np.array(chain[i + 1][1][1:]) - np.array(chain[i][1][1:]) for i in range(n - 1)] + [np.array(sole[1:]) - np.array(chain[-1][1][1:])]
     tgt = np.stack([y, z], 1); R = np.array([[f(v) for v in u] for f in ref]).T  # 參考絕對角 (N, n)
-    wt = np.where(st, 60., 14.)[:, None]; near = st | (u > .97)
+    wt = np.where(st, 60., 14.)[:, None]; near = st | (u > .97); sm = np.full((N, 1), 2.2); hold = np.zeros((N, 1)); rw = np.full((N, 1), .55)
+    if pin: sm[[0, -1]] = 0; hold[0] = 60; rw[PH < .25] = .15  # 不循環的片段：第一格固定為站姿
     def fk(A):
         p = base.copy()
         for i in range(n): p = p + rx(np.tile(off[i], (N, 1)), A[:, i])
         return p
     def res(x):
-        A = x.reshape(N, n); o = [(wt * (fk(A) - tgt)).ravel(), (np.where(near, 12., 1.)[:, None] * (A[:, -1:] - h[:, None])).ravel(), (.55 * (A - R)).ravel()]
-        o.append((2.2 * (np.roll(A, 1, 0) + np.roll(A, -1, 0) - 2 * A)).ravel())
+        A = x.reshape(N, n); o = [(wt * (fk(A) - tgt)).ravel(), (np.where(near, 12., 1.)[:, None] * (A[:, -1:] - h[:, None])).ravel(), np.hypot(rw, hold).repeat(n, 1).ravel() * (A - np.where(hold > 0, 0, R)).ravel()]
+        o.append((sm * (np.roll(A, 1, 0) + np.roll(A, -1, 0) - 2 * A)).ravel())
         rel = np.diff(np.concatenate([base_a[:, None], A], 1), axis=1)
         for i, (lo, hi) in enumerate(lim): o.append(8 * np.maximum(lo - rel[:, i], 0) + 8 * np.maximum(rel[:, i] - hi, 0))
         if par: o.append(1.2 * (rel[:, 1] + rel[:, 2] - .15))  # 後腿膝、飛節連動
@@ -82,7 +98,7 @@ def bake(g, mirror=False):
     for (kind, lead), (path, ref) in g.legs.items():
         ch, sole, lim, par = (FORE, SOLE_F, LIM_F, 'Chest') if kind == 'F' else (HIND, SOLE_H, LIM_H, 'Pelvis')
         base = P[par] + rx(np.tile((np.array(ch[0][1]) - POS[par])[1:], (N, 1)), g.a[par])
-        A, e, e2 = solve_leg(ch, sole, base, g.a[par], path, ref, lim, kind == 'H'); rep.append((kind + str(lead), round(e * 1000, 1), round(e2 * 1000)))
+        A, e, e2 = solve_leg(ch, sole, base, g.a[par], path, ref, lim, kind == 'H', g.pin); rep.append((kind + str(lead), round(e * 1000, 1), round(e2 * 1000)))
         sd = '.R' if (lead == 1) == mirror else '.L'  # 預設左領先
         for i, (n, _) in enumerate(ch): abs_a[n + sd] = A[:, i]
     Q = np.zeros((N + 1, len(J), 4)); T = np.zeros((N + 1, len(J), 3))
@@ -95,6 +111,7 @@ def bake(g, mirror=False):
 def tail(g, base, amp, pk, spread=.35):
     for i, n in enumerate(('Tail1', 'Tail2', 'Tail3', 'Tail4')): g.a[n] = base * (1 - i * .08) + wave(PH, amp * (1 + i * .35), pk + i * .09)
 
+def ident(p): return p
 def gallop_body(k):
     g = Gait(); p = PH; a = g.a
     g.by = -.035 + wave(p, .040, .86); pit = -wave(p, .045, .17); a['Body'] = pit
@@ -109,13 +126,13 @@ def gallop(stride, df, dh, k=1., lift=1.):
             sw = [(.12, zb - .13, .24, 1.35), (.34, zb + .20, .54 * lift, 2.15), (.56, zc + .30, .56 * lift, 1.55), (.78, z_td + .10, .38 * lift, .15), (.93, z_td + .13, .10, -.22)]
             ref = [curve((0, -.12), (df, .12), (.45, .12), (.7, -.2)), curve((0, -.35), (df, .35), (.4, .1), (.7, -.55)), curve((0, -.45), (df, .5), (.4, .1), (.62, -.85), (.85, -.75)),
                 curve((0, -.45), (df, .5), (.42, 1.75), (.62, .9), (.85, -.4)), curve((0, -.65), (df * .5, -.55), (df, .5), (.42, 2.3), (.65, 1.4), (.87, -.4)), curve((0, 0), (df, .3), (.42, 2.3), (.65, 1.5), (.87, -.2))]
-            g.legs[kd, ld] = foot_path(t, df, stride, z_td, sw, .75), ref
+            g.legs[kd, ld] = foot_path(t, df, stride, z_td, sw, .75), ref; g.meta[kd, ld] = (t, df, z_td, [(s, (z - zb) / (z_td - zb), 0, y, h) for s, z, y, h in sw], .75)
         else:
             zc = -.53; x = stride * dh; z_td = zc + .50 * x + (.05 if ld else 0); zb = z_td - x
             sw = [(.12, zb - .16, .22, 1.35), (.34, zb + .12, .50 * lift, 1.75), (.58, zc + .22, .44 * lift, .95), (.80, z_td + .08, .25, .05), (.94, z_td + .12, .07, -.18)]
             ref = [curve((0, -.45), (dh, .45), (.4, .15), (.7, -.5)), curve((0, -.35), (dh, .3), (.42, .7), (.7, .1)), curve((0, -.45), (dh, .45), (.42, .1), (.7, -.7)),
                 curve((0, -.6), (dh, .5), (.42, 1.0), (.7, 0)), curve((0, 0), (dh, .5), (.42, 1.5), (.7, .4))]
-            g.legs[kd, ld] = foot_path(t, dh, stride, z_td, sw, .8), ref
+            g.legs[kd, ld] = foot_path(t, dh, stride, z_td, sw, .8), ref; g.meta[kd, ld] = (t, dh, z_td, [(s, (z - zb) / (z_td - zb), 0, y, h) for s, z, y, h in sw], .8)
     return g
 def walk(stride=1.75):
     g = Gait(); p = PH; a = g.a; g.by = -.012 + .008 * np.cos(2 * TAU * (p - .1)); nod = .05 * np.cos(2 * TAU * (p - .30))
@@ -160,6 +177,50 @@ def stumble(stride, df, dh, k=1., lift=1.):
     fy = CubicSpline([t0, .30, .50, .70, t1], [y[i0], .13, .10, .26, y[i1]], bc_type=((1, (y[i0 + 1] - y[i0 - 1]) * 30), (1, (y[i1 + 1] - y[i1 - 1]) * 30))); m = (PH >= t0) & (PH <= t1)
     z[m] = f(PH[m]); y[m] = np.maximum(fy(PH[m]), .03); h[m] = np.interp(PH[m], [t0, .3, .5, .7, t1], [h[i0], 1.5, 1.7, 1.9, h[i1]]); st[m] = False; uu = u.copy(); uu[m] = np.interp(PH[m], [t0, .33, .6, t1], [u[i0], u[i0] + .02, .40 + .0, u[i1]]) if u[i0] < u[i1] else u[m]
     g.legs['F', 0] = (z, y, h, st, uu), ref; return g
+def jump(stride, df, dh, k=1., lift=1.):
+    """三個週期：0–0.69 與一般奔跑相同 → 後腳並蹬 (1.0–1.24) → 騰空，1.45 在障礙正上方 → 前腳著地 (1.62、1.76) → 第三步恢復。需先 cycles(3)。"""
+    g = gallop(stride, df, dh, k, lift); a = g.a; g.by = g.by - .07 * bump(.92, .35, .25) + .40 * bump(1.42, .46, .42) - .09 * bump(1.98, .25, .4)
+    p = -.27 * bump(1.12, .36, .36) + .24 * bump(1.68, .32, .42)
+    for n in ('Body', 'Loin', 'Pelvis', 'Chest'): a[n] = a[n] + p
+    a['Pelvis'] = a['Pelvis'] + .16 * bump(1.32, .2, .3) - .10 * bump(1.0, .25, .2)
+    for n, q, r, w in (('Neck1', -.30, .22, -.30), ('Neck2', -.32, .20, -.34), ('Neck3', -.26, .14, -.32), ('Head', -.10, .16, -.16)): a[n] = a[n] + q * bump(1.02, .35, .3) + r * bump(1.42, .3, .28) + w * bump(1.80, .3, .5)
+    for n in ('Ear.L', 'Ear.R'): a[n] = a[n] + .7 * bump(1.0, .5, .5)
+    for i in range(4): a['Tail%d' % (i + 1)] = a['Tail%d' % (i + 1)] + (.35 - .15 * i) * bump(1.45, .4, .6)
+    dist = lambda t: stride * np.asarray(t, float)
+    TD = {('F', 0): ([.33, 1.62, 2.33], [0, .0, 0]), ('F', 1): ([.505, 1.76, 2.505], [0, .03, 0]), ('H', 0): ([0, 1.0, 2.02, 3.], [0, .08, .06, 0]), ('H', 1): ([.12, 1.06, 2.13, 3.12], [0, .08, .05, 0])}
+    for key, (tds, dz) in TD.items():
+        t, d, zt, sw, off = g.meta[key]; _, ref = g.legs[key]; base = g.legs[key][0]
+        up = [[(s, z, 0, y * m, h) for s, z, _, y, h in sw] for m in (1, 1, 1, 1)]
+        if key[0] == 'F':
+            up[0] = [(.12, -.10, 0, .30, 1.35), (.30, .10, 0, .74, 2.1), (.50, .62, 0, 1.12, 2.0), (.68, .86, 0, 1.10, 1.5), (.86, 1.10, 0, .62, .15), (.95, 1.09, 0, .22, -.2)]
+            up[1] = [(s, z, 0, y * .72, h * .9) for s, z, _, y, h in sw]
+        else: up[1] = [(.12, -.16, 0, .34, 1.35), (.32, .08, 0, .92, 2.0), (.52, .45, 0, 1.02, 1.8), (.72, .86, 0, .62, .6), (.90, 1.08, 0, .20, -.1)]
+        n = len(tds); P = multi_path(tds, [d] * n, [zt + q for q in dz], up, off, dist)
+        P = [np.where((PH < tds[0] + d) | (PH >= tds[-1] if key[0] == 'F' else False), b, x) for x, b in zip(P, base)]
+        P[3] = P[3].astype(bool); g.legs[key] = tuple(P), ref
+    return g
+S0, S1, KS = 1.6, .88, 5   # 出閘：第 τ 步的步幅 = S0 + S1 τ，第 5 步結束時為 6.0 m
+def sdist(t): t = np.asarray(t, float); return np.where(t < KS, S0 * t + S1 * t * t / 2, S0 * KS + S1 * KS ** 2 / 2 + 6. * (t - KS))
+def start():
+    """從站姿衝出，五個漸長的步伐後接到步幅 6.0 m 的奔跑。以前進距離驅動。需先 cycles(6)，最後一個週期只用來銜接。"""
+    g = gallop(*STRIDES['xquick']); a = g.a; g.pin = True; e = np.clip(PH / 2.2, 0, 1); e = e * e * (3 - 2 * e); low = bump(.55, .5, 2.2)
+    g.by = g.by * e - .09 * bump(.16, .16, .5) - .05 * low; g.bz = -.13 * bump(.10, .10, .35)
+    p = -.17 * bump(.30, .28, .5) + .05 * bump(.95, .4, .5)
+    for n in SPINE:
+        if n != 'Root': a[n] = a[n] * e
+    for n in ('Body', 'Loin', 'Pelvis', 'Chest'): a[n] = a[n] + p
+    a['Pelvis'] = a['Pelvis'] - .16 * bump(.14, .14, .3) + .12 * bump(.45, .25, .3)
+    for n, q in (('Neck1', .16), ('Neck2', .14), ('Neck3', .10), ('Head', -.06)): a[n] = a[n] - .12 * bump(.18, .18, .3) + q * bump(.9, .6, 1.6)
+    for n in ('Ear.L', 'Ear.R'): a[n] = a[n] - .5 * bump(.4, .4, 2.)
+    for i in range(4): a['Tail%d' % (i + 1)] = a['Tail%d' % (i + 1)] + .5 * bump(.35, .3, 1.)
+    for key, (t, d, zt, sw, off) in g.meta.items():
+        F = key[0] == 'F'; zc = .36 if F else -.53; frac = .53 if F else .50; tds = [t + i for i in range(0 if F else 1, 7)]; du = []; zs = []
+        for q in tds:
+            x = lambda w: sdist(q + w) - sdist(q); want = min(1.13, .72 + .10 * q); w = d if q >= KS - .01 else np.interp(want, x(np.linspace(0, .6, 200)), np.linspace(0, .6, 200)); du.append(w); zs.append(zt if q >= KS - .01 else zc + frac * x(w) + (.03 if key[1] else 0))
+        up = [[(s, z, 0, y * np.interp(i, [0, 3], [.62, 1.]), h * np.interp(i, [0, 3], [.8, 1.])) for s, z, _, y, h in sw] for i in range(8)]
+        z0 = (SOLE_F if F else SOLE_H)[2]; lo = {('F', 0): .10, ('F', 1): .15, ('H', 0): .36, ('H', 1): .41}[key]
+        g.legs[key] = multi_path(tds, du, zs, up, off, sdist, (z0, lo)), g.legs[key][1]
+    return g
 STRIDES = dict(xquick=(6.0, .190, .190, .78, 1.12), xlong=(8.0, .175, .175, 1.22, .92), quick=(6.5, .185, .185, .85, 1.08), std=(7.1, .180, .180, 1., 1.), long=(7.6, .178, .178, 1.15, .94))
 def clips():
     C = {}
@@ -171,7 +232,13 @@ def clips():
     for n in ('xquick', 'std', 'xlong'):
         for sd, m in (('L', False), ('R', True)): C['stumble_%s_%s' % (sd, n)], rep = bake(stumble(*STRIDES[n]), m)
         print('stumble', n, rep)
-    cycles(1)
+    cycles(3)
+    for n in ('xquick', 'std', 'xlong'):
+        for sd, m in (('L', False), ('R', True)): C['jump_%s_%s' % (sd, n)], rep = bake(jump(*STRIDES[n]), m)
+        print('jump', n, rep)
+    cycles(6)
+    for sd, m in (('L', False), ('R', True)): (T, Q, P), rep = bake(start(), m); C['start_' + sd] = (2. * KS, Q[:60 * KS + 1], P[:60 * KS + 1])
+    print('start', rep); cycles(1)
     C['walk-loop'], rep = bake(walk()); print('walk', rep); C['idle-loop'], rep = bake(idle()); print('idle', rep)
     x = lambda **k: pose({a.replace('_', '.'): ('x', v) for a, v in k.items()})
     C['add_head_low'] = x(Neck1=.22, Neck2=.10, Neck3=.05, Head=-.12); C['add_head_high'] = x(Neck1=-.30, Neck2=-.14, Neck3=-.05, Head=.22)

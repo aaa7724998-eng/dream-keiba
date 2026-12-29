@@ -26,7 +26,8 @@ var bench := -1
 var bench_t := 0.0
 var results: Array[String] = []
 var panel: VBoxContainer
-var drama := -1          ## 0 踉蹌 1 前跌 2 側跌 3 只有騎師落馬
+var drama := -1          ## 0 踉蹌 1 前跌 2 側跌 3 只有騎師落馬 4 跳過倒地的馬 5 出閘
+var prop: Node3D         ## 跳躍示範用的倒地馬，或出閘示範的閘門
 var dt0 := 0.0
 
 func _ready() -> void:
@@ -50,7 +51,7 @@ func _rail(x: float) -> void:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = m; add_child(mi)
 
 func _count(n: int) -> void:
-	drama = -1
+	drama = -1; _clear_prop()
 	for h in horses: h.queue_free()
 	horses.clear(); var r := RandomNumberGenerator.new(); r.seed = 7
 	for i in n:
@@ -69,6 +70,7 @@ func _process(delta: float) -> void:
 	var d := minf(delta, .05) * slow; t += d
 	var sp := 1.6 if walking else 16.8
 	for i in horses.size():
+		if drama == 5: _gate(horses[i], i, d); continue
 		if i == 0 and drama >= 0 and bench < 0:
 			_drama(horses[0], d); continue
 		var h := horses[i]; h.speed = sp; h.gait = HV.Gait.WALK if walking else HV.Gait.GALLOP
@@ -82,15 +84,47 @@ func _process(delta: float) -> void:
 
 ## 事故示範。減速與計時同玩法端 race_sim.gd：跌倒 14 m/s²、9 秒後離開；踉蹌掉速 14%。
 func _start(k: int) -> void:
+	walking = false
+	if k == 5: _start_gate(); return
 	if horses.size() > 1: _count(1)   # 跑分場景沒有閃避邏輯，單獨示範
+	_clear_prop()
 	drama = k; dt0 = 0.; view = 5; var h := horses[0]; h.reset(); h.speed = 16.8; h.gait = HV.Gait.GALLOP; h.jockey = HV.Jockey.CRUISE; h.fall_side = -h.fall_side
+	if k == 4:
+		h.stride_length = 7.1; prop = HV.new(); add_child(prop); prop.position = h.position + Vector3(0, 0, 42); prop.set_horse_look(COATS[4][1], COATS[4][2], COATS[4][3], 1., 0, 0)
+		prop.gait = HV.Gait.DOWN; prop.speed = 0.; prop.refresh(.1); prop._jockey_root.visible = false   # 只示範馬
+func _clear_prop() -> void:
+	if prop: prop.queue_free(); prop = null
+func _start_gate() -> void:
+	_count(18); _clear_prop(); drama = 5; dt0 = 0.; view = 6; prop = Node3D.new(); add_child(prop)
+	var m := StandardMaterial3D.new(); m.albedo_color = Color(.18,.42,.30)   # 臨時閘門，正式造型和賽場一起做
+	for i in 19:
+		var b := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(.10, 2.0, 3.0); b.mesh = bm; b.material_override = m; b.position = Vector3((i - 9) * 1.45, 1.1, -.1); prop.add_child(b)
+	var top := MeshInstance3D.new(); var tb := BoxMesh.new(); tb.size = Vector3(26.4, .35, .5); top.mesh = tb; top.material_override = m; top.position = Vector3(0, 2.95, -1.2); prop.add_child(top)
+	for i in 18:
+		var h := horses[i]; h.reset(); h.gait = HV.Gait.STAND; h.speed = 0.; h.position = Vector3((i - 8.5) * 1.45, 0, 0); h.set_meta("react", 1.2 + clampf(randfn(.2, .08), .03, .5) + (.7 if i == 12 else 0.)); h.set_meta("acc", randf_range(3.8, 5.2))
+func _gate(h: Node3D, i: int, d: float) -> void:
+	if i == 0: dt0 += d
+	var own: float = h.get_meta("stride"); h.jockey = HV.Jockey.CRUISE; h.dirt = 0.
+	if dt0 < h.get_meta("react"): h.refresh(d); return
+	if h.gait == HV.Gait.STAND: h.gait = HV.Gait.START
+	elif h.gait == HV.Gait.START and h.is_action_done(): h.gait = HV.Gait.GALLOP
+	h.speed = minf(16.8, h.speed + h.get_meta("acc") * (1.08 - h.speed / 18.5) * d); h.position.z += h.speed * d
+	h.start_distance = h.position.z; h.stride_length = HV.start_stride(h.position.z, own); h.advance_phase(d); h.refresh(d)
+	if i == 17 and dt0 > 9.: drama = -1; view = 0; _clear_prop(); for q in horses: q.start_distance = -1.
 func _drama(h: Node3D, d: float) -> void:
 	dt0 += d; var x := dt0 - .6; var G := HV.Gait
-	if x < 0: h.gait = G.GALLOP
+	if x < 0 and drama != 4: h.gait = G.GALLOP
 	elif drama == 0:
 		if h.gait == G.GALLOP: h.speed *= .86
 		h.gait = G.STUMBLE; h.speed = minf(h.speed + d * 1.2, 16.8)
 		if x > 1.3: h.gait = G.GALLOP; drama = -1
+	elif drama == 4:
+		prop.refresh(d)
+		if h.gait == G.GALLOP and h.position.z < prop.position.z:
+			var q: Dictionary = HV.jump_approach(prop.position.z - h.position.z, h.stride_phase, 7.1); h.stride_length = q.stride_length
+			if q.jump: h.gait = G.JUMP
+		elif h.gait == G.JUMP and h.is_action_done(): h.gait = G.GALLOP
+		if h.position.z > prop.position.z + 25: drama = -1; _clear_prop()
 	elif drama == 3:
 		h.jockey = HV.Jockey.UNSEATED
 		if x > 6: h.reset(); drama = -1
@@ -113,6 +147,10 @@ func _camera() -> void:
 			var tgt := one
 			if drama == 3 and horses[0].is_unseated(): tgt = horses[0].jockey_position()
 			cam.fov = 40; cam.look_at_from_position(tgt + Vector3(-7.5, 3.0, 4.5), tgt + Vector3(0, .7, 0))
+		6:
+			var lead_z := 0.
+			for h in horses: lead_z = maxf(lead_z, h.position.z)
+			cam.fov = 46; cam.look_at_from_position(Vector3(-13.5, 3.4, lead_z + 11.5), Vector3(-1.5, .6, lead_z - 2.))
 		4: cam.fov = 34; var a := t * .5; cam.look_at_from_position(one + Vector3(cos(a) * 6.5, 2.0, sin(a) * 6.5), one + Vector3(0, 1.2, .2))
 
 func _hud(delta: float) -> void:
@@ -138,7 +176,7 @@ func _ui() -> void:
 	info = Label.new(); info.position = Vector2(20, 60); info.add_theme_font_size_override("font_size", 24); info.add_theme_color_override("font_outline_color", Color.BLACK); info.add_theme_constant_override("outline_size", 8); cl.add_child(info)
 	panel = VBoxContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16); panel.grow_vertical = Control.GROW_DIRECTION_BEGIN; cl.add_child(panel)
 	_row([["跑分（約 35 秒）", func(): results.clear(); panel.visible = false; slow = 1; walking = false; bench = -1; drama = -1; _bench_step()]])
-	_row([["踉蹌", _start.bind(0)], ["前跌", _start.bind(1)], ["側跌", _start.bind(2)], ["落馬", _start.bind(3)]])
+	_row([["踉蹌", _start.bind(0)], ["前跌", _start.bind(1)], ["側跌", _start.bind(2)], ["落馬", _start.bind(3)], ["跳躍", _start.bind(4)], ["出閘", _start.bind(5)]])
 	_row([["集團", func(): view = 0], ["側面", func(): view = 1], ["正面", func(): view = 2], ["空拍", func(): view = 3], ["環繞", func(): view = 4]])
 	_row([["1 匹", _count.bind(1)], ["6 匹", _count.bind(6)], ["18 匹", _count.bind(18)], ["慢動作", func(): slow = 1. if slow < 1 else .15], ["左／右腳", func(): for h in horses: h.lead = 1 - h.lead]])
 	_row([["各自步幅", func(): stride = 0], ["快步頻", func(): stride = 6.0], ["標準", func(): stride = 7.1], ["大跨步", func(): stride = 8.0], ["走／跑", func(): walking = not walking]])

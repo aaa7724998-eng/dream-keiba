@@ -122,8 +122,14 @@ def clips():
         k = np.exp(-((p - .55 + .5) % 1 - .5) ** 2 / .012); up = sh + [-.16, .16, -.02]; dn = sh + [-.20, -.22, -.30]; return up * (1 - k) + dn * k
     H.cycles(2); D = H.STRIDES['std']; b = lambda *a: H.bump(*a)
     st = ride(H.stumble(*D), (1.765, -.21), 1.36 + .16 * b(.62, .35, .4) - .42 * b(1.08, .4, .8), (1.545, .74), calm=H.gallop(*D)); H.cycles(1)
+    H.cycles(3); b = H.bump
+    jp = ride(H.jump(*D), (1.775, -.21), 1.36 + .10 * b(1.15, .4, .35) - .50 * b(1.72, .35, .7), (1.555, .78), calm=H.gallop(*D))
+    # 出閘：坐姿 → 前撲蹲姿，兩種騎姿以同一匹馬的動作混合
+    H.cycles(6); g0 = H.start(); A = ride(g0, (1.66, -.06), .10, (1.57, .56), damp=1., low=0); B = ride(g0, (1.765, -.21), 1.36, (1.545, .74), calm=H.gallop(*H.STRIDES['xquick']))
+    n = 60 * H.KS + 1; e = np.clip((np.arange(n) / 60 - .02) / .55, 0, 1); e = e * e * (3 - 2 * e); qa, qb = A[1][:n], B[1][:n]; qb = qb * np.where((qa * qb).sum(-1, keepdims=True) < 0, -1, 1)
+    q = qa + (qb - qa) * e[:, None, None]; q /= np.linalg.norm(q, axis=-1, keepdims=True); go = (2. * H.KS, q, A[2][:n] + (B[2][:n] - A[2][:n]) * e[:, None, None]); H.cycles(1)
     fl = unseat(); print('unseat 最低頂點（不含鞭）%.0f mm' % (skinned_low(fl, JOINTS, MESH, np.where(MESH['W'][:, NAMES.index('Whip')] < .5)[0]).min() * 1000))
-    return {'ride_stumble': st, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
+    return {'ride_stumble': st, 'ride_jump': jp, 'ride_start': go, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
         'ride_whip-loop': ride(g, (1.74, -.19), 1.38, (1.54, .80), .7, whip=strike), 'ride_restrain-loop': ride(g, (1.76, -.32), .80, (1.60, .68), 0, .16),
         'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
 if __name__ == '__main__':
