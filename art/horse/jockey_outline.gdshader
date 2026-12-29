@@ -6,7 +6,7 @@ uniform vec3 skin : source_color = vec3(0.96, 0.78, 0.67); uniform vec3 hair : s
 uniform vec3 silk : source_color = vec3(0.8, 0.1, 0.1); uniform vec3 cap : source_color = vec3(0.9);
 varying flat vec3 col;
 void vertex() {
-	int p = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, p, UV, NORMAL, TANGENT, BINORMAL, COLOR.g);
+	int p = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, p, UV, NORMAL, TANGENT, BINORMAL, COLOR.g, COLOR.b);
 	float d = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z; float w = clamp(d * 0.0010 / PROJECTION_MATRIX[1][1] * 2.2, 0.0004, 0.0045);
 	if (p == 6 || p == 10 || p == 11 || p == 12 || p == 17 || p == 20) w *= 0.5;
 	if (p == 9 || p == 13 || p == 14 || p == 22) w *= 0.8; if (p == 18 || p == 16) w *= 0.35; if (p == 19) w *= 0.7; if (p == 9 && COLOR.g > 0.5) w = 0.0;      // 下巴底面不描，否則會在脖子上留下虛線

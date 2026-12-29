@@ -99,7 +99,7 @@ var _head := -1
 var _hands: Array[int] = []
 var goggles := false              ## 護目鏡：true 戴上（雨雪、泥地），false 推到帽上
 var smile := 0.0                  ## 騎師的笑容 0 到 1
-var _goggles := false; var _smile := 0.0; var _tail := false; var _blink_t := 0.0; var _look := Vector4.ZERO
+var _goggles := false; var _smile := 0.0; var _blink_t := 0.0; var _look := Vector4.ZERO
 var outline_mat: ShaderMaterial; var horse_outline: ShaderMaterial
 var _dirt := -1.0
 static var _rein_mesh: BoxMesh
@@ -156,7 +156,6 @@ func set_face(seed_: int, female := -1) -> void:
 	set_hair(r.randi() % 4, back, tail)
 ## 髮型：bangs 0 中央一束 1 旁分 2 中分 3 交錯；back 1 短髮 2 及肩 3 鮑伯；tail 0 無 1 馬尾 2 雙馬尾 3 辮子（綁髮請配 back 1）
 func set_hair(bangs: int, back: int, tail: int) -> void:
-	_tail = tail > 0
 	for m: MeshInstance3D in jockey_skel.find_children("*", "MeshInstance3D", true, false): m.visible = m.name in ["Body", "Bangs%d" % bangs, "Back%d" % back, "Tail%d" % tail]
 ## 表情：眉、眼、口分開控制再疊加。拚搏時壓眉瞇眼，力竭時張口喘氣冒汗，平時每幾秒眨一次眼。只在近到有描邊時更新
 func _express(delta: float) -> void:
@@ -164,10 +163,44 @@ func _express(delta: float) -> void:
 	var e := Vector4(smoothstep(.30, .85, effort) * (1.0 - .6 * tired) * (1.0 - smile), tired * (1.0 - smile), smoothstep(.45, .90, fatigue) * (1.0 - .5 * smile), 1.0 - minf(absf(_blink_t - .10) / .09, 1.0))
 	for k in 4:
 		if absf(e[k] - _look[k]) > .02: _look[k] = e[k]; jockey_mat.set_shader_parameter(["grit", "pant", "sweat", "blink"][k], e[k])
+## 頭髮、衣襬、領巾的飄動。每一組是一個單擺：想垂向「重力＋風阻＋慣性」的合力方向，用彈簧追上去，所以加速、起伏、轉彎時會落後與回彈
+static var air := Vector3.ZERO        ## 場地的風（世界座標，m/s），由 CourseVisual 等場景設定
+const FLOW := [[13.0, .42, .95], [7.5, .30, 1.25], [12.0, .34, .60], [14.0, .45, .40]]      ## 髮根、髮尾、衣襬、領巾：角頻率、阻尼比、受風
+var _fl_d: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _fl_v: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _fl_at := Vector3.INF; var _fl_vel := Vector3.ZERO; var _fl_acc := Vector3.ZERO; var _fl_clock := 0.0; var _fl_far := 1.0
+var _fl_bones := PackedInt32Array()
+func _flow(delta: float) -> void:
+	if bare or not is_inside_tree(): return
+	if not _line:      # 遠處：每 0.4 秒更新一次平均姿態
+		_fl_far += delta; if _fl_far < .4 and delta > 0.0: return
+		_fl_far = 0.0
+	if _fl_bones.is_empty(): for n in ["Head", "Hips", "Chest"]: _fl_bones.append(jockey_skel.find_bone(n))
+	var xf := jockey_skel.global_transform; var P: Array[Transform3D] = []; for b in _fl_bones: P.append(jockey_skel.get_bone_global_pose(b))
+	var at: Vector3 = xf * P[0].origin; var jump := at.distance_to(_fl_at); var snap := not _line or jump > maxf(1.0, delta * 45.0)
+	if delta <= 0.0 and not snap: return
+	if snap: _fl_vel = global_basis.z.normalized() * speed * float(not _unseated); _fl_acc = Vector3.ZERO
+	else:
+		var vel := (at - _fl_at) / delta; _fl_acc = _fl_acc.lerp(((vel - _fl_vel) / delta).limit_length(22.0), 1.0 - exp(-delta * 25.0)); _fl_vel = vel
+	_fl_at = at; var rel := air - _fl_vel; var inv := xf.basis.orthonormalized().inverse(); var out: Array[Vector3] = []
+	for i in 4:
+		var rest: Vector3 = (xf.basis * P[[0, 0, 1, 2][i]].basis * Vector3.DOWN).normalized(); var F: Array = FLOW[i]
+		var goal: Vector3 = (Vector3.DOWN * 9.8 + rel * F[2] - _fl_acc * .55).normalized() - rest
+		if snap: _fl_d[i] = goal; _fl_v[i] = Vector3.ZERO
+		else:
+			var left := minf(delta, .1)
+			while left > 0.0:      # 固定小步，低幀率時也不會發散
+				var h := minf(left, 1.0 / 90.0); left -= h; _fl_v[i] += ((goal - _fl_d[i]) * F[0] * F[0] - _fl_v[i] * 2.0 * F[1] * F[0]) * h; _fl_d[i] = (_fl_d[i] + _fl_v[i] * h).limit_length(1.5)
+		out.append(inv * _fl_d[i])
+	var front: Vector3 = P[2].basis.z.normalized(); out[3] -= front * minf(front.dot(out[3]), 0.0)      # 領巾不陷進胸口
+	front = P[1].basis.z.normalized(); out[2] = (out[2] - front * maxf(front.dot(out[2]) - .22, 0.0)).limit_length(.8)      # 衣襬不翻到大腿前面
+	var gust := smoothstep(1.0, 17.0, rel.length()) * float(_line); _fl_clock = fposmod(_fl_clock + delta * (1.0 + 1.6 * gust), TAU); var side := (inv * rel).cross(Vector3.UP); side = side.normalized() if side.length() > .1 else Vector3.RIGHT
+	var fl := (side + Vector3(0, .55, 0)) * gust * .17
+	for q in [["flow1", out[0]], ["flow2", out[1]], ["hem", out[2]], ["scarf", out[3]], ["flutter", Vector4(fl.x, fl.y, fl.z, _fl_clock)], ["head_c", P[0] * Vector3(0, .085, -.01)], ["back_a", P[1].origin], ["back_b", P[2] * Vector3(0, .12, 0)], ["back_n", -front], ["hip_a", P[1] * Vector3(.075, -.022, -.010)], ["hip_b", P[1] * Vector3(-.075, -.022, -.010)]]: _jm(q[0], q[1])
 ## 本體與描邊共用的參數
 func _jm(n: String, v: Variant) -> void:
 	jockey_mat.set_shader_parameter(n, v)
-	if n in ["skin", "hair", "silk", "cap", "goggles", "side_hair", "sway", "female", "jaw"]: outline_mat.set_shader_parameter(n, v)
+	if n in ["skin", "hair", "silk", "cap", "goggles", "side_hair", "female", "jaw", "flow1", "flow2", "hem", "scarf", "flutter", "head_c", "back_a", "back_b", "back_n", "hip_a", "hip_b"]: outline_mat.set_shader_parameter(n, v)
 
 ## 位移由玩法端控制；若玩法端只給速度，可用這個推進相位。
 func advance_phase(delta: float) -> void:
@@ -298,7 +331,6 @@ func refresh(delta: float) -> void:
 	if not _unseated and _whip_on == wv: _whip_on = not wv; jockey_mat.set_shader_parameter("whip", _whip_on)
 	_change_lead(run or gait == Gait.CANTER)
 	if goggles != _goggles: _goggles = goggles; _jm("goggles", goggles)
-	if _tail: _jm("sway", sin((stride_phase - .2) * TAU) * _w.j_walk * lerpf(.35, 1.0, _w.j_canter))
 	if absf(smile - _smile) > .01: _smile = smile; jockey_mat.set_shader_parameter("smile", smile)
 	if _line: _express(delta)
 	var t := fposmod(stride_phase, 1.0) * CLIP
@@ -332,6 +364,7 @@ func refresh(delta: float) -> void:
 		_dirt = dirt; horse_mat.set_shader_parameter("dirt", dirt); jockey_mat.set_shader_parameter("dirt", dirt)
 	if graze > 0.0: _graze(delta)
 	if not _unseated and not bare: _update_reins()
+	_flow(delta)
 
 ## 頸部逐節往下，頭轉回接近垂直，嘴邊有細微的咀嚼起伏
 const GRAZE := {"Neck1": 58.0, "Neck2": 48.0, "Neck3": 32.0, "Head": -70.0}

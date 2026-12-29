@@ -24,7 +24,7 @@ uniform bool whip = true;          // 落馬時鞭子脫手
 uniform float dirt : hint_range(0, 1) = 0.0;
 varying flat int part; varying vec3 tone; varying float edge; varying float recv; varying float gloss; varying float under; varying float fair;
 const vec3 GOLD = vec3(0.72, 0.46, 0.13); const vec3 INK = vec3(0.030, 0.026, 0.036);
-void vertex() { part = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, part, UV, NORMAL, TANGENT, BINORMAL, COLOR.g); }
+void vertex() { part = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, part, UV, NORMAL, TANGENT, BINORMAL, COLOR.g, COLOR.b); }
 float line(float x, float half_w) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(half_w + w, half_w - w, abs(x)); }
 float band(float x, float a, float b) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(a - w, a + w, x) * smoothstep(b + w, b - w, x); }
 // 臉：p 單位公尺，x 為左右、y = 0 在鼻樑下緣
@@ -113,7 +113,7 @@ void fragment() {
 		float hi = band(u.y, at - 0.030 - 0.060 * h1 * tri, at + 0.035 + 0.075 * h2 * tri) ; c = mix(c, min(c * 1.45 + vec3(0.055, 0.052, 0.065), vec3(1.0)), hi * 0.80); edge = 0.03;
 	}
 	else if (part == 16) { c = mix(vec3(0.90), GOLD, band(u.y, 0.80, 1.1)); }
-	else if (part == 23) { c = mix(silk * 0.52, silk2, 0.0); c = mix(c, GOLD, max(band(u.y, 0.90, 0.955), band(abs(u.x), 0.955, 0.985))); if (!FRONT_FACING) c = silk2 * 0.75; }      // 外套下擺，內裡為副色
+	else if (part == 23) { c = mix(silk * 0.52, silk2, 0.0); c = mix(c, GOLD, max(band(u.y, 0.90, 0.955), band(abs(u.x), 0.955, 0.985))); if (!FRONT_FACING) c = silk * 0.95; }      // 外套下擺，內裡為副色
 	else if (part == 24) { c = silk * 0.42; c = mix(c, GOLD, max(band(u.y, 0.86, 1.2), max(band(abs(u.x), 0.90, 1.2), line(u.y - 0.45, 0.03)))); gloss = 0.4; }      // 肩章
 	else if (part == 25) { c = INK * 1.5; gloss = 0.5; c = mix(c, GOLD, max(band(u.y, 0.80, 0.95), band(u.y, 0.05, 0.18))); if (abs(u.x) < 0.085) c = mix(GOLD, INK, band(abs(u.x), -0.1, 0.050) * band(u.y, 0.28, 0.72)); }
 	else if (part == 21) { c = mix(silk * 0.42, GOLD, band(u.y, 0.72, 1.1)); }
