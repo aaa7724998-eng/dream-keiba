@@ -44,7 +44,7 @@ func apply(u: float, dt: float) -> void:
 	elif cut: course.paddock.set_grooms([])
 	for i in n:
 		var h: Node3D = horses[i]; var v: HorseVisual = h.visual      # 張望、點頭、甩頭、側步依個性與當日狀態
-		PaddockManner.apply(v, rec.setup.entries[i], rec.setup.crowd, u, i, k == Stage.PADDOCK); v.lean = 0.0; v.effort = .2; v.fatigue = 0.0; v.jockey = HorseVisual.Jockey.CRUISE; v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
+		PaddockManner.apply(v, rec.setup.entries[i], rec.setup.crowd, u, i, k == Stage.PADDOCK); v.goggles = k == Stage.LOAD and (h.wetness > .45 or RaceHorse.snow > .3); v.smile = 0.0; v.dirt = 0.0; v.lean = 0.0; v.effort = .2; v.fatigue = 0.0; v.jockey = HorseVisual.Jockey.CRUISE; v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
 		match k:
 			Stage.PADDOCK: var pu := _paddock_u(i, x); h.global_transform = course.paddock.place(pu, .35); h.stroll(V.WALK, pu, WALK * .9, dt, cut)
 			Stage.TROT: h.transform = _file(i, x, TROT); h.stroll(V.TROT, TROT * x + i * 1.3, TROT, dt, cut)

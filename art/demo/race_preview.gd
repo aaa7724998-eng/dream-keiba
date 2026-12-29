@@ -190,20 +190,38 @@ func _camera(dt: float) -> void:
 	_cut = tag; _eye = pos if k == 1.0 else _eye.lerp(pos, k); _aim = look if k == 1.0 else _aim.lerp(look, k); cam.fov = fov; cam.look_at_from_position(_eye, _aim)
 
 # ---------- 跑分 ----------
-const PLAN := [["黃昏最後直線", 0, 0, 1.0, 6, .95, 2, 0], ["黃昏圍場", 0, 0, 1.0, 7, .95, 2, 1], ["霧", 5, 0, 1.0, 0, .95, 0, 2], ["強風", 7, 0, 1.0, 6, .95, 0, 0], ["夜間霧", 5, 0, 1.0, 0, .95, 1, 3]]      # 第 7 項 0 白天、1 夜間、2 黃昏；第 8 項為賽場；第 9 項為起始秒數；第 10 項 1 為賽後、0 為進場
+const PLAN := [["對照（開始）", 0, 0, 1.0, 6, .95, 0, 0], ["圍場近照", 0, 0, 1.0, 7, .95, 0, 2, 2.0], ["鏡頭跟拍", 0, 0, 1.0, 5, .95, 2, 0], ["大雨直線", 3, 0, 1.0, 6, .95, 0, 1], ["扶帽致意", 0, 0, 1.0, 7, .95, 2, 0, 8.0, 1], ["對照（結束）", 0, 0, 1.0, 6, .95, 0, 0]]      # 頭尾是同一個場景，用來看手機本身有沒有降速。第 7 項 0 白天、1 夜間、2 黃昏；第 8 項為賽場；第 9 項為起始秒數；第 10 項 1 為賽後、0 為進場
 var _home := 0
 var pre: PreRace                  ## 賽前進場；pre_u < 0 為不播放
 var pre_u := -1.0
 var post: PostRace                ## 賽後；post_u < 0 為不播放
 var post_u := -1.0
+var refs: Array[float] = []
+## 固定不變的計算量（毫秒）。同一支手機每次都該差不多；變大就是處理器被降速，與畫面無關
+func _reference() -> float:
+	var a := Time.get_ticks_usec(); var x := 0.5
+	for i in 4000: x = fposmod(x * 1.7 + .31, 1.0)
+	return (Time.get_ticks_usec() - a) / 1000.0
+func _render_ms() -> String:
+	var vp := get_viewport().get_viewport_rid(); var g := RenderingServer.viewport_get_measured_render_time_gpu(vp); return "　繪%.1f%s" % [RenderingServer.viewport_get_measured_render_time_cpu(vp), "　GPU%.1f" % g if g > 0.0 else ""]
+## 螢幕更新率、省電模式、發熱等級（Android 才讀得到後兩項）
+func device_state() -> String:
+	var save := "未知"; var heat := "未知"
+	if OS.get_name() == "Android" and Engine.has_singleton("AndroidRuntime"):
+		var c: Variant = Engine.get_singleton("AndroidRuntime").getApplicationContext(); var pm: Variant = c.getSystemService("power") if c else null
+		if pm:
+			var on: Variant = pm.isPowerSaveMode(); if on != null: save = "開" if on else "關"
+			var h: Variant = pm.getCurrentThermalStatus(); if h is int: heat = ["正常", "微熱", "中度", "嚴重", "危急", "緊急", "關機"][clampi(h, 0, 6)]
+	return "螢幕 %.0f Hz　省電 %s　發熱 %s" % [DisplayServer.screen_get_refresh_rate(), save, heat]
 func start_bench() -> void:
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	results.clear(); _home = course_i; panel.visible = false; mode = 0; rate = 1.0; playing = true; bench = -1; _bench_step()
 func _bench_step() -> void:
 	bench += 1
 	if bench >= PLAN.size():
 		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; course_i = _home; new_race(); set_sky(0); course.set_time(hour if hour >= 0.0 else (20.0 if course.course.night else 13.0)); _field(); _fans(); restart()
-		results.append("%s　%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name()]); return
-	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; if p[7] != course_i or bench == 0: course_i = p[7]; new_race()
+		results.append("%s　%s\n%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name(), device_state()]); return
+	var p: Array = PLAN[bench]; bench_t = 0.0; refs.clear(); extra = p[2]; if p[7] != course_i or bench == 0: course_i = p[7]; new_race()
 	set_sky(p[1]); course.set_time([13.0, 20.0, 17.3][p[6]]); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; pad_i = 2 if bench == 1 else 0; _fans(); course.set_crowd(p[5])
 	if p.size() > 9 and p[9] == 1: honour(); post_u = p[8]
 	elif p.size() > 8: parade(); pre_u = p[8]
@@ -213,9 +231,9 @@ func _hud(dt: float) -> void:
 	var sum := 0.0; for x in dts: sum += x
 	var w := PackedFloat32Array(dts); w.sort(); var fps := dts.size() / sum; var low := 1.0 / w[int(w.size() * .95)]
 	if bench >= 0:
-		bench_t += dt
+		bench_t += dt; if _frame % 20 == 0 and bench_t > 2.0: refs.append(_reference())
 		if bench_t > 2.0 and bench_t - dt <= 2.0: dts.clear()
-		elif bench_t > 9.0: results.append("%s：平均 %.0f　較差 5%% %.0f　動作 %.1f ms" % [PLAN[bench][0], fps, low, cost]); _bench_step()
+		elif bench_t > 9.0: refs.sort(); results.append("%s %.0f/%.0f　動%.1f　準%.2f%s" % [PLAN[bench][0], fps, low, cost, refs[refs.size() / 2] if refs.size() else 0.0, _render_ms()]); _bench_step()
 	var R := RenderingServer
 	info.text = "%s %dm　剩 %d m　%.1f 秒\nFPS %.0f（較差 5%% %.0f）　動作 %.1f ms\n三角面 %dk　繪製 %d　觀眾 %d\n%s" % [rec.setup.course.name, rec.setup.distance, maxf(0.0, rec.setup.distance - rec.sample(rec.s, rec.ranking(maxf(t, 0.0))[0], maxf(t, 0.0))), t, fps, low, cost,
 		R.get_rendering_info(R.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000, R.get_rendering_info(R.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), course.crowd.people() + course.paddock.crowd.people(), "\n".join(results)]
@@ -223,7 +241,7 @@ func _hud(dt: float) -> void:
 func _ui() -> void:
 	var cl := CanvasLayer.new(); add_child(cl); info = Label.new(); info.position = Vector2(20, 60); info.add_theme_font_size_override("font_size", 24); info.add_theme_color_override("font_outline_color", Color.BLACK); info.add_theme_constant_override("outline_size", 8); cl.add_child(info)
 	panel = VBoxContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16); panel.grow_vertical = Control.GROW_DIRECTION_BEGIN; cl.add_child(panel)
-	_row([["bench", "跑分（約 50 秒）", start_bench]])
+	_row([["bench", "跑分（約 1 分鐘）", start_bench]])
 	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % SKIES.size(), 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
 	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", _next_pad], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
 	_row([["course", "賽場：翠原", func(): course_i = (course_i + 1) % 4; hour = -1.0; new_race()], ["night", "白天", _next_hour]])

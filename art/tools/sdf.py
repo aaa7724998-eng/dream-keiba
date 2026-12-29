@@ -40,14 +40,18 @@ def grad(prims, P, e=.004):
     G = np.stack([field(prims, P + np.eye(3)[i] * e) - field(prims, P - np.eye(3)[i] * e) for i in range(3)], 1)
     return G / np.maximum(np.linalg.norm(G, axis=1, keepdims=True), 1e-9)
 
-def polygonize(prims, lo, hi, step, tris):
-    """只算 x>=0 半邊，減面後鏡射，保證左右對稱。"""
+def polygonize(prims, lo, hi, step, tris, keep=None):
+    """只算 x>=0 半邊，減面後鏡射，保證左右對稱。keep(V) 0 到 1：越大越保留細節。"""
     import bpy
     ax = [np.arange(l, h + step, step) for l, h in zip(lo, hi)]
     G = np.stack(np.meshgrid(*ax, indexing='ij'), -1); D = field(prims, G.reshape(-1, 3)).reshape(G.shape[:3])
     V, F, _, _ = marching_cubes(D, 0, spacing=(step,) * 3); V += [a[0] for a in ax]; F = F[:, ::-1]
     me = bpy.data.meshes.new('t'); me.from_pydata(V.tolist(), [], F.tolist()); ob = bpy.data.objects.new('t', me)
     bpy.context.scene.collection.objects.link(ob); m = ob.modifiers.new('d', 'DECIMATE'); m.ratio = tris / 2 / len(F)
+    if keep is not None:
+        g = ob.vertex_groups.new(name='k'); w = np.round(keep(V) * 8) / 8
+        for q in np.unique(w): g.add(np.where(w == q)[0].tolist(), float(q), 'REPLACE')
+        m.vertex_group = 'k'; m.invert_vertex_group = True; m.vertex_group_factor = 1.
     ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); ev.calc_loop_triangles()
     V = np.array([v.co[:] for v in ev.vertices]); F = np.array([t.vertices[:] for t in ev.loop_triangles])
     E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), 1)
