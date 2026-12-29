@@ -86,7 +86,7 @@ def build():
     from scipy.interpolate import PchipInterpolator as PI
     cc = np.array([0, 1.553, .002]); CR = np.array([.1010, .0960, .1180]); ZC = .010
     ky = [1.4165, 1.4195, 1.4275, 1.4420, 1.460, 1.478, 1.510, 1.535, 1.565, 1.600, 1.63]
-    fw = PI(ky, [.0105, .0175, .0320, .0510, .0645, .0720, .0745, .0755, .0755, .072, .062])      # 臉寬：眼到下巴約為半寬的 1.3 倍，下巴收尖
+    fw = PI(ky, [.0100, .0165, .0295, .0480, .0632, .0718, .0745, .0755, .0755, .072, .062])      # 臉寬：眼到下巴約為半寬的 1.3 倍，下巴收尖
     fd = PI(ky, [.076, .0815, .0845, .0855, .0880, .0895, .0890, .0910, .0905, .080, .060])      # 臉的前後：額頭圓、眼窩微凹
     ew = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.064, .072, .080, .0850, .0885, .083, .066]); ef = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.082, .086, .0890, .0905, .0925, .080, .060]); eb = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.066, .080, .098, .110, .114, .100, .080])
     def sect(a, w, f, b, p=2.15):      # 水平剖面的半徑
@@ -106,13 +106,17 @@ def build():
     dome(-1.02, 1.02, -.33, .10, 17, 5, .0270, 6, uvt=True, face=True); dome(-.62, .62, .56, .85, 15, 5, .0090, 10, uvt=True)
     dome(.98, 2 * np.pi - .98, -.13, -.05, 21, 2, .0275, 11, face=True); dome(.60, 2 * np.pi - .60, .65, .74, 21, 2, .0030, 12)
     la, lo = np.meshgrid(np.linspace(0, np.pi / 2, 3), np.linspace(0, 2 * np.pi, 11), indexing='ij'); la = la.ravel(); lo = lo.ravel(); d = np.stack([np.sin(la) * np.cos(lo), np.cos(la), np.sin(la) * np.sin(lo)], 1); X = cc + [0, CR[1] - .002, 0] + d * [.011, .009, .011]; m.add(X, d, orient(X, grid_faces(3, 11), d), m.rigid(len(X), 'Head'), 17)
-    # 臉：下緣沿著下顎線往耳朵上升，再往內收成下巴底面
-    u = np.linspace(-1, 1, 33); aa = 1.75 * np.sign(u) * np.abs(u) ** 1.25; tt = np.concatenate([[-2, -1], np.linspace(0, 1, 21) ** 1.15]); a, t = np.meshgrid(aa, tt, indexing='ij'); a = a.ravel(); t = t.ravel()
-    low = 1.4180 + .058 * np.clip(np.abs(a) / 1.75, 0, 1) ** 1.35; y = low + (1.606 - low) * np.clip(t, 0, 1); r = sect(a, fw(y), fd(y), .10, 2.3); X = at(a, y, r); g = lambda cx, cy, sx, sy: np.exp(-((X[:, 0] - cx) / sx) ** 2 - ((X[:, 1] - cy) / sy) ** 2)
-    up = np.where(X[:, 1] > 1.4790, .0135, .0055); X[:, 2] += .0125 * np.exp(-(X[:, 0] / .0062) ** 2 - ((X[:, 1] - 1.4790) / up) ** 2) + .0030 * np.exp(-(X[:, 0] / .0055) ** 2 - ((X[:, 1] - 1.500) / .013) ** 2) + .0022 * g(0, 1.4520, .013, .0035) + .0016 * g(0, 1.4430, .010, .0035) - .0016 * g(0, 1.4475, .014, .0022) - .0020 * (g(.042, 1.511, .018, .015) + g(-.042, 1.511, .018, .015)) + .0020 * (g(.044, 1.483, .020, .012) + g(-.044, 1.483, .020, .012))
-    for q, (k, dy) in {-1: (.80, .003), -2: (.45, .010)}.items(): i = t == q; X[i, 0] *= k; X[i, 2] = (X[i, 2] - .005) * k + .005; X[i, 1] += dy
-    F = orient(X, grid_faces(33, 23), X - [0, 1.50, -.02]); ng = smooth(X, F); r = X - [0, 1.52, -.03]; n = r * [1.1, .15, 1.]; n /= np.linalg.norm(n, axis=1, keepdims=True); near = np.exp(-((X[:, 0] / .009) ** 2 + ((X[:, 1] - 1.4785) / .009) ** 2))[:, None] * .5; n = n * (1 - near) + ng * near; n[t == 0] += [0, -.45, 0]; n[t < 0] = [0, -1, .1]; n /= np.linalg.norm(n, axis=1, keepdims=True)
-    m.add(X, n, F, m.rigid(len(X), 'Head'), 9, np.stack([X[:, 0], X[:, 1] - 1.5], 1) * 10, ao=1.)      # 法線只留左右方向，陰影線在臉上才乾淨
+    # 臉：起伏取自 face_relief.npz（CC0 樣本量得的深度），套到自己的輪廓與五官位置上
+    from scipy.interpolate import RegularGridInterpolator
+    rel = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'face_relief.npz')); RZ = RegularGridInterpolator((rel['t'], rel['u']), rel['Z'], bounds_error=False, fill_value=None)
+    CH, EY, FW = 1.4165, 1.5105, .0745; su = np.linspace(-1, 1, 37); us = np.sign(su) * np.abs(su) ** 1.15; ts = np.concatenate([np.linspace(0, .62, 15), np.linspace(.665, .72, 2), np.linspace(.78, 1.28, 11), np.linspace(1.40, 2.05, 6)]); nt = len(ts)
+    y = CH + (EY - CH) * ts; tm = np.interp(ts, [0, .333, .665, 1, 2.05], [.015, .385, .645, 1, 2.0]); X = []
+    for q, t0, yy in zip(ts, tm, y):
+        k = np.exp(-((q - 1) / .38) ** 2); uw = us * (1 - k) + k * np.sign(us) * np.interp(np.abs(us), [0, .28, .575, .88, 1], [0, .21, .46, .76, 1]); w = float(fw(yy)); z = .0990 + FW * RZ(np.stack([np.full(37, t0), uw], 1)); x = us * w; e = z[-1]
+        side = [(.86 * w, e - .046, .010), (.985 * w, e - .020, .004)]; X.append([[-a, yy + c, b] for a, b, c in side] + list(np.stack([x, np.full(37, yy), z], 1)) + [[a, yy + c, b] for a, b, c in side[::-1]])
+    X = np.array(X).transpose(1, 0, 2); nu = X.shape[0]; low = X[:, :1].copy(); u1 = low * [.75, 1, 1] + [0, .004, 0]; u1[:, :, 2] -= .016; u2 = low * [.55, 1, 1] + [0, .012, 0]; u2[:, :, 2] -= .046; X = np.concatenate([u2, u1, X], 1).reshape(-1, 3); row = np.tile(np.arange(nt + 2), nu) - 2
+    F = orient(X, grid_faces(nu, nt + 2), X - [0, 1.50, -.02]); ng = smooth(X, F); r = X - [0, 1.52, -.03]; n = r * [1.1, .15, 1.]; n /= np.linalg.norm(n, axis=1, keepdims=True); k = np.exp(-((X[:, 0] / .010) ** 2 + ((X[:, 1] - 1.4790) / .012) ** 2)); k = (.22 + .38 * k)[:, None]; n = n * (1 - k) + ng * k; n[row == 0] += [0, -.45, 0]; n[row < 0] = [0, -1, .1]; n /= np.linalg.norm(n, axis=1, keepdims=True)
+    m.add(X, n, F, m.rigid(len(X), 'Head'), 9, np.stack([X[:, 0], X[:, 1] - 1.5], 1) * 10, ao=1.)      # 法線以平滑橢球為主、混入兩成實際起伏，陰影線乾淨但仍有立體感
     # 髮底：帽緣以下貼著頭的一層
     a, t = np.meshgrid(np.linspace(1.22, 2 * np.pi - 1.22, 25), np.linspace(0, 1, 6), indexing='ij'); a = a.ravel(); t = t.ravel(); y = 1.580 - (.160 - .055 * (np.cos(a) > -.35)) * t; X = at(a, y, env(a, y) - .004 + .008 * np.sin(np.pi * t)); d = sph(a, 0 * a); m.add(X, d, orient(X, grid_faces(25, 6), d), m.rigid(len(X), 'Head'), 14, np.stack([a * 5, .62 + t * .3], 1), ao=.3)
     # 髮束：外側圓弧、內側平的封閉曲面，尾端收尖

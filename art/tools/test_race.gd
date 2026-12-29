@@ -254,7 +254,7 @@ func _face() -> void:
 	for k in [["馬", v.horse_skel], ["騎師", v.jockey_skel]]:
 		var m: Mesh = (k[1].find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh; var a := m.surface_get_arrays(0); n[k[0]] = a[Mesh.ARRAY_INDEX].size() / 3; parts[k[0]] = {}
 		for c: Color in a[Mesh.ARRAY_COLOR]: parts[k[0]][int(c.r * 25.5 + .5)] = true
-	check(n["馬"] <= 8500 and n["騎師"] <= 12500, "近看面數：馬 %d、騎師 %d" % [n["馬"], n["騎師"]])
+	check(n["馬"] <= 8500 and n["騎師"] <= 14000, "近看面數：馬 %d、騎師 %d" % [n["馬"], n["騎師"]])
 	check(parts["馬"].keys().all(func(x): return x <= 8) and parts["馬"].has(8) and parts["馬"].has(3) and (range(0, 26)).all(func(x): return parts["騎師"].has(x)), "眼、銜鐵、臉、瀏海、頭髮、馬尾、護目鏡、衣飾都在")
 	var cam := Camera3D.new(); root.add_child(cam); cam.current = true; cam.position = Vector3(0, 1.5, 6); v.refresh(.02); var near_on := v.jockey_mat.next_pass != null and v.horse_mat.next_pass != null; cam.position.z = 80; v.refresh(.02); check(near_on and v.jockey_mat.next_pass == null and v.horse_mat.next_pass == null, "描邊只在近處畫"); cam.free()
 	var seen := {}; var same := true; var women := 0

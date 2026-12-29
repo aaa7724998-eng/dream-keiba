@@ -85,8 +85,8 @@ void fragment() {
 		c = cap; gloss = 0.6; float f = abs(fract(u.x * 3.0 + 0.5) - 0.5) / 3.0 * cos(min(u.y * 1.6, 1.5)); float w = fwidth(u.x) + 0.0001;      // 六片帽布的接縫
 		if (u.y < 0.93) c *= 1.0 - 0.35 * smoothstep(0.005 + w, 0.002, f) * smoothstep(0.05, 0.01, w);
 	}
-	else if (part == 9) { vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX); vec2 ux = dFdx(UV), uy = dFdy(UV); float det = ux.x * uy.y - uy.x * ux.y; vec3 tx = normalize((dx * uy.y - dy * ux.y) * sign(det) + vec3(1e-9)), ty = normalize((dy * ux.x - dx * uy.x) * sign(det) + vec3(1e-9));
-		c = face(u * 0.1, vec2(dot(VIEW, tx), dot(VIEW, ty))); skin_like = true; recv = 0.0; edge = 0.02; }
+	else if (part == 9) { vec2 ux = dFdx(UV), uy = dFdy(UV); float det = ux.x * uy.y - uy.x * ux.y; vec3 up = (dFdy(VERTEX) * ux.x - dFdx(VERTEX) * uy.x) * sign(det); vec3 bn = BINORMAL * (dot(BINORMAL, up) < 0.0 ? -1.0 : 1.0);
+		c = face(u * 0.1, vec2(dot(VIEW, TANGENT), dot(VIEW, bn))); skin_like = true; recv = 0.0; edge = 0.02; }
 	else if (part == 6 || part == 10) {      // 鏡框與鏡片：斜向的兩道反光
 		vec2 g = vec2(u.x / (part == 6 ? 0.325 : 0.2356), u.y); vec2 b = vec2(1.0 - abs(g.x), min(g.y, 1.0 - g.y)); bool rim = b.x < 0.07 || b.y < 0.13; float s = g.x + g.y * 0.35;
 		c = rim ? INK * 1.5 : mix(vec3(0.10, 0.13, 0.22), vec3(0.34, 0.52, 0.72), smoothstep(0.1, 0.9, g.y)); if (!rim) c = mix(c, vec3(0.85, 0.93, 1.0), 0.75 * max(band(s, -0.42, -0.20), band(s, -0.12, -0.05)));
