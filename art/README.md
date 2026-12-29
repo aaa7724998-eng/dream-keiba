@@ -1,6 +1,8 @@
 # 美術端
 
-目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。手機效能尚未實測。
+目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）與閘門完成。
+
+實機跑分（Mali-G925 Immortalis，0.3 版測試場景）：18 匹加陰影穩定 60 fps，已達螢幕更新率上限。含賽場與雨的版本尚未實測。
 
 | 路徑 | 內容 |
 |---|---|
@@ -88,6 +90,34 @@ if q.jump: h.gait = HorseVisual.Gait.JUMP
 
 切成 `JUMP` 後停止呼叫，步幅維持不變，`is_action_done()` 後改回 `GALLOP`。至少要有 22 m 助跑才能對準；只有 10 m 時最多會偏 2.2 m。
 
+## 換掉佔位模型（race_3d.gd）
+
+`RaceHorse` 的 `setup()`、`apply()` 與 `HorseRig` 相同，`CourseVisual` 取代 `TrackView` 與 `View3D.sky`。完整範例見 `art/demo/race_preview.gd`。
+
+```gdscript
+var course := CourseVisual.new(); world.add_child(course)
+course.build(r.course, r.distance, rec.n)                       # rec.n 決定閘位數
+course.set_weather(r.weather, 1.0, r.wetness, r.rail_wear)      # 第五個參數為漸變秒數
+
+var h := RaceHorse.new(); world.add_child(h)
+h.setup(r.entries[i], i + 1, rec.n)
+h.bind(rec, i)                                                  # 出閘、提前起跳、倒轉重播都靠它
+h.wetness = r.wetness                                           # 蹄後泥水量
+
+# 每個畫面
+h.transform = course.place(rem, lat, yaw)                       # 含坡度，取代 to_world + facing
+h.apply(sample, t)                                              # 直接傳 t，不要加偏移
+course.gate.set_race_time(t)                                    # 負值為關閘；25 秒後收起
+course.update(dt * rate, camera, rem)                           # 比賽時間；rem 為鏡頭拍攝處
+```
+
+- **高度**：賽道有起伏（翠原最低 -1.64 m）。鏡頭和標籤的位置請用 `course.point(rem, lat, 離地高度)`。`slopes` 以外的路段平均分攤高度差，使一圈相接，例如翠原是 0.09% 的下坡。
+- **步伐相位**：`bind()` 後由里程自行推進，不使用 `Sample.stride_phase`，否則出閘與低速會滑步。
+- **換領先腳**：只在四腳騰空時換，因此比 `Sample.lead` 晚最多一步。
+- **鏡頭**：`far` 建議 2600，否則看不到遠山。外欄外側 7 m 內沒有任何物件，樹至少離賽道 19 m。
+- 大螢幕文字是名為 `Screen` 的 Label3D 子節點。
+- 四個場地的路線、寬度、左右回與沙地顏色都正確，但外觀共用第一個賽場；夜間照明未做。霧和強風只有光線與能見度，雪暫時顯示為陰天。
+
 ## 尚未支援
 
 - `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
@@ -114,6 +144,9 @@ godot --headless --path /tmp/arttest --import
 godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_jump_start.gd
+# 以下需要完整專案（含 game/）
+godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump
+python3 art/tools/make_turf.py art/course/turf.png
 ```
 
 模型為本專案自製。`horse/numbers.png` 沿用實驗版。

@@ -208,7 +208,7 @@ func refresh(delta: float) -> void:
 	var k := 1.0 - exp(-delta * 8.0)
 	_to("walk", moving, k); _to("gallop", run, k); _to("j_walk", moving, k); _to("cruise", run, k)
 	_to("push", jockey == Jockey.PUSH, k); _to("whip", jockey == Jockey.WHIP, k); _to("restrain", jockey == Jockey.RESTRAIN, k)
-	_w.lead = move_toward(_w.lead, float(lead), delta * 5.0)
+	_change_lead(run)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "gallop"]: _ht["parameters/seek_%s/seek_request" % s] = t
 	_ht["parameters/walk/blend_amount"] = _w.walk; _ht["parameters/gallop/blend_amount"] = _w.gallop
@@ -227,6 +227,13 @@ func refresh(delta: float) -> void:
 		_dirt = dirt; horse_mat.set_shader_parameter("dirt", dirt); jockey_mat.set_shader_parameter("dirt", dirt)
 	if not _unseated: _update_reins()
 
+## 飛躍換腳：等到四腳騰空（相位 0.70 之後）才換，落地前換完，蹄子不會在地上滑
+func _change_lead(run: bool) -> void:
+	var p := fposmod(stride_phase, 1.0); var goal := float(lead)
+	if _w.lead == goal: return
+	if not run: _w.lead = goal
+	elif p >= 0.70 and (_w.lead != 1.0 - goal or p < 0.80): _w.lead = lerpf(1.0 - goal, goal, smoothstep(0.70, 0.96, p))
+	elif _w.lead != 1.0 - goal: _w.lead = goal   # 已換到一半就跨進下一步
 func _to(n: String, on: bool, k: float) -> void:
 	var v: float = lerpf(_w[n], float(on), k); _w[n] = float(on) if absf(v - float(on)) < 0.01 else v
 func _snap() -> void:

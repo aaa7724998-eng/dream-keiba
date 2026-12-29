@@ -181,6 +181,7 @@ func _ui() -> void:
 	_row([["1 匹", _count.bind(1)], ["6 匹", _count.bind(6)], ["18 匹", _count.bind(18)], ["慢動作", func(): slow = 1. if slow < 1 else .15], ["左／右腳", func(): for h in horses: h.lead = 1 - h.lead]])
 	_row([["各自步幅", func(): stride = 0], ["快步頻", func(): stride = 6.0], ["標準", func(): stride = 7.1], ["大跨步", func(): stride = 8.0], ["走／跑", func(): walking = not walking]])
 	_row([["巡航", func(): act = 0], ["推騎", func(): act = 1], ["揮鞭", func(): act = 2], ["拉韁", func(): act = 3], ["泥土", func(): dirty = not dirty]])
+	if ResourceLoader.exists("res://game/race/race_sim.gd"): _row([["回到賽場", func(): get_tree().change_scene_to_file("res://art/demo/race_preview.tscn")]])
 func _row(a: Array) -> void:
 	var r := HBoxContainer.new(); panel.add_child(r)
 	for q in a:
