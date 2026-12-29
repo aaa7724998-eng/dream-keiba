@@ -61,17 +61,10 @@ func _button(row: HBoxContainer, text: String, f: Callable) -> Button:
 func new_race() -> void:
 	var r := RaceSetup.random(rng, course_i)
 	r.set_weather(weather, rng)
-	var p := NAMES.duplicate()
-	for i in r.entries.size():
-		var k := rng.randi() % p.size()
-		r.entries[i].name = p[k]
-		p.remove_at(k)
+	HorseNames.assign(r, rng)
 	b_course.text = "賽場：%s" % r.course.name
 	b_weather.text = "天氣：%s" % RaceSetup.WEATHER_NAMES[weather]
 	show_race(r)
-
-const NAMES := ["櫻花吹雪", "北野帝王", "風之飛箭", "黃金之星", "白銀騎士", "黑鐵猛虎", "青空之翼", "星之微笑", "月之圓舞曲", "大和武士", "武藏疾風",
-	"朱雀綻放", "青龍電光", "神威彗星", "曉之歌", "夕陽利刃", "皇家寶石", "幸運火箭", "永恆希望", "雷霆君主", "水晶之心", "大洋流星", "寂靜新月", "紅寶女王"]
 
 func show_race(r: RaceSetup) -> void:
 	rec = RaceSim.run(r)
@@ -104,25 +97,10 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _nm(i: int) -> String:
-	return "%d %s" % [i + 1, rec.setup.entries[i].name]
+	return RaceText.nm(rec, i)
 
 func _say(e: Dictionary) -> void:
-	var a := _nm(e.a)
-	var b := _nm(e.b) if e.b >= 0 else ""
-	var x := ""
-	match e.type:
-		"lead": x = "%s 取得領先" % a
-		"trait": x = "%s「%s」" % [a, Traits.label(e.trait)]
-		"blocked": x = "%s 前面沒有路！" % a
-		"contact": if e.sev > 0.15: x = "%s 與 %s 擦撞" % [a, b]
-		"cut_off": x = "%s 被 %s 切入，收韁" % [a, b]
-		"interference": x = "%s 受到嚴重干擾！" % a
-		"stumble": x = "%s 踉蹌！" % a
-		"unseated": x = "%s 騎師落馬！" % a
-		"fall": x = "%s 跌倒了！" % a
-		"pileup": x = "%s 閃避不及，被絆倒！" % a
-		"jump_over": x = "%s 驚險跳過！" % a
-		"demoted": x = "審議：%s 降至 %s 之後" % [a, b]
+	var x := RaceText.line(rec, e)
 	if x != "":
 		log_lines.append(x)
 		if log_lines.size() > 2:

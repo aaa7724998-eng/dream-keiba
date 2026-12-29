@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="夢想賽馬"
 config/version="0.1.0"
-run/main_scene="res://game/view/race_viewer.tscn"
+run/main_scene="res://game/view3d/race_3d.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
 [display]
@@ -19,4 +19,7 @@ theme/custom_font="res://assets/NotoSansTC_700Bold.ttf"
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=2048
+anti_aliasing/quality/msaa_3d=1
 textures/vram_compression/import_etc2_astc=true
