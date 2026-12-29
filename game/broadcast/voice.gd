@@ -1,7 +1,7 @@
 class_name Voice
 extends AudioStreamPlayer
 ## 播放預先錄好的日語播報。一句話由幾個片段接成（見 TalkBook），錄音集中在 ja.pack，用到才取出。
-## 聲音：VOICEVOX:青山龍星（播報）、VOICEVOX:玄野武宏（解說）。
+## 聲音以 Qwen3-TTS 產生，每級語氣各自演出，見 tools/voice/。
 
 const DIR := "res://assets/voice/"
 const JOIN := 0.03                     ## 片段之間的間隔
@@ -38,7 +38,7 @@ static func clip(c: String) -> AudioStream:
 	return _cache[c]
 
 func _ready() -> void:
-	volume_db = 5.0
+	volume_db = 0.0
 	if AudioServer.get_bus_effect_count(0) == 0:      # 避免播報加上歡呼時破音
 		var lim := AudioEffectHardLimiter.new()
 		lim.ceiling_db = -0.5

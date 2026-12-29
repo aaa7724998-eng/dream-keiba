@@ -40,7 +40,7 @@ godot --headless --path . -s tests/test_voice.gd        # 日語錄音與台詞�
 GODOT=/path/to/godot python3 tools/batch.py 1000        # 平衡與事故統計
 ```
 
-播報語音為 VOICEVOX:青山龍星，解說語音為 VOICEVOX:玄野武宏（[VOICEVOX](https://voicevox.hiroshiba.jp/)），發布時必須保留此標示。
-台詞在 `game/broadcast/talk_book.gd`，改了日文或馬名後照 `tools/voice/make_voice.py` 開頭的說明重錄。
+日語播報以 [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base)（Apache-2.0）產生，聲音為自行設計，不是真人。
+台詞在 `game/broadcast/talk_book.gd`，改了日文或馬名後照 [tools/voice/README.md](tools/voice/README.md) 重錄。
 
 字型 Noto Sans TC 採用 OFL 授權，見 `assets/NotoSansTC_OFL.txt`。

@@ -2,7 +2,7 @@ class_name TalkBook
 extends RefCounted
 ## 台詞本：每句有中文字幕與日語播報。日語預先錄好，播放時把片段接起來。
 ## 日文用 | 分段，馬名自成一段：{a} 後面還有話，{a!} 拉長收尾。其他 {} 是數字或名稱，列舉後錄音。
-## 改了日文或馬名之後要重錄：python3 tools/voice/make_voice.py
+## 改了日文或馬名之後要重錄：見 tools/voice/README.md
 
 ## 激動程度 0 平靜、1 熱絡、2 激昂、3 嘶吼
 static func level(heat: float) -> int:

@@ -396,4 +396,4 @@ func _hud() -> void:
 		l_card.text = "比賽結果\n" + "\n".join(rows)
 	if more.visible:
 		b.voice.text = "語音：" + ("開" if voice.on else "關")
-		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s\n播報聲音 VOICEVOX:青山龍星　解說聲音 VOICEVOX:玄野武宏" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
+		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
