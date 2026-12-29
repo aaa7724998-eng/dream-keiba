@@ -105,7 +105,7 @@ def build(tris=5300):
         leg = (V[u, 0] < 0) * 1 + (z[u] < -.05) * 2
         m.add(V[u], N[u], inv, W[u], part, uv2=np.stack([V[u, 0], leg], 1), g=np.clip(dark[u], 0, 1), ao=A[u])
     def strip(O, Dv, shape, off, part, uv=None, wb=None, P=P):
-        X = drape(P, O, Dv, off); Nn = grad(P, X); m.add(X, Nn, orient(X, grid_faces(*shape), Nn), wb if wb is not None else skin(P[:1], X, NAMES), part, uv, ao=.95)
+        X = drape(P, O, Dv, off); Nn = grad(P, X); m.add(X, Nn, orient(X, grid_faces(*shape), Nn), wb if wb is not None else skin(P[:1], X, NAMES), part, uv, b=float(wb is not None), ao=.95)      # B = 1：頭上的皮帶，卸鞍後仍留著
     # 號碼布、鞍、肚帶
     def cloth(z0, z1, a0, a1, nz, na, off, part, flare=0.):
         zz, aa = np.meshgrid(np.linspace(z0, z1, nz), np.linspace(a0, a1, na), indexing='ij'); aa = aa.ravel(); zz = zz.ravel()

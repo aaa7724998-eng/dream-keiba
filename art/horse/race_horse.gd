@@ -84,7 +84,7 @@ func apply(m: Object, t: float) -> void:
 	if v.gait == G.START: _phase = HorseVisual.start_phase(s)
 	else: _phase += ds / HorseVisual.stride_of(v.gait, v.stride_length)
 	v.stride_phase = fposmod(_phase, 1.0)
-	if cut: v.reset(); jockey.visible = not (m.jockey == 4 and m.jockey_time > 1.0)
+	if cut: v.reset(); jockey.visible = not v.bare and not (m.jockey == 4 and m.jockey_time > 1.0)
 	v.refresh(maxf(dt, 0.0))
 	var on: bool = spray > 0.0 and m.speed > 5.0 and v.gait in [G.GALLOP, G.CANTER, G.STUMBLE, G.START, G.JUMP]; _spray.visible = on
 	if on:
@@ -94,8 +94,17 @@ func apply(m: Object, t: float) -> void:
 func stroll(gait: int, moved: float, speed: float, dt: float, cut := false) -> void:
 	var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)
 	if gait != HorseVisual.Gait.STAND: v.stride_phase = fposmod(_phase, 1.0)
-	if cut: v.reset(); jockey.visible = true
+	if cut: v.reset(); jockey.visible = not v.bare
 	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = false
+## 不經比賽錄製的奔跑（訓練短片）。from_gate 為真時 moved 從閘門起算，前 19 公尺用出閘動作
+func gallop(moved: float, speed: float, dt: float, cut := false, from_gate := false) -> void:
+	var v := visual; var G := HorseVisual.Gait; var L := HorseVisual.START_LENGTH; var own := 6.0 if from_gate else 7.0; v.speed = speed; v.stride_length = own; v.start_distance = moved if from_gate else 1000.0
+	if from_gate and moved < L: v.gait = G.START if moved > .01 else G.STAND; _phase = HorseVisual.start_phase(moved)
+	else: v.gait = G.GALLOP; _phase = HorseVisual.start_phase(L) + (moved - L) / own if from_gate else moved / own
+	v.stride_phase = fposmod(_phase, 1.0)
+	if cut: v.reset(); jockey.visible = not v.bare
+	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = spray > 0.0 and speed > 4.0
+	for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", speed], ["stride", own], ["right_lead", float(v.lead)], ["amount", spray * .6 * clampf(speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 var _jump_stride := 7.1
 var _side_prev := -1.0
 func _approach(s: float, t: float, own: float) -> void:

@@ -56,6 +56,10 @@ var proud := 0.0                  ## 0 到 1，昂首步行：拱頸、收下巴
 var sidle := 0.0                  ## 側步：-1 馬頭偏右、+1 偏左，身體斜著走。只在步行時有效，前進方向仍是節點朝向；請平滑變化
 var fidget: Fidget = Fidget.NONE
 var fidget_time := -1.0           ## 小動作已進行的秒數；負值 = 由 refresh(delta) 自動累計
+## 馬房與放牧用：不顯示馬鞍、號碼布、騎師與韁繩，頭上只留籠頭
+var bare := false:
+	set(v): bare = v; if horse_mat: _undress()
+var graze := 0.0                  ## 0 到 1，低頭吃草。只在站立時使用；0.5 約為胸前高度的草架
 var sweat := 0.0                  ## 緊張出汗；與疲勞出汗取較大者，不影響呼吸與動作
 
 var horse_mat: ShaderMaterial
@@ -121,8 +125,13 @@ func _ready() -> void:
 	for i in 2:
 		var r := MeshInstance3D.new(); r.mesh = _rein_mesh; r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		r.visibility_range_end = 30.0; add_child(r); _reins.append(r)
+	if bare: _undress()
 	_snap(); refresh(0.0)
 
+func _undress() -> void:
+	horse_mat.set_shader_parameter("bare", bare); horse_outline.set_shader_parameter("bare", bare)
+	_jockey_root.visible = not bare
+	for r in _reins: r.visible = not bare
 func set_horse_look(coat: Color, points: Color, hair: Color, dark_points: float, socks: int, face: int) -> void:
 	for p in [["coat", coat], ["points", points], ["hair", hair], ["dark_points", dark_points], ["socks", socks], ["face_mark", face]]:
 		horse_mat.set_shader_parameter(p[0], p[1])
@@ -266,7 +275,7 @@ func _actions(delta: float) -> void:
 		var u := clampf((_un_t - UNSEAT_FLIGHT) / UNSEAT_SLIDE, 0.0, 1.0)
 		var d := _un_speed * (minf(_un_t, UNSEAT_FLIGHT) + UNSEAT_SLIDE * (u - u * u * 0.5))
 		_jockey_root.global_transform = _un_xf.translated_local(Vector3(0, 0, d))
-	for i in 2: _reins[i].visible = not _unseated
+	for i in 2: _reins[i].visible = not _unseated and not bare
 
 const OUTLINE_M := 18.0      ## 鏡頭多近才描邊，省下遠處的重複繪製
 var _line := true
@@ -321,8 +330,18 @@ func refresh(delta: float) -> void:
 	jockey_skel.position.y = 0.0 if _unseated else -_drop
 	if absf(dirt - _dirt) > 0.01:
 		_dirt = dirt; horse_mat.set_shader_parameter("dirt", dirt); jockey_mat.set_shader_parameter("dirt", dirt)
-	if not _unseated: _update_reins()
+	if graze > 0.0: _graze(delta)
+	if not _unseated and not bare: _update_reins()
 
+## 頸部逐節往下，頭轉回接近垂直，嘴邊有細微的咀嚼起伏
+const GRAZE := {"Neck1": 58.0, "Neck2": 48.0, "Neck3": 32.0, "Head": -70.0}
+var _chew := 0.0
+func _graze(delta: float) -> void:
+	_chew = fposmod(_chew + delta, 60.0)
+	for b: String in GRAZE:
+		var i := horse_skel.find_bone(b); var a: float = GRAZE[b] * graze
+		if b == "Head": a += (2.2 * sin(_chew * 7.5) * (.5 + .5 * sin(_chew * .9)) + 2.0 * sin(_chew * .7)) * graze
+		horse_skel.set_bone_pose_rotation(i, horse_skel.get_bone_pose_rotation(i) * Quaternion(Vector3.RIGHT, deg_to_rad(a)))
 ## 甩頭、噴氣疊加在站立與步行上。跑起來就停
 func _fidget(delta: float, w: float) -> void:
 	if fidget != _fid_prev:

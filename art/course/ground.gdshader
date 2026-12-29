@@ -11,6 +11,8 @@ uniform float lap = 2200.0;
 uniform vec3 sky_color : source_color = vec3(0.7, 0.8, 0.9);
 uniform float night = 0.0;           // 1 = 夜賽：只有燈照得到的範圍是亮的
 uniform float snow = 0.0;            // 積雪 0 到 1
+uniform float dunes = 0.0;           // 1 = 沙丘：場外是沙地，零星草叢
+uniform float fields = 0.0;          // 1 = 平原：遠處是一塊塊不同作物的田
 uniform float alps = 0.0;            // 1 = 高山：山坡森林色、岩壁與峰頂積雪
 uniform float gust = 0.0; uniform vec2 wind_v = vec2(0.0); uniform vec2 gust_at = vec2(0.0);      // 強風時草浪往下風處移動
 varying vec3 wp;
@@ -24,6 +26,17 @@ void fragment() {
 	float on = band(l, -0.35, width + 0.35, 0.12);
 	// 一般草地
 	vec3 rough = mix(vec3(0.072, 0.118, 0.030), vec3(0.128, 0.158, 0.046), n2.g * 0.75 + n3.g * 0.25) * blade;
+	if (dunes > 0.0) {
+		float tuft = smoothstep(0.50, 0.66, n2.b * 0.62 + n3.g * 0.38); float rip = 0.5 + 0.5 * sin(wp.x * 1.9 + wp.z * 3.1 + (n3.g - 0.5) * 16.0 + n2.g * 20.0);
+		vec3 sandy = mix(vec3(0.395, 0.300, 0.180), vec3(0.480, 0.375, 0.235), n2.g * 0.7 + n3.g * 0.3) * mix(1.0, 0.90 + 0.14 * rip, near) * (0.94 + 0.12 * n1.b);
+		sandy *= mix(0.70, 1.0, smoothstep(-2.0, 0.6, wp.y));      // 被海水打濕的沙
+		rough = mix(sandy, vec3(0.175, 0.185, 0.070) * blade, tuft * 0.75 * smoothstep(-0.2, 0.8, wp.y + 0.8));
+	}
+	if (fields > 0.0) {
+		vec2 cell = floor(wp.xz / vec2(190.0, 120.0)); float id = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); float row = 0.5 + 0.5 * sin((id > 0.5 ? wp.x : wp.z) * 0.9);
+		vec3 crop = id < 0.25 ? vec3(0.090, 0.150, 0.036) : id < 0.45 ? vec3(0.285, 0.235, 0.075) : id < 0.62 ? vec3(0.150, 0.215, 0.055) : id < 0.80 ? vec3(0.190, 0.130, 0.075) : vec3(0.125, 0.180, 0.050);
+		rough = mix(rough, crop * mix(1.0, 0.82 + 0.3 * row, 1.0 - smoothstep(150.0, 500.0, dist)) * (0.85 + 0.3 * n2.g), smoothstep(width + 105.0, width + 125.0, l) * fields);
+	}
 	// 賽道草皮：10 m 一條的割草紋
 	float st = smoothstep(-0.04, 0.04, sin(s * 0.314159));
 	vec3 turf = mix(vec3(0.088, 0.150, 0.034), vec3(0.112, 0.182, 0.042), st) * (0.88 + 0.24 * n2.g) * blade;

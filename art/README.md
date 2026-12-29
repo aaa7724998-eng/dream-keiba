@@ -180,11 +180,30 @@ post.finish()                # 離開時呼叫，其他馬會重新出現
 - `sweat` 0 到 1：緊張出汗，與疲勞分開。`RaceHorse.bind()` 會替怕吵的馬設定，比賽中也保留。
 - 步行時著地蹄滑動：昂首小於 2 cm，側步小於 5 cm。
 
-## 四座賽場的外觀
+## 賽場的外觀
 
 - 由 `course_scenery.gd` 依 `Course.name` 自動套用，玩法端不需改程式：翠原（丘陵與湖）、港灣（海、貨櫃碼頭、大橋、椰子樹、帆布屋頂）、嶺山（雪峰、紅葉、纜車、木造屋頂）、星夜（高樓、摩天輪、電波塔、高架車流、霓虹屋簷）。
 - 新增賽場時在 `CourseScenery.THEME` 加一筆；沒有列出的名稱使用翠原的樣子。
 - 每座都支援全部天氣與日夜。遠景合成單一網格，只多 1 到 3 次繪製（嶺山的森林另有 8 組）。
+
+「砂丘」（`land = "dunes"`）：場外沙丘與芒草，對面是沙灘、海與離岸風車。「北原」（`land = "plain"`）：防風林、田塊、紅穀倉與帶雪火山。風車葉片要轉動，`CourseVisual` 需在 `build()` 之前加入場景樹。
+
+## 馬房與訓練短片
+
+```gdscript
+var s := StableScene.new(); add_child(s); s.build()      # 馬放原點、面向 +Z；自帶燈光與環境
+s.set_hour(20.0)                                         # 白天、黃昏、夜間
+horse.visual.bare = true                                 # 只留籠頭：沒有鞍、號碼布、騎師、韁繩
+horse.visual.graze = 1.0                                 # 站立時低頭吃草，0 到 1，請平滑變化
+
+var t := TrainingScene.new(); add_child(t)
+t.setup(TrainingScene.Kind.HILL, [horse])                # HILL、PAIR（兩匹）、GATE、REST
+t.apply(u, delta)                                        # u 為 0 到 LENGTH（4 秒），可任意跳
+var c := t.camera(u); cam.global_transform = c[0]; cam.fov = c[1]
+t.finish()                                               # 還原馬具與姿勢
+```
+
+兩者都自帶 `WorldEnvironment`，不要和賽場同時存在。提燈只照渲染第 2 層，馬只吃主光，避免卡通著色過曝。`RaceHorse.gallop()` 是不經比賽錄製的奔跑，可選擇從出閘動作開始。
 
 ## 近看的細節
 

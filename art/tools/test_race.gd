@@ -20,6 +20,8 @@ func _init() -> void:
 	if a.is_empty() or "manner" in a: _manner()
 	if a.is_empty() or "sky" in a: _sky()
 	if a.is_empty() or "face" in a: _face()
+	if a.is_empty() or "stable" in a: _stable()
+	if a.is_empty() or "training" in a: _training()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -249,6 +251,34 @@ func _sky() -> void:
 	cam.free()
 
 ## 近看細節：面數、臉部零件齊全、長相隨種子固定且各不相同、護目鏡依場合
+## 馬房：卸鞍、吃草、時段
+func _stable() -> void:
+	var s := StableScene.new(); root.add_child(s); s.build(); var e: float = s.lamp.light_energy; s.set_hour(21.0); check(s.lamp.light_energy > e * 2.0 and s.find_children("*", "WorldEnvironment", true, false).size() == 1 and s.find_children("*", "Camera3D", true, false).is_empty(), "馬房自帶燈光與環境、不含相機，夜間點燈")
+	var h := HorseVisual.new(); h.bare = true; root.add_child(h); h.refresh(.02); var off: bool = not h._jockey_root.visible and not h._reins[0].visible and h.horse_mat.get_shader_parameter("bare")
+	var muzzle := func() -> float: return (h.horse_skel.get_bone_global_pose(h.horse_skel.find_bone("Head")) * Vector3(0, -.42, .39)).y
+	var y0: float = muzzle.call(); h.graze = 1.0; h.refresh(.02); var y1: float = muzzle.call(); h.graze = 0.0; h.refresh(.02); var y2: float = muzzle.call()
+	check(y0 > 1.2 and y1 > -.02 and y1 < .30 and absf(y2 - y0) < .02, "低頭吃草時口鼻離地 %.2f m，抬頭後回到 %.2f m" % [y1, y2])
+	h.bare = false; h.refresh(.02); check(off and h._jockey_root.visible and h._reins[0].visible, "卸鞍可切換")
+	s.queue_free(); h.queue_free()
+## 訓練短片：踩地、不滑步、任意跳時間、鏡頭在地面上、結束後還原
+func _training() -> void:
+	var rec := race(5, 0); var hs := []; var t := TrainingScene.new(); root.add_child(t)
+	for i in 2: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1); hs.append(h)
+	for k in 4:
+		t.setup(k, hs); var low := INF; var slip := 0.0; var cam := INF; var dt := 1.0 / 120; var last := {}; var used := 2 if k == TrainingScene.Kind.PAIR else 1
+		for f in int(TrainingScene.LENGTH / dt) + 1:
+			var u := f * dt; t.apply(u, dt); var c: Array = t.camera(u); var o: Vector3 = c[0].origin; cam = minf(cam, o.y - t.height(o.x, o.z))
+			for i in used:
+				var sk: Skeleton3D = hs[i].visual.horse_skel
+				for b in FEET:
+					var w: Vector3 = sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)) * SOLE; var y := w.y - t.height(w.x, w.z); low = minf(low, y); var id := "%d%s" % [i, b]
+					if y > .006: last.erase(id)
+					elif not last.has(id): last[id] = w.z
+					elif f > 20: slip = maxf(slip, absf(w.z - last[id]))
+		check(low > -.03 and cam > .5 and slip < .10, "訓練 %d：蹄底最低 %.0f mm、著地期間位移最多 %.0f mm、鏡頭離地至少 %.1f m" % [k, low * 1000, slip * 1000, cam])
+		t.apply(2.5, dt); var a: Transform3D = hs[0].global_transform; var ph: float = hs[0].visual.stride_phase; t.apply(.3, dt); t.apply(2.5, dt); check(a.is_equal_approx(hs[0].global_transform) and is_equal_approx(ph, hs[0].visual.stride_phase), "訓練 %d：跳時間結果相同" % k)
+	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
+	t.free(); for h in hs: h.free()
 func _tris(sk: Node) -> int:
 	var t := 0
 	for mi: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false):
