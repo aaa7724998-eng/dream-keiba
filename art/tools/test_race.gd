@@ -18,6 +18,7 @@ func _init() -> void:
 	if a.is_empty() or "pre" in a: _pre()
 	if a.is_empty() or "post" in a: _post()
 	if a.is_empty() or "manner" in a: _manner()
+	if a.is_empty() or "sky" in a: _sky()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -219,3 +220,29 @@ func _manner() -> void:
 	check(N["怕吵"].jerk < .03 and N["平常"].puff > 0 and N["平常"].puff < 60, "側步變化平滑，白霧有出現且會消失")
 	v.free(); var rec := race(5, 0); rec.setup.entries[2].traits.assign(["nervous"]); rec.setup.crowd = .95; var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[2], 3, rec.n); h.bind(rec, 2); PaddockManner.apply(h.visual, rec.setup.entries[2], .95, 1.0, 6)
 	var mo := HorseMotion.new(rec); var sm := HorseMotion.Sample.new(); mo.sample(2, 5.0, sm); h.apply(sm, 5.0); check(h.visual.sidle == 0.0 and h.visual.proud == 0.0 and h.visual.fidget == F.NONE and h.visual.sweat > .7, "開賽後側步與小動作清除，汗水保留"); h.free()
+
+## 時刻與風：連續變化、舊的 set_night 相容、風向與錄製相同、旗桿不擋賽道也不撞燈塔與大螢幕
+func _sky() -> void:
+	var W := CourseVisual.Weather; var cam := Camera3D.new(); root.add_child(cam)
+	for ci in 4:
+		var c := Course.load_index(ci); var v := CourseVisual.new(); root.add_child(v); v.build(c, c.dists[0], 16); var jump := 0.0; var last := Color.BLACK; var last_e := 0.0; var low := INF
+		check(v.time_name() == ("夜間" if c.night else "白天"), "%s 預設時段 %s" % [c.name, v.time_name()])
+		for k in 24 * 20 + 1:
+			v.set_time(k / 20.0); var h: Color = v._mats.sky.get_shader_parameter("horizon")
+			if k: jump = maxf(jump, maxf(absf(h.r - last.r) + absf(h.g - last.g) + absf(h.b - last.b), absf(v.sun.light_energy - last_e)))
+			last = h; last_e = v.sun.light_energy; low = minf(low, v.sun.global_basis.z.y)
+		check(jump < .20 and low > .15, "%s 一天的光線連續：每 3 分鐘最大變化 %.2f，太陽最低 %.0f 度" % [c.name, jump, rad_to_deg(asin(low))])
+		var names := []; for h in [6.6, 13.0, 17.3, 20.0]: v.set_time(h); names.append(v.time_name())
+		v.set_night(false); var day: bool = v._night == 0.0 and v._dusk == 0.0; v.set_night(true); check(names == ["清晨", "白天", "黃昏", "夜間"] and day and v._night == 1.0 and v._lamps.visible, "%s 時段名稱正確，set_night 仍可用" % c.name)
+		var ok := true
+		for w in [W.CLEAR, W.FOG, W.WIND, W.SNOW, W.HEAVY_RAIN]:
+			for mps in [0.0, 9.0, -9.0]:
+				v.set_weather(w, 1.0, .3); v.set_wind(mps); v.update(.1, cam, 200.0); ok = ok and (mps == 0.0 or signf(v.wind.x) == signf(mps)) and v._mist.visible == (w == W.FOG) and (not v._leaves.visible or w not in [W.SNOW, W.HEAVY_RAIN])
+		v.set_weather(W.CLEAR); v.set_wind(0.0); var calm := v.wind.length(); v.set_weather(W.WIND); var windy := v.wind.length(); check(ok and calm < .12 and windy > calm * 3.0, "%s 風向同錄製，平時 %.1f m/s、強風天 %.1f m/s，霧團與落葉只在該出現時出現" % [c.name, calm * 10.0, windy * 10.0])
+		var fl := v.flag_spots; var near := INF; var lat := INF
+		for p in fl:
+			for q in v.lamp_spots: near = minf(near, Vector2(p.x - q.x, p.z - q.z).length())
+			near = minf(near, Vector2(p.x, p.z).distance_to(Vector2(v.point(55.0, -40.0).x, v.point(55.0, -40.0).z)) - 15.0)
+			for r in range(0, int(c.lap), 6): var a := v.point(r, 0.0); lat = minf(lat, Vector2(p.x - a.x, p.z - a.z).length())
+		check(fl.size() > 10 and near > 5.0 and lat > 3.2, "%s 旗桿 %d 支，離內欄最近 %.1f m，離燈塔與大螢幕最近 %.1f m" % [c.name, fl.size(), lat, near]); v.free()
+	cam.free()

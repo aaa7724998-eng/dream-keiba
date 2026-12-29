@@ -45,6 +45,16 @@ var _snow: MeshInstance3D
 var _lamps: Node3D                 ## 照明塔與光暈，第一次入夜時才建立
 var _halo: ShaderMaterial
 var _night := 0.0
+var hour := 13.0                    ## 一天中的時刻 0 到 24，用 set_time() 設定
+var _dusk := 0.0                    ## 黃昏或清晨的程度
+var _wind_mps := 0.0
+var wind := Vector2(.05, .03)       ## 目前的風（世界 x、z，單位 10 m/s），樹、旗、草、雨雪共用
+var flag_spots := PackedVector3Array()
+var _flag: ShaderMaterial
+var _mist: MeshInstance3D
+var _leaves: MeshInstance3D
+var _drift := Vector3.ZERO
+var _gust := Vector2.ZERO
 var _climb := PackedVector2Array()   ## (離終點, 高度)
 var _tex: Texture2D
 var _dir := 1.0
@@ -85,13 +95,13 @@ func _profile() -> void:
 func build(c: Object, distance := 0.0, stalls := 0) -> void:
 	course = c; _dir = c.dir; _w = c.width; _profile(); scenery = CourseScenery.new(self)
 	var here: String = get_script().resource_path.get_base_dir(); _tex = load(here + "/turf.png")
-	for n in ["ground", "structure", "foliage", "hedge", "sky", "rain", "splash", "snow", "water"]:
+	for n in ["ground", "structure", "foliage", "hedge", "sky", "rain", "splash", "snow", "water", "mist", "leaf"]:
 		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % ("foliage" if n == "hedge" else n)); m.set_shader_parameter("tex", _tex); _mats[n] = m
-	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); scenery.build(_mats); _weather_nodes()
+	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); scenery.build(_mats); _weather_nodes(); _flags()
 	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(0.0)
 	if stalls > 0:
 		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
-	set_weather(Weather.CLEAR); set_night(bool(course.get("night")))
+	set_weather(Weather.CLEAR); set_time(20.0 if course.get("night") else 13.0)
 
 func _environment() -> void:
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = Sky.new(); env.sky.sky_material = _mats.sky; env.sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -99,7 +109,10 @@ func _environment() -> void:
 	env.fog_enabled = true; env.fog_sky_affect = 0.0; env.fog_sun_scatter = 0.0
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	sun = DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 48.0; add_child(sun)
-	var d := Vector3(0.50, 0.82, 0.48 * _dir).normalized()       # 從直線前方外側照來，照亮面向看台的馬身
+	_aim_sun()
+## 白天從直線前方外側高處照來，照亮面向看台的馬身；黃昏低垂在直線前方內側
+func _aim_sun() -> void:
+	var d := Vector3(.50, .82, .48 * _dir).normalized().slerp(Vector3(.93, .27, -.22 * _dir).normalized(), _dusk * (1.0 - _night)).normalized()
 	sun.look_at_from_position(d * 10.0, Vector3.ZERO); for n in ["sky", "water"]: _mats[n].set_shader_parameter("sun_dir", d)
 
 func _ground() -> void:
@@ -269,7 +282,7 @@ func _tree(rng: RandomNumberGenerator, kind: int, tint := Color.BLACK) -> ArrayM
 	return m.commit()
 
 func _weather_nodes() -> void:
-	for q in [["rain", 2200], ["splash", 900], ["snow", 2600]]:
+	for q in [["rain", 2200], ["splash", 900], ["snow", 2600], ["mist", 16], ["leaf", 220]]:
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rng := RandomNumberGenerator.new(); rng.seed = 2
 		for i in int(q[1]):
 			var p := Vector3(rng.randf(), rng.randf(), rng.randf()); var r := Vector2(rng.randf(), rng.randf())
@@ -277,6 +290,8 @@ func _weather_nodes() -> void:
 		var n := _node(st.commit(), _mats[q[0]]); n.custom_aabb = AABB(Vector3(-5000, -500, -5000), Vector3(10000, 1000, 10000)); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.visible = false
 		if q[0] == "rain": _rain = n
 		elif q[0] == "snow": _snow = n
+		elif q[0] == "mist": _mist = n
+		elif q[0] == "leaf": _leaves = n
 		else: _splash = n
 
 # ---------- 觀眾 ----------
@@ -331,7 +346,7 @@ func set_banners(fans: Array) -> void:
 			var q: Dictionary = s[0][i][1]; var a: Color = q.a.srgb_to_linear(); var b: Color = q.b.srgb_to_linear(); mm.set_instance_transform(i, s[0][i][0]); mm.set_instance_color(i, a); mm.set_instance_custom_data(i, Color(b.r, b.g, b.b, q.number))
 		var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = s[2]; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n); _banners.append(n)
 func _cloth_mat(hang: float, wave: float) -> ShaderMaterial:
-	var m := ShaderMaterial.new(); m.shader = load("res://art/course/cloth.gdshader"); m.set_shader_parameter("hang", hang); m.set_shader_parameter("wave", wave); m.set_shader_parameter("wet", _wet.x); m.set_shader_parameter("number_tex", load("res://art/horse/numbers.png")); _cloth.append(m); return m
+	var m := ShaderMaterial.new(); m.shader = load("res://art/course/cloth.gdshader"); m.set_shader_parameter("hang", hang); m.set_shader_parameter("wave", wave); m.set_shader_parameter("wet", _wet.x); m.set_shader_parameter("number_tex", load("res://art/horse/numbers.png")); _cloth_wind(m); _cloth.append(m); return m
 func _cloth_mesh(hang: bool) -> ArrayMesh:
 	var b := MeshKit.new(); var w := 4.6 if hang else .78; var h := .92 if hang else .56; var x0 := -w * .5 if hang else .02; var y1 := 0.0 if hang else .95; var n := 10 if hang else 4
 	for i in n: var u := float(i) / n; var v := float(i + 1) / n; b.quad(Vector3(x0 + w * u, y1, 0), Vector3(x0 + w * v, y1, 0), Vector3(x0 + w * v, y1 - h, 0), Vector3(x0 + w * u, y1 - h, 0), Color.WHITE, 0, [Vector2(u, 0), Vector2(v, 0), Vector2(v, 1), Vector2(u, 1)])
@@ -352,24 +367,60 @@ func _mix(a: Array, b: Array, k: float) -> Array:
 func _apply(k: float) -> void:
 	_look = _mix(_from, _to, k); _wet.x = lerpf(_wet.y, _wet.z, k); var L := {}
 	for i in KEYS.size(): L[KEYS[i]] = _look[i]
-	if _night > 0.0: _to_night(L)
+	if _dusk > 0.0: _to_dusk(L)
+	if _night > 0.0: var day := L.duplicate(); _to_night(L); for q in L: L[q] = lerp(day[q], L[q], _night)
+	_blow(L)
 	for n in ["ground", "structure", "foliage", "hedge"]: _mats[n].set_shader_parameter("snow", L.snow)
 	for n in ["ground", "structure", "foliage", "sky", "water"]: _mats[n].set_shader_parameter("night", _night)
 	RaceHorse.snow = L.snow; _mats.snow.set_shader_parameter("amount", L.snow); _mats.snow.set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .7) if _night < .5 else Color(.80,.83,.90)); _snow.visible = L.snow > .01
 	for q in [["top", "top"], ["horizon", "horizon"], ["cloud_lit", "lit"], ["cloud_dark", "dark"], ["cover", "cover"], ["sun_glow", "glow"]]: _mats.sky.set_shader_parameter(q[0], L[q[1]]); _mats.water.set_shader_parameter(q[0], L[q[1]])
 	sun.light_energy = L.sun; sun.light_color = L.sun_col; env.ambient_light_color = L.amb; env.ambient_light_energy = L.amb_e; env.fog_light_color = L.fog; env.fog_density = L.fog_d
 	for n in ["ground", "structure"]: _mats[n].set_shader_parameter("sky_color", (L.horizon as Color).lerp(L.lit, .4)); _mats[n].set_shader_parameter("wet", _wet.x)
-	for n in ["foliage", "hedge"]: _mats[n].set_shader_parameter("wet", _wet.x); _mats[n].set_shader_parameter("wind", L.wind)
+	for n in ["foliage", "hedge"]: _mats[n].set_shader_parameter("wet", _wet.x); _mats[n].set_shader_parameter("wind", minf(L.wind + wind.length() * .5, 1.8)); _mats[n].set_shader_parameter("wind_v", wind)
 	_mats.structure.set_shader_parameter("lights", L.lights)
 	for n in ["rain", "splash"]: _mats[n].set_shader_parameter("amount", L.rain); _mats[n].set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .35))
+	for n in ["sky", "water"]: _mats[n].set_shader_parameter("sun_tint", (L.sun_col as Color).lerp(Color(1,.92,.75), 1.0 - _dusk)); _mats[n].set_shader_parameter("dusk", _dusk * (1.0 - _night) * (1.0 - smoothstep(.003, .012, L.fog_d)))
 	for g in [crowd, paddock.crowd]: g.set_rain(maxf(L.rain, L.snow * .22)); g.set_night(_night)
 	for m in _cloth: m.set_shader_parameter("wet", _wet.x)
 	_rain.visible = L.rain > .01; _splash.visible = L.rain > .01
 ## 夜賽。course.night 為真時 build() 會自動開啟；也可以對任何賽場使用
-func set_night(on: bool) -> void:
-	_night = float(on); if on and not _lamps: _towers()
-	if _lamps: _lamps.visible = on
-	_apply(_k)
+func set_night(on: bool) -> void: set_time(20.0 if on else 13.0)
+## 時刻 0 到 24。16 點起漸入黃昏，18 點半前後最暗的暮色，19 點起為夜賽；清晨 5 到 8 點同樣是低斜的暖光
+func set_time(h: float) -> void:
+	hour = fposmod(h, 24.0); _dusk = smoothstep(15.6, 17.2, hour) if hour > 12.0 else 1.0 - smoothstep(6.6, 8.2, hour); _night = smoothstep(17.8, 19.0, hour) if hour > 12.0 else 1.0 - smoothstep(4.8, 6.0, hour)
+	if _night > 0.0 and not _lamps: _towers()
+	if _lamps: _lamps.visible = _night > 0.0; _halo.set_shader_parameter("power", _night)
+	_aim_sun(); _apply(_k)
+func time_name() -> String: return "夜間" if _night > .5 else (("黃昏" if hour > 12.0 else "清晨") if _dusk > .4 else "白天")
+## 最後直線的順風（正）或逆風（負），m/s，同 RaceSetup.wind。0 為依天氣吹微風
+func set_wind(mps: float) -> void: _wind_mps = mps; _apply(_k)
+func _blow(L: Dictionary) -> void:
+	wind = Vector2(_wind_mps, absf(_wind_mps) * .22 * _dir) * .1 if absf(_wind_mps) > .1 else Vector2(.8, .6 * _dir) * L.wind * .24
+	if _flag: _flag.set_shader_parameter("wind_v", wind)
+	_mats.ground.set_shader_parameter("gust", smoothstep(.18, .8, wind.length()) * (1.0 - L.snow)); _mats.ground.set_shader_parameter("wind_v", wind)
+	for m in _cloth: _cloth_wind(m)
+	var fog := smoothstep(.006, .015, L.fog_d); _mist.visible = fog > .01; _mats.mist.set_shader_parameter("amount", fog); _mats.mist.set_shader_parameter("tint", (L.fog as Color).lerp(Color.WHITE, .18 * (1.0 - _night)))
+	var lf: float = smoothstep(.42, .8, wind.length()) * (1.0 - L.snow) * (1.0 - minf(L.rain * 3.0, 1.0)); _leaves.visible = lf > .01; _mats.leaf.set_shader_parameter("amount", lf); _mats.leaf.set_shader_parameter("light", (L.lit as Color).lerp(Color.WHITE, .3) * lerpf(1.0, .75, _night)); _mats.leaf.set_shader_parameter("sand", float(course.surface))
+func _cloth_wind(m: ShaderMaterial) -> void: m.set_shader_parameter("blow", smoothstep(.12, .9, wind.length()))
+## 黃昏：太陽一側的地平線金橙、對側藍紫；雲越多顏色越灰
+func _to_dusk(L: Dictionary) -> void:
+	var grey: float = smoothstep(.45, 1.0, L.cover) * .78; var k := _dusk; var full := smoothstep(.002, .012, L.fog_d)
+	for q in [["top", Color(.15,.21,.44)], ["horizon", Color(1.18,.62,.22)], ["lit", Color(1.20,.66,.38)], ["dark", Color(.56,.36,.44)], ["fog", Color(.90,.58,.40)]]:
+		var c: Color = L[q[0]]; var g := Color(c.r * .72, c.g * .58, c.b * .60); L[q[0]] = c.lerp((q[1] as Color).lerp(g, maxf(grey, full * .7)), k)
+	L.glow = lerpf(L.glow, L.glow * 1.5, k); L.sun = lerpf(L.sun, L.sun * 1.15, k); L.sun_col = (L.sun_col as Color).lerp(Color(1,.60,.31).lerp(Color(.95,.76,.66), grey), k)
+	L.amb = (L.amb as Color).lerp(Color(.92,.78,.80), k); L.amb_e = lerpf(L.amb_e, 1.06, k); L.fog_d = L.fog_d + .0004 * k; L.lights = maxf(L.lights, k)
+## 旗桿：內場沿最後直線與對面直線，旗面由著色器依風向與風力擺動
+func _flags() -> void:
+	var xf: Array[Transform3D] = []; var rem := 14.0
+	while rem < course.home + 40.0: xf.append(Transform3D(Basis.IDENTITY, point(rem, -7.2))); rem += 26.0
+	var back: float = course.home + PI * course.radius; rem = back + 40.0
+	while rem < back + course.straight - 40.0: xf.append(Transform3D(Basis.IDENTITY, point(rem, -7.2))); rem += 65.0
+	for x in xf: flag_spots.append(x.origin)
+	var p := MeshKit.new(); p.tube([Vector3(0, -.3, 0), Vector3(0, 7.6, 0)], .05, 5, Color(.80,.81,.82)); p.tube([Vector3(0, 7.6, 0), Vector3(0, 7.72, 0)], .09, 5, Color(.70,.52,.14)); _multi(p.commit(), xf, _mats.structure, 420.0)
+	var b := MeshKit.new(); var n := 12
+	for i in n: var u := float(i) / n; var w := float(i + 1) / n; b.quad(Vector3(u, 0, 0), Vector3(w, 0, 0), Vector3(w, 1, 0), Vector3(u, 1, 0), Color.WHITE, 0, [Vector2(u, 0), Vector2(w, 0), Vector2(w, 1), Vector2(u, 1)])
+	_flag = ShaderMaterial.new(); _flag.shader = load("res://art/course/flag.gdshader"); _flag.set_shader_parameter("a", (scenery.t.seat[0] as Color).srgb_to_linear()); _flag.set_shader_parameter("b", (scenery.t.seat[1] as Color).srgb_to_linear())
+	var f := _multi(b.commit(), xf, _flag, 420.0, true); f.custom_aabb = AABB(Vector3(-1500, -20, -1500), Vector3(3000, 80, 3000)); f.name = "Flags"
 ## 把白天的天氣參數換成夜間版本：天空變暗、主光改為照明燈，霧雨雪被燈光照亮
 func _to_night(L: Dictionary) -> void:
 	var haze := clampf(L.fog_d / .004, 0.0, 1.0) * .8 + clampf(L.fog_d / .016, 0.0, 1.0) * .4; var grey: float = clampf(L.cover, 0.0, 1.0)
@@ -408,14 +459,18 @@ func update(dt: float, cam: Camera3D, rem := 0.0) -> void:
 	if _k < 1.0: _k = minf(1.0, _k + dt / _secs); _apply(_k)
 	var f0 := point(rem, _w * .3, 1.0); crowd.update(dt, f0); for m in _cloth: m.set_shader_parameter("clock", _clock)
 	_clock = fposmod(_clock + dt, 3600.0); for n in ["foliage", "structure", "water"]: _mats[n].set_shader_parameter("clock", _clock)
+	_flag.set_shader_parameter("clock", _clock); _gust = (_gust + wind * 11.0 * dt).posmod(4000.0); _mats.ground.set_shader_parameter("gust_at", _gust); var here := cam.global_position
+	_drift = (_drift + Vector3(wind.x, 0, wind.y) * 10.0 * dt).posmod(2000.0)      # 風吹過的距離，霧團與落葉共用
+	if _mist.visible: _mats.mist.set_shader_parameter("center", Vector3(here.x, point(rem, 0.0).y, here.z) - Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z) * 24.0); _mats.mist.set_shader_parameter("drift", _drift * .35)
+	if _leaves.visible: _mats.leaf.set_shader_parameter("center", Vector3(here.x, point(rem, 0.0).y + 2.6, here.z) - Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z) * 13.0); _mats.leaf.set_shader_parameter("drift", _drift); _mats.leaf.set_shader_parameter("clock", _clock)
 	if not _rain.visible and not _snow.visible: _cam_prev = cam.global_position; return
 	var pos := cam.global_position
 	if dt > 0.0 and _cam_prev != Vector3.INF:
 		var v := (pos - _cam_prev) / dt
 		if v.length() < 45.0: _cam_v = _cam_v.lerp(v, .3)      # 切鏡時沿用原本的速度
 	_cam_prev = pos
-	var fall := Vector3(_look[KEYS.find("wind")] * 2.4, -9.0, .6); var box := Vector3(26, 15, 26); var c := pos - cam.global_basis.z * 11.0
-	if _snow.visible and not _rain.visible: fall = Vector3(_look[KEYS.find("wind")] * 2.4, -1.5, .5)
+	var fall := Vector3(wind.x * 10.0, -9.0, wind.y * 10.0); var box := Vector3(26, 15, 26); var c := pos - cam.global_basis.z * 11.0
+	if _snow.visible and not _rain.visible: fall = Vector3(wind.x * 10.0, -1.5, wind.y * 10.0)
 	_shift = (_shift + fall * dt / box).posmod(1.0)
 	_mats.rain.set_shader_parameter("center", c); _mats.rain.set_shader_parameter("shift", (_shift - c / box).posmod(1.0)); _mats.rain.set_shader_parameter("rel", fall - _cam_v)
 	if _snow.visible:

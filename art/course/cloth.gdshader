@@ -1,12 +1,12 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_disabled, cull_disabled, shadows_disabled;
 // 應援布條（hang = 1）與手搖旗（hang = 0）。COLOR = 底色，INSTANCE_CUSTOM.rgb = 副色，a = 馬號
-uniform sampler2D number_tex : source_color, filter_linear_mipmap; uniform float clock = 0.0; uniform float hang = 1.0; uniform float wave = 0.3; uniform float wet = 0.0; uniform float shade = 1.0;
+uniform sampler2D number_tex : source_color, filter_linear_mipmap; uniform float clock = 0.0; uniform float hang = 1.0; uniform float wave = 0.3; uniform float blow = 0.0; uniform float wet = 0.0; uniform float shade = 1.0;
 varying vec4 c2; varying vec3 c1;
 void vertex() {
 	c1 = COLOR.rgb; c2 = INSTANCE_CUSTOM; float r = c2.a * 1.7 + MODEL_MATRIX[3].x * 0.7;
-	if (hang > 0.5) VERTEX.z += sin(UV.x * 9.0 + clock * 1.6 + r) * 0.05 * UV.y * wave;
-	else { float a = sin(clock * 4.2 + r) * wave; VERTEX.z += sin(UV.x * 5.0 - clock * 7.0 + r) * 0.07 * UV.x; mat2 m = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))); VERTEX.xy = m * VERTEX.xy; }
+	if (hang > 0.5) VERTEX.z += sin(UV.x * 9.0 + clock * 1.6 + r) * 0.05 * UV.y * wave * (1.0 + 2.0 * blow) + abs(sin(clock * 5.0 + UV.x * 14.0 + r)) * 0.10 * UV.y * blow;
+	else { float a = sin(clock * 4.2 + r) * wave; VERTEX.z += sin(UV.x * 5.0 - clock * 7.0 + r) * (0.07 + 0.08 * blow) * UV.x; mat2 m = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))); VERTEX.xy = m * VERTEX.xy; }
 }
 void fragment() {
 	vec2 u = UV; vec3 c;
