@@ -145,6 +145,7 @@ func _poles(distance: float) -> void:
 			l.transform = t * Transform3D(Basis(Vector3.UP, q[0]), Vector3(0, 3.5, 0) + q[1]); l.visibility_range_end = 220.0; add_child(l)
 	# 終點標：內側高柱、圓形標誌；外側細柱
 	b.xf = place(0.0, -1.6); b.tube([Vector3(0, 0, 0), Vector3(0, 6.6, 0)], .20, 10, Color.WHITE, 3)
+	b.xf = place(0.0, -1.6, PI * .5)     # 標誌面向看台
 	b.disc(Vector3(0, 7.7, 0), 1.25, .22, Color(.62,.02,.025)); b.disc(Vector3(0, 7.7, 0), .82, .26, Color(.90,.90,.88)); b.disc(Vector3(0, 7.7, 0), .42, .30, Color(.62,.02,.025))
 	b.xf = place(0.0, _w + 1.6); b.tube([Vector3(0, 0, 0), Vector3(0, 4.2, 0)], .10, 8, Color.WHITE, 3)
 	b.xf = Transform3D.IDENTITY; _node(b.commit(), _mats.structure)
