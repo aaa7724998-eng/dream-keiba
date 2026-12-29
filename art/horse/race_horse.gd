@@ -62,7 +62,7 @@ func apply(m: Object, t: float) -> void:
 	var s: float = _rec.sample(_rec.s, _i, t) if _rec else _s + m.speed * maxf(dt, 0.0); var ds := 0.0 if cut else maxf(s - _s, 0.0); _s = s
 	if cut: dt = 0.0
 	v.speed = m.speed; v.lead = HorseVisual.Lead.LEFT if m.lead > 0.0 else HorseVisual.Lead.RIGHT
-	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action; v.proud = 0.0; v.sidle = 0.0; v.fidget = HorseVisual.Fidget.NONE; v.goggles = true; v.smile = float(m.jockey == 5)
+	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action; v.proud = 0.0; v.sidle = 0.0; v.fidget = HorseVisual.Fidget.NONE; v.goggles = wetness > .45 or snow > .3; v.smile = float(m.jockey == 5)
 	v.jockey = [HorseVisual.Jockey.CRUISE, HorseVisual.Jockey.PUSH, HorseVisual.Jockey.WHIP, HorseVisual.Jockey.RESTRAIN, HorseVisual.Jockey.UNSEATED, HorseVisual.Jockey.CELEBRATE][m.jockey]
 	v.action_time = -1.0; if _rec: v.start_distance = s
 	# 步態。HorseMotion.Gait：0 站 1 走 2 慢跑 3 奔跑 4 踉蹌 5 跌倒 6 跳躍

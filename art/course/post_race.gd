@@ -41,7 +41,7 @@ func apply(u: float, dt: float) -> void:
 	var q := stage_at(u); var k: int = q[0]; var x: float = q[1]; var cut: bool = k != _stage or u < _u or u - _u > .6; _stage = k; _u = u; var V := HorseVisual.Gait; var J := HorseVisual.Jockey; var w: float = rec.setup.course.width
 	for i in horses.size(): horses[i].visible = i == win
 	course.gate.visible = false; _set.visible = k == Stage.PHOTO
-	var h: Node3D = horses[win]; var v: HorseVisual = h.visual; v.goggles = k == Stage.LAP; v.smile = 1.0; v.lean = 0.0; v.effort = .1; v.fatigue = .45; v.ears = .3 + .5 * sin(u * .9); v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
+	var h: Node3D = horses[win]; var v: HorseVisual = h.visual; v.goggles = false; v.smile = 1.0; v.lean = 0.0; v.effort = .1; v.fatigue = .45; v.ears = .3 + .5 * sin(u * .9); v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
 	if not _wreath: _wreath = _make_wreath(v)
 	_wreath.visible = k == Stage.PHOTO
 	match k:
