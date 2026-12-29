@@ -139,7 +139,6 @@ func _toggle() -> void:
 func _toggle_voice() -> void:
 	voice.on = not voice.on
 	voice.stop()
-	b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
 func _toggle_sound() -> void:
 	sound.on = not sound.on
 	b.sound.text = "音效：" + ("開" if sound.on else "關")
@@ -182,7 +181,6 @@ func show_race(r: RaceSetup) -> void:
 	b.course.text = r.course.name
 	b.weather.text = RaceSetup.WEATHER_NAMES[r.weather]
 	b.grade.text = Odds.GRADES[Odds.grade(r)]
-	b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
 	if world:
 		world.queue_free()
 	world = Node3D.new()
@@ -395,4 +393,5 @@ func _hud() -> void:
 			rows.append("%d　%d號 %s" % [rec.order.find(mine) + 1, mine + 1, r.entries[mine].name])
 		l_card.text = "比賽結果\n" + "\n".join(rows)
 	if more.visible:
+		b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
 		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]

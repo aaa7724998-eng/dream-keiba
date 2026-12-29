@@ -12,7 +12,7 @@ func _ready() -> void:
 		var s: AudioStreamWAV = load("res://assets/sfx/%s.wav" % n).duplicate()
 		if n in ["murmur", "roar", "rain", "hooves"]:
 			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			s.loop_end = s.data.size() / 2
+			s.loop_end = int(s.get_length() * s.mix_rate)   # 匯入時會壓縮，不能用資料大小換算
 		var p := AudioStreamPlayer.new()
 		p.stream = s
 		p.volume_db = -80.0

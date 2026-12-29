@@ -4,8 +4,13 @@ extends RefCounted
 
 var on := true
 var _ids: Array[String] = []
+var _next := 0
 
-func _init() -> void:
+## 手機的語音引擎啟動要一兩秒，找不到時每秒再試一次
+func _find() -> void:
+	if not _ids.is_empty() or Time.get_ticks_msec() < _next:
+		return
+	_next = Time.get_ticks_msec() + 1000
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		return
 	var best := []
@@ -22,10 +27,11 @@ func _init() -> void:
 			_ids.append(x[1])
 
 func available() -> bool:
+	_find()
 	return not _ids.is_empty()
 
 func say(line: Dictionary) -> void:
-	if not on or _ids.is_empty():
+	if not on or not available():
 		return
 	var id := _ids[1] if line.who == 1 and _ids.size() > 1 else _ids[0]
 	var pitch: float = 0.88 if line.who == 1 else 1.0 + 0.18 * line.heat
