@@ -22,6 +22,7 @@ var jockey: Node3D
 var silk_a := Color.WHITE           ## 彩衣主色與副色，應援旗可沿用
 var silk_b := Color.WHITE
 var wetness := 0.0                ## 場地濕度，影響蹄後的泥水量
+static var snow := 0.0            ## 積雪量，由 CourseVisual.set_weather() 設定
 var spray := 1.0                  ## 草屑與泥水的數量，0 關閉
 var _spray: MeshInstance3D
 var _mat: ShaderMaterial
@@ -82,7 +83,7 @@ func apply(m: Object, t: float) -> void:
 	v.refresh(maxf(dt, 0.0))
 	var on: bool = spray > 0.0 and m.speed > 5.0 and v.gait in [G.GALLOP, G.CANTER, G.STUMBLE, G.START, G.JUMP]; _spray.visible = on
 	if on:
-		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, wetness) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness]]: _mat.set_shader_parameter(q[0], q[1])
+		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, maxf(wetness, snow)) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 
 var _jump_stride := 7.1
 var _side_prev := -1.0

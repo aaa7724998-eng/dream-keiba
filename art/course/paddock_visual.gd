@@ -42,7 +42,7 @@ func build(mats: Dictionary, id := "") -> void:
 		var s := rng.randf_range(.9, 1.5); lawn.blob(q + Vector3(0, s * .55, 0), Vector3(1.25, .8, 1.25) * s, Color(.10,.20,.05), rng, s * .7, s * 1.4, .12)
 	lawn.blob(Vector3(0, .12, 1.2), Vector3(4.6, .30, 1.7), Color(.08,.15,.04), rng, .1, .5, .05)
 	for i in 70: var a := i * 2.4; var d := sqrt((i + .5) / 70.0); lawn.blob(Vector3(cos(a) * 4.1 * d, .46 - .22 * d * d, 1.2 + sin(a) * 1.45 * d), Vector3(.17, .10, .17), [Color(.50,.06,.10), Color(.62,.45,.06), Color(.60,.55,.58)][int(d * 2.99)], rng, .2, .5, .1)
-	_add(lawn.commit(), _mats.foliage)
+	_add(lawn.commit(), _mats.hedge)
 	# 內外欄：外欄較高，附面板掛應援布條
 	var f := MeshKit.new(); var W := Color(.88,.89,.88)
 	for q in [[-E - .1, .95], [-E - .1, .55], [E + .1, 1.05], [E + .1, .60]]: var pts := []; for i in n + 1: pts.append(at.call(i, q[0], q[1])); f.tube(pts, .035, 5, W)

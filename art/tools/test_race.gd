@@ -44,6 +44,12 @@ func _course() -> void:
 		var heads := []; for d in [0.0, .1, .3, .65, .95]: v.set_crowd(d); heads.append(v.crowd.people() + v.paddock.crowd.people())
 		check(gap2 > 7.0 and gap3 > 1.0, "%s 觀眾離賽道 %.1f m、離圍場步道 %.1f m" % [c.name, gap2, gap3]); check(heads[0] == 0 and heads[1] < heads[2] and heads[2] < heads[3] and heads[3] < heads[4], "%s 人數 %s" % [c.name, heads])
 		v.set_banners([{number = 3, name = "測試", count = 5, a = Color.RED, b = Color.WHITE}]); for m in 6: v.set_mood(m)
+		# 夜賽依賽場自動開啟；照明塔離賽道夠遠
+		check((v._night > 0.0) == c.night and (v._lamps != null) == c.night, "%s 夜間照明 %s" % [c.name, "開" if c.night else "關"]); v.set_night(true); var clear := INF; var halo: MultiMeshInstance3D = v._lamps.find_children("*", "MultiMeshInstance3D", true, false)[0]
+		for p in v.lamp_spots:
+			for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); clear = minf(clear, Vector2(p.x - q.x, p.z - q.z).length())
+		check(clear > c.width * .5 + 15.0 and halo.multimesh.instance_count >= v.lamp_spots.size(), "%s 照明塔 %d 座，離賽道至少 %.1f m" % [c.name, v.lamp_spots.size(), clear - c.width * .5])
+		v.set_night(c.night)
 		for w in 7: v.set_weather(w, .5, .5, .5, 1.0); var cam := Camera3D.new(); root.add_child(cam); v.update(.5, cam, 100.0); v.update(.6, cam, 100.0); cam.free()
 		v.free(); await process_frame
 

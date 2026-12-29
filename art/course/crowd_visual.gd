@@ -75,6 +75,7 @@ func set_mood(m: int, instant := false, energy := 1.0) -> void:
 	if instant: _now = _goal.duplicate(); _push()
 func set_rain(v: float) -> void:
 	for m in [_card, _body]: m.set_shader_parameter("rain", clampf(v * 2.2, 0.0, 1.0))
+func set_night(v: float) -> void: _card.set_shader_parameter("night", v)
 ## focus 為馬群位置，觀眾會看向那裡，靠近的人會起身、舉手
 func update(dt: float, focus: Vector3) -> void:
 	_clock = fposmod(_clock + dt, 3600.0); var k := 1.0 - exp(-dt * 2.6)

@@ -1,7 +1,7 @@
 // 觀眾共用：情緒、靠近馬群時的反應。每個人的差異來自 INSTANCE_CUSTOM（rg 亂數，b = 坐著，a = 屋簷下）
 uniform float clock = 0.0; uniform vec3 focus = vec3(0.0);
 uniform float stand = 0.0; uniform float raise = 0.0; uniform float phone = 0.0; uniform float shock = 0.0; uniform float bounce = 0.0; uniform float react = 0.0; uniform float tempo = 5.0;
-uniform float rain = 0.0; uniform float walk = 0.0;
+uniform float rain = 0.0; uniform float night = 0.0; uniform float walk = 0.0;
 struct Pose { float up; float arm; float phone; float shock; float hop; float sway; };
 float over(float r, float v) { return smoothstep(r, r + 0.08, v); }
 Pose crowd_pose(vec3 o, vec4 c) {

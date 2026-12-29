@@ -6,15 +6,15 @@ extends Node3D
 enum Weather { CLEAR, CLOUDY, RAIN, HEAVY_RAIN, FOG, WIND, SNOW }   ## 同 RaceSetup.Weather
 const CHUNKS := 16
 const POST := 3.0                 ## 欄杆柱距
-const KEYS := ["top", "horizon", "lit", "dark", "cover", "glow", "sun", "sun_col", "amb", "amb_e", "fog", "fog_d", "rain", "wind", "lights"]
+const KEYS := ["top", "horizon", "lit", "dark", "cover", "glow", "sun", "sun_col", "amb", "amb_e", "fog", "fog_d", "rain", "wind", "lights", "snow"]
 const LOOK := {
-	Weather.CLEAR: [Color(.13,.35,.72), Color(.64,.79,.91), Color(1,1,1), Color(.70,.77,.86), .42, 1.0, 1.40, Color(1,.95,.85), Color(.62,.74,.95), .72, Color(.68,.80,.90), .00030, 0.0, .30, 0.0],
-	Weather.CLOUDY: [Color(.56,.62,.69), Color(.76,.80,.83), Color(.88,.90,.92), Color(.60,.65,.70), 1.0, 0.0, .55, Color(.96,.97,1), Color(.80,.86,.94), .92, Color(.74,.78,.81), .0008, 0.0, .40, .3],
-	Weather.RAIN: [Color(.41,.46,.51), Color(.62,.66,.69), Color(.68,.71,.74), Color(.42,.46,.51), 1.0, 0.0, .42, Color(.92,.95,1), Color(.78,.85,.94), .98, Color(.60,.65,.68), .0024, .45, .55, .8],
-	Weather.HEAVY_RAIN: [Color(.28,.32,.37), Color(.46,.50,.53), Color(.48,.51,.55), Color(.28,.32,.36), 1.0, 0.0, .30, Color(.9,.94,1), Color(.72,.80,.90), .98, Color(.47,.52,.55), .0040, 1.0, .90, 1.0],
-	Weather.FOG: [Color(.74,.77,.79), Color(.78,.80,.81), Color(.80,.82,.83), Color(.72,.75,.77), 1.0, 0.0, .35, Color(1,1,1), Color(.85,.88,.92), .95, Color(.78,.80,.81), .016, 0.0, .10, .8],
-	Weather.WIND: [Color(.20,.42,.74), Color(.70,.81,.90), Color(1,1,1), Color(.62,.69,.78), .66, .8, 1.15, Color(1,.96,.88), Color(.66,.77,.94), .76, Color(.70,.80,.88), .0004, 0.0, 1.30, 0.0],
-	Weather.SNOW: [Color(.62,.66,.71), Color(.78,.81,.84), Color(.88,.90,.92), Color(.64,.68,.73), 1.0, 0.0, .40, Color(.95,.97,1), Color(.82,.87,.95), .95, Color(.78,.81,.84), .003, 0.0, .40, .6]}
+	Weather.CLEAR: [Color(.13,.35,.72), Color(.64,.79,.91), Color(1,1,1), Color(.70,.77,.86), .42, 1.0, 1.40, Color(1,.95,.85), Color(.62,.74,.95), .72, Color(.68,.80,.90), .00030, 0.0, .30, 0.0, 0.0],
+	Weather.CLOUDY: [Color(.56,.62,.69), Color(.76,.80,.83), Color(.88,.90,.92), Color(.60,.65,.70), 1.0, 0.0, .55, Color(.96,.97,1), Color(.80,.86,.94), .92, Color(.74,.78,.81), .0008, 0.0, .40, .3, 0.0],
+	Weather.RAIN: [Color(.41,.46,.51), Color(.62,.66,.69), Color(.68,.71,.74), Color(.42,.46,.51), 1.0, 0.0, .42, Color(.92,.95,1), Color(.78,.85,.94), .98, Color(.60,.65,.68), .0024, .45, .55, .8, 0.0],
+	Weather.HEAVY_RAIN: [Color(.28,.32,.37), Color(.46,.50,.53), Color(.48,.51,.55), Color(.28,.32,.36), 1.0, 0.0, .30, Color(.9,.94,1), Color(.72,.80,.90), .98, Color(.47,.52,.55), .0040, 1.0, .90, 1.0, 0.0],
+	Weather.FOG: [Color(.74,.77,.79), Color(.78,.80,.81), Color(.80,.82,.83), Color(.72,.75,.77), 1.0, 0.0, .35, Color(1,1,1), Color(.85,.88,.92), .95, Color(.78,.80,.81), .016, 0.0, .10, .8, 0.0],
+	Weather.WIND: [Color(.20,.42,.74), Color(.70,.81,.90), Color(1,1,1), Color(.62,.69,.78), .66, .8, 1.15, Color(1,.96,.88), Color(.66,.77,.94), .76, Color(.70,.80,.88), .0004, 0.0, 1.30, 0.0, 0.0],
+	Weather.SNOW: [Color(.60,.65,.71), Color(.80,.83,.87), Color(.90,.92,.95), Color(.68,.72,.78), 1.0, 0.0, .48, Color(.95,.97,1), Color(.80,.87,.97), .82, Color(.80,.83,.87), .0045, 0.0, .40, .7, 1.0]}
 
 var course: Object
 var sun: DirectionalLight3D
@@ -24,6 +24,7 @@ var crowd: CrowdVisual
 var paddock: PaddockVisual
 var _banners: Array[Node3D] = []
 var _cloth: Array[ShaderMaterial] = []
+var lamp_spots := PackedVector3Array()
 var tree_spots := PackedVector3Array()
 var _look: Array = []
 var _from: Array = []
@@ -38,6 +39,10 @@ var _shift := Vector3.ZERO
 var _mats := {}
 var _rain: MeshInstance3D
 var _splash: MeshInstance3D
+var _snow: MeshInstance3D
+var _lamps: Node3D                 ## 照明塔與光暈，第一次入夜時才建立
+var _halo: ShaderMaterial
+var _night := 0.0
 var _climb := PackedVector2Array()   ## (離終點, 高度)
 var _tex: Texture2D
 var _dir := 1.0
@@ -78,13 +83,13 @@ func _profile() -> void:
 func build(c: Object, distance := 0.0, stalls := 0) -> void:
 	course = c; _dir = c.dir; _w = c.width; _profile()
 	var here: String = get_script().resource_path.get_base_dir(); _tex = load(here + "/turf.png")
-	for n in ["ground", "structure", "foliage", "sky", "rain", "splash"]:
-		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % n); m.set_shader_parameter("tex", _tex); _mats[n] = m
+	for n in ["ground", "structure", "foliage", "hedge", "sky", "rain", "splash", "snow"]:
+		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % ("foliage" if n == "hedge" else n)); m.set_shader_parameter("tex", _tex); _mats[n] = m
 	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); _weather_nodes()
 	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(0.0)
 	if stalls > 0:
 		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
-	set_weather(Weather.CLEAR)
+	set_weather(Weather.CLEAR); set_night(bool(course.get("night")))
 
 func _environment() -> void:
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = Sky.new(); env.sky.sky_material = _mats.sky; env.sky.radiance_size = Sky.RADIANCE_SIZE_64
@@ -163,7 +168,7 @@ func _poles(distance: float) -> void:
 		for q in [[-3.6, 0.0], [-3.55, .72], [-4.6, .78], [-4.8, 0.0]]: row.append(point(rem, q[0], q[1]))
 		for j in 3 if last.size() else 0: hb.quad(last[j], row[j], row[j + 1], last[j + 1], Color([.050,.085,.050][j], [.135,.205,.135][j], [.035,.050,.035][j], .05))
 		last = row
-	var hn := _node(hb.commit(), _mats.foliage); hn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hn := _node(hb.commit(), _mats.hedge); hn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 轉播大螢幕，面向看台
 	var sb := MeshKit.new(); sb.xf = place(-_stand_a() * 0.0 + 55.0, -40.0); var X := -_dir
 	sb.box(Vector3(X * -.9, 10.0, 0), Vector3(1.6, 11.5, 30), Color(.16,.18,.20)); sb.box(Vector3(X * -.05, 10.0, 0), Vector3(.12, 10.3, 28.8), Color(.010,.030,.060), 4)
@@ -242,13 +247,14 @@ func _tree(rng: RandomNumberGenerator, kind: int) -> ArrayMesh:
 	return m.commit()
 
 func _weather_nodes() -> void:
-	for q in [["rain", 2200], ["splash", 900]]:
+	for q in [["rain", 2200], ["splash", 900], ["snow", 2600]]:
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rng := RandomNumberGenerator.new(); rng.seed = 2
 		for i in int(q[1]):
 			var p := Vector3(rng.randf(), rng.randf(), rng.randf()); var r := Vector2(rng.randf(), rng.randf())
 			for u in [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]: st.set_uv(u); st.set_uv2(r); st.add_vertex(p)
 		var n := _node(st.commit(), _mats[q[0]]); n.custom_aabb = AABB(Vector3(-5000, -500, -5000), Vector3(10000, 1000, 10000)); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.visible = false
 		if q[0] == "rain": _rain = n
+		elif q[0] == "snow": _snow = n
 		else: _splash = n
 
 # ---------- 觀眾 ----------
@@ -324,14 +330,54 @@ func _mix(a: Array, b: Array, k: float) -> Array:
 func _apply(k: float) -> void:
 	_look = _mix(_from, _to, k); _wet.x = lerpf(_wet.y, _wet.z, k); var L := {}
 	for i in KEYS.size(): L[KEYS[i]] = _look[i]
+	if _night > 0.0: _to_night(L)
+	for n in ["ground", "structure", "foliage", "hedge"]: _mats[n].set_shader_parameter("snow", L.snow)
+	for n in ["ground", "structure", "foliage", "sky"]: _mats[n].set_shader_parameter("night", _night)
+	RaceHorse.snow = L.snow; _mats.snow.set_shader_parameter("amount", L.snow); _mats.snow.set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .7) if _night < .5 else Color(.80,.83,.90)); _snow.visible = L.snow > .01
 	for q in [["top", "top"], ["horizon", "horizon"], ["cloud_lit", "lit"], ["cloud_dark", "dark"], ["cover", "cover"], ["sun_glow", "glow"]]: _mats.sky.set_shader_parameter(q[0], L[q[1]])
 	sun.light_energy = L.sun; sun.light_color = L.sun_col; env.ambient_light_color = L.amb; env.ambient_light_energy = L.amb_e; env.fog_light_color = L.fog; env.fog_density = L.fog_d
 	for n in ["ground", "structure"]: _mats[n].set_shader_parameter("sky_color", (L.horizon as Color).lerp(L.lit, .4)); _mats[n].set_shader_parameter("wet", _wet.x)
-	_mats.foliage.set_shader_parameter("wet", _wet.x); _mats.foliage.set_shader_parameter("wind", L.wind); _mats.structure.set_shader_parameter("lights", L.lights)
+	for n in ["foliage", "hedge"]: _mats[n].set_shader_parameter("wet", _wet.x); _mats[n].set_shader_parameter("wind", L.wind)
+	_mats.structure.set_shader_parameter("lights", L.lights)
 	for n in ["rain", "splash"]: _mats[n].set_shader_parameter("amount", L.rain); _mats[n].set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .35))
-	for g in [crowd, paddock.crowd]: g.set_rain(L.rain)
+	for g in [crowd, paddock.crowd]: g.set_rain(maxf(L.rain, L.snow * .22)); g.set_night(_night)
 	for m in _cloth: m.set_shader_parameter("wet", _wet.x)
 	_rain.visible = L.rain > .01; _splash.visible = L.rain > .01
+## 夜賽。course.night 為真時 build() 會自動開啟；也可以對任何賽場使用
+func set_night(on: bool) -> void:
+	_night = float(on); if on and not _lamps: _towers()
+	if _lamps: _lamps.visible = on
+	_apply(_k)
+## 把白天的天氣參數換成夜間版本：天空變暗、主光改為照明燈，霧雨雪被燈光照亮
+func _to_night(L: Dictionary) -> void:
+	var haze := clampf(L.fog_d / .004, 0.0, 1.0) * .8 + clampf(L.fog_d / .016, 0.0, 1.0) * .4; var grey: float = clampf(L.cover, 0.0, 1.0)
+	L.top = Color(.035,.060,.140).lerp(Color(.075,.085,.120), grey); L.horizon = Color(.120,.150,.250).lerp(Color(.200,.215,.255), clampf(haze, 0.0, 1.0)); L.lit = Color(.200,.215,.270); L.dark = Color(.085,.095,.135)
+	L.glow = 0.0; L.sun = 1.45 - .35 * clampf(haze, 0.0, 1.0); L.sun_col = Color(1,.97,.90); L.amb = Color(.62,.72,.95); L.amb_e = .64; L.fog = Color(.105,.125,.185).lerp(Color(.235,.250,.290), clampf(haze, 0.0, 1.0)); L.lights = 1.0
+	if _halo: _halo.set_shader_parameter("haze", clampf(haze, 0.0, 1.2))
+## 照明塔：看台範圍外沿外側與內場各一排；看台段裝在屋簷前緣
+func _towers() -> void:
+	_lamps = Node3D.new(); add_child(_lamps); _halo = ShaderMaterial.new(); _halo.shader = load("res://art/course/halo.gdshader"); var m := MeshKit.new(); var hx: Array[Transform3D] = []; var P := Color(.50,.52,.54); var uv := [Vector2(0,0), Vector2(6,0), Vector2(6,3), Vector2(0,3)]
+	var a := _stand_a() + 40.0; var b := _stand_b() - 40.0; var n := int(course.lap / 80.0)
+	for i in n:
+		var rem: float = course.lap * (i + .5) / n
+		for q in [[_w + 21.0, 1.0, 27.0], [-32.0, -1.0, 23.0]]:
+			if q[1] > 0.0 and (rem < a or rem > course.lap + b): continue
+			if q[1] < 0.0 and (i % 2 or (rem < 140.0 or rem > course.lap - 60.0)): continue      # 大螢幕與終點附近留空
+			var t := place(rem, q[0]); t.origin.y = height(rem) * float(q[1] < 0.0); var x: float = q[1] * -_dir      # 本地 X 朝場外為正
+			lamp_spots.append(t.origin); t.basis = Basis(Vector3.UP, atan2(t.basis.z.x, t.basis.z.z)); m.xf = t; var H: float = q[2]; var inn := Vector3(-x * _dir * _dir, 0, 0)
+			m.tube([Vector3(0, -.5, 0), Vector3(0, H, 0)], .30, 6, P)
+			var c := Vector3(0, H + 1.2, 0) + inn * .5; var up := Vector3(0, 1.35, 0) + inn * -.75; var side := Vector3(0, 0, 3.0)      # 燈板下傾
+			m.quad(c - side + up, c + side + up, c + side - up, c - side - up, Color.WHITE, 5, uv); var bk := inn * -.18; m.quad(c - side + up + bk, c + side + up + bk, c + side - up + bk, c - side - up + bk, Color(.12,.13,.14))
+			var o := t * c; var f := t.basis * (inn * .85 + Vector3(0, -.5, 0)); hx.append(Transform3D(Basis.looking_at(-f.normalized(), Vector3.UP).scaled(Vector3.ONE * 7.0), o))
+	m.xf = Transform3D.IDENTITY; var sa := _stand_a(); var sb := _stand_b(); var me := sb + (sa - sb) * .64
+	for q in [[-me, -sb, 34.0 + 7.0, 36.4], [-sa, -me - 12.0, 37.0 + 4.0, 19.5]]:      # 屋簷：[x0, x1, 深度, 高度]，同 _block()
+		var k := int((q[1] - q[0]) / 12.0)
+		for i in k:
+			var x := lerpf(q[0], q[1], (i + .5) / k); var c := Vector3(x, q[3] - .55, (_w + q[2] - .35) * _dir); var side := Vector3(2.2, 0, 0); var up := Vector3(0, .55, -.30 * _dir)
+			m.quad(c - side + up, c + side + up, c + side - up, c - side - up, Color.WHITE, 5, [Vector2(0,0), Vector2(5,0), Vector2(5,1), Vector2(0,1)]); hx.append(Transform3D(Basis.looking_at(Vector3(0, .45, _dir).normalized(), Vector3.UP).scaled(Vector3.ONE * 4.5), c))
+	var node := _node(m.commit(), _mats.structure); node.reparent(_lamps); node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var quad := QuadMesh.new(); quad.size = Vector2.ONE; var h := _multi(quad, hx, _halo); h.reparent(_lamps); h.custom_aabb = AABB(Vector3(-1500, -10, -1500), Vector3(3000, 80, 3000))
+func snow_amount() -> float: return _look[KEYS.find("snow")]
 func rain_amount() -> float: return _look[KEYS.find("rain")]
 func wetness() -> float: return _wet.x
 
@@ -340,15 +386,19 @@ func update(dt: float, cam: Camera3D, rem := 0.0) -> void:
 	if _k < 1.0: _k = minf(1.0, _k + dt / _secs); _apply(_k)
 	var f0 := point(rem, _w * .3, 1.0); crowd.update(dt, f0); for m in _cloth: m.set_shader_parameter("clock", _clock)
 	_clock = fposmod(_clock + dt, 3600.0); _mats.foliage.set_shader_parameter("clock", _clock)
-	if not _rain.visible: _cam_prev = cam.global_position; return
+	if not _rain.visible and not _snow.visible: _cam_prev = cam.global_position; return
 	var pos := cam.global_position
 	if dt > 0.0 and _cam_prev != Vector3.INF:
 		var v := (pos - _cam_prev) / dt
 		if v.length() < 45.0: _cam_v = _cam_v.lerp(v, .3)      # 切鏡時沿用原本的速度
 	_cam_prev = pos
 	var fall := Vector3(_look[KEYS.find("wind")] * 2.4, -9.0, .6); var box := Vector3(26, 15, 26); var c := pos - cam.global_basis.z * 11.0
+	if _snow.visible and not _rain.visible: fall = Vector3(_look[KEYS.find("wind")] * 2.4, -1.5, .5)
 	_shift = (_shift + fall * dt / box).posmod(1.0)
 	_mats.rain.set_shader_parameter("center", c); _mats.rain.set_shader_parameter("shift", (_shift - c / box).posmod(1.0)); _mats.rain.set_shader_parameter("rel", fall - _cam_v)
+	if _snow.visible:
+		for q in [["center", c], ["shift", (_shift - c / box).posmod(1.0)], ["rel", fall - _cam_v], ["clock", _clock]]: _mats.snow.set_shader_parameter(q[0], q[1])
+	if not _splash.visible: return
 	# 水花：鏡頭看到的地面附近，賽道面以平面近似
 	var o := point(rem, _w * .3); var f := place(rem, 0.0).basis.z; var g := f.y / maxf(Vector2(f.x, f.z).length_squared(), .01)
 	_mats.splash.set_shader_parameter("center", o); _mats.splash.set_shader_parameter("clock", _clock)

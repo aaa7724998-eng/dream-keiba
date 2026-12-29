@@ -16,7 +16,7 @@ void fragment() {
 	if (q.y < 0.0) discard;
 	vec3 c = vec3(-1.0);
 	// 傘
-	float br = step(fract(id.g * 13.0), rain * 0.8) * (1.0 - id.a);
+	float br = step(fract(id.g * 13.0) + 0.001, rain * 0.8) * (1.0 - id.a);
 	vec2 u = p - vec2(0.0, 1.72);
 	if (br > 0.5 && u.y > 0.0 && dot(u / vec2(0.55, 0.30), u / vec2(0.55, 0.30)) < 1.0) c = brolly_of(id.r) * (0.75 + 0.8 * u.y + 0.15 * step(0.5, fract((p.x + 0.55) * 2.7)));
 	else {
@@ -35,5 +35,6 @@ void fragment() {
 		if (c.r < 0.0 && p.y <= 0.80 && m < 0.17 && m > 0.018) c = mix(vec3(0.03, 0.04, 0.07), vec3(0.22, 0.20, 0.17), step(0.7, fract(id.g * 9.0)));
 	}
 	if (c.r < 0.0) discard;
+	if (night > 0.0 && pose.y > 0.5 && c.b < 0.03 && m < 0.035) EMISSION = vec3(0.55, 0.70, 0.95) * night;     // 手機螢幕
 	ALBEDO = c * mix(1.0, 0.70, id.a) * (0.82 + 0.18 * smoothstep(0.0, 0.5, q.y));
 }

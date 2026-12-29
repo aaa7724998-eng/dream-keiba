@@ -4,10 +4,18 @@ uniform vec3 top : source_color; uniform vec3 horizon : source_color; uniform ve
 uniform float cover = 0.35;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float sun_glow = 1.0;
+uniform float night = 0.0;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void sky() {
 	vec3 d = EYEDIR; float h = max(d.y, 0.0);
 	vec3 c = mix(horizon, top, pow(h, 0.55));
 	float g = max(dot(d, sun_dir), 0.0); c += vec3(1.0, 0.92, 0.75) * sun_glow * (pow(g, 900.0) * 1.5 + pow(g, 24.0) * 0.16);
+	if (night > 0.0) {
+		vec2 g = vec2(atan(d.z, d.x) * 60.0, d.y * 75.0); vec2 i = floor(g); float r = hash(i); vec2 o = vec2(hash(i + 3.7), hash(i + 9.1)) * 0.6 + 0.2;
+		c += night * step(0.90, r) * (1.0 - smoothstep(0.03, 0.10, length((fract(g) - o) * vec2(sqrt(max(1.0 - d.y * d.y, 0.02)), 1.0)))) * (0.25 + 6.0 * (r - 0.90)) * smoothstep(0.03, 0.25, d.y) * vec3(0.9, 0.95, 1.0);
+		vec3 md = normalize(vec3(-0.45, 0.42, -0.60 * sign(sun_dir.z))); float m = dot(d, md);
+		c += night * (vec3(1.0, 0.96, 0.86) * smoothstep(0.99972, 0.99980, m) * (0.80 + 0.2 * texture(tex, d.xy * 9.0).g) + vec3(0.30, 0.34, 0.42) * pow(max(m, 0.0), 260.0) * 0.5);
+	}
 	vec2 p = d.xz / (h + 0.16);
 	float n = texture(tex, p * 0.055).g * 0.62 + texture(tex, p * 0.19 + 0.37).g * 0.38;
 	float n2 = texture(tex, (p + sun_dir.xz * 0.35) * 0.055).g * 0.62 + texture(tex, (p + sun_dir.xz * 0.35) * 0.19 + 0.37).g * 0.38;

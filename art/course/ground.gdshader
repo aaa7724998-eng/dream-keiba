@@ -9,6 +9,8 @@ uniform float wear : hint_range(0, 1) = 0.0;
 uniform vec2 apron = vec2(0.0);      // 看台前鋪面的前進距離範圍
 uniform float lap = 2200.0;
 uniform vec3 sky_color : source_color = vec3(0.7, 0.8, 0.9);
+uniform float night = 0.0;           // 1 = 夜賽：只有燈照得到的範圍是亮的
+uniform float snow = 0.0;            // 積雪 0 到 1
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
@@ -39,12 +41,23 @@ void fragment() {
 	c = mix(c, pave, ap);
 	// 終點線
 	float fin = 1.0 - smoothstep(0.18, 0.24, abs(s > lap * 0.5 ? s - lap : s)); c = mix(c, vec3(0.80), fin * band(l, 0.0, width, 0.05) * (0.75 + 0.25 * n1.r));
+	// 積雪：場外幾乎全白，賽道被踏過而露出草與沙，內側損耗處最明顯
+	float drift = mix(n2.g * 0.55 + n3.g * 0.30, n2.g * 0.20 + n3.g * 0.55 + 0.02, on) + n1.b * 0.15 + on * 0.10 * (n1.r - 0.5);
+	float keep = mix(1.0, 0.60 - 0.55 * w, on) * mix(1.0, 0.45, ap) * mix(1.0, 0.75, inner);
+	float sn = smoothstep(1.05 - 1.10 * snow * keep, 1.30 - 1.10 * snow * keep, drift + 0.25 * keep) * step(0.01, snow);
+	c = mix(c, vec3(0.49, 0.505, 0.535) * (0.80 + 0.22 * n2.g + 0.16 * n1.r * near), sn * mix(0.94, 0.80, on));
+	c = mix(c, vec3(0.49, 0.505, 0.535), 0.22 * snow * on * (1.0 - bare) * (0.5 + 0.5 * n1.r));
 	// 濕地：顏色變深，低處積水反射天空
-	float porous = 1.0 - 0.35 * ap;
+	float porous = (1.0 - 0.35 * ap) * (1.0 - 0.8 * snow);
 	c *= mix(1.0, 0.72, wet * porous);
-	float pool = smoothstep(1.02 - 0.36 * wet, 1.12 - 0.30 * wet, n3.g * 0.62 + n2.g * 0.38 + 0.10 * bare + 0.12 * ap + 0.05 * on) * step(0.02, wet);
+	float pool = smoothstep(1.02 - 0.36 * wet, 1.12 - 0.30 * wet, n3.g * 0.62 + n2.g * 0.38 + 0.10 * bare + 0.12 * ap + 0.05 * on) * step(0.02, wet) * (1.0 - snow);
 	float fr = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 4.0);
 	float shine = (0.16 * wet + 0.74 * pool) * (0.16 + 0.84 * fr) * (0.80 + 0.20 * n1.r);
+	// 照明：賽道與看台前最亮，每盞燈下略亮，往外漸暗；遠山只剩輪廓
+	float lamp = 0.86 + 0.14 * cos(s * 0.0785);
+	float flood = band(l, -16.0, width + 26.0, 14.0) * lamp + 0.55 * ap;
+	c *= mix(1.0, clamp(flood, 0.0, 1.0) * 0.94 + mix(0.095, 0.020, smoothstep(width + 150.0, width + 400.0, l)), night);
+	shine *= mix(1.0, 0.35 + 1.4 * pool * clamp(flood, 0.0, 1.0), night);
 	ALBEDO = c * (1.0 - 0.38 * pool);
 	EMISSION = sky_color * shine * 0.62;
 }

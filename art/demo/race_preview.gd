@@ -2,7 +2,7 @@ extends Node3D
 ## 賽場預覽：用玩法端的真實比賽資料，配上正式的馬、騎師與賽場。也負責賽場版跑分。
 const CAMS := ["自動", "側面", "前方", "空拍", "騎師", "近拍", "看台", "圍場", "觀眾席"]
 const CROWDS := [["未勝利賽 10%", .10], ["一般賽 30%", .30], ["重賞 65%", .65], ["G1 滿場", .95]]
-const SKIES := [["晴", 0, 0.0], ["陰", 1, 0.1], ["小雨", 2, 0.45], ["大雨", 3, 0.95]]
+const SKIES := [["晴", 0, 0.0], ["陰", 1, 0.1], ["小雨", 2, 0.45], ["大雨", 3, 0.95], ["雪", 6, .5]]
 var rec: RaceRecording
 var motion: HorseMotion
 var course: CourseVisual
@@ -19,6 +19,7 @@ var mode := 0
 var sky := 0
 var course_i := 0
 var crowd_i := 3
+var night := -1                   ## -1 依賽場設定，0 白天，1 夜間
 var fav := 0                       ## 人氣第一的馬，決定結果是歡呼還是錯愕
 var walkers: Array[HorseVisual] = []
 var walked := 0.0
@@ -42,11 +43,12 @@ func new_race() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = race_no
 	var r := RaceSetup.random(rng, course_i); r.distance = 1600.0 if course_i == 0 else r.distance
 	while r.entries.size() < (18 if r.course.width > 20.0 else 16): r.entries.append(RaceEntry.random(rng))
-	r.weather = [0, 1, 2, 3][sky] as RaceSetup.Weather; r.wetness = SKIES[sky][2]; r.wind = 0.0
+	r.weather = SKIES[sky][1] as RaceSetup.Weather; r.wetness = SKIES[sky][2]; r.wind = 0.0
 	HorseNames.assign(r, rng); rec = RaceSim.run(r); motion = HorseMotion.new(rec)
 	if course: course.queue_free()
 	course = CourseVisual.new(); add_child(course); course.build(r.course, r.distance, rec.n); course.set_weather(SKIES[sky][1], 1.0, SKIES[sky][2], r.rail_wear)
-	_field(); _fans(); restart()
+	if night >= 0: course.set_night(night == 1)
+	btn.night.text = "夜間" if course._night > 0.0 else "白天"; btn.course.text = "賽場：" + r.course.name; _field(); _fans(); restart()
 func _fans() -> void:
 	course.set_crowd(CROWDS[crowd_i][1]); var o := range(rec.n); o.sort_custom(func(a, b): return rec.setup.entries[a].overall() > rec.setup.entries[b].overall()); fav = o[0]
 	var fans := []; var n: int = [0, 1, 5, 9][crowd_i]
@@ -145,15 +147,15 @@ func _camera(dt: float) -> void:
 	_cut = tag; _eye = pos if k == 1.0 else _eye.lerp(pos, k); _aim = look if k == 1.0 else _aim.lerp(look, k); cam.fov = fov; cam.look_at_from_position(_eye, _aim)
 
 # ---------- 跑分 ----------
-const PLAN := [["空看台", 0, 0, 1.0, 6, 0.0], ["G1 滿場", 0, 0, 1.0, 6, .95], ["G1 滿場大雨", 3, 0, 1.0, 6, .95], ["觀眾席大雨、2 倍像素", 3, 0, 1.414, 8, .95], ["圍場 G1", 0, 0, 1.0, 7, .95]]
+const PLAN := [["晴、滿場", 0, 0, 1.0, 6, .95, 0], ["夜間、滿場", 0, 0, 1.0, 6, .95, 1], ["夜間大雨", 3, 0, 1.0, 6, .95, 1], ["雪", 4, 0, 1.0, 6, .95, 0], ["夜間雪、2 倍像素", 4, 0, 1.414, 1, .95, 1]]
 func start_bench() -> void:
 	results.clear(); panel.visible = false; mode = 0; rate = 1.0; playing = true; bench = -1; _bench_step()
 func _bench_step() -> void:
 	bench += 1
 	if bench >= PLAN.size():
-		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; set_sky(0); _field(); _fans(); restart()
+		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; set_sky(0); course.set_night(night == 1 or night < 0 and course.course.night); _field(); _fans(); restart()
 		results.append("%s　%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name()]); return
-	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; set_sky(p[1]); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5]); jump_to(330.0)
+	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5]); jump_to(330.0)
 func _hud(dt: float) -> void:
 	if dts.is_empty(): return
 	var sum := 0.0; for x in dts: sum += x
@@ -170,8 +172,9 @@ func _ui() -> void:
 	var cl := CanvasLayer.new(); add_child(cl); info = Label.new(); info.position = Vector2(20, 60); info.add_theme_font_size_override("font_size", 24); info.add_theme_color_override("font_outline_color", Color.BLACK); info.add_theme_constant_override("outline_size", 8); cl.add_child(info)
 	panel = VBoxContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16); panel.grow_vertical = Control.GROW_DIRECTION_BEGIN; cl.add_child(panel)
 	_row([["bench", "跑分（約 50 秒）", start_bench]])
-	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % 4, 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
+	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % SKIES.size(), 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
 	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", func(): mode = 7; _cut = -1; btn.cam.text = "鏡頭：圍場"], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
+	_row([["course", "賽場：翠原", func(): course_i = (course_i + 1) % 4; night = -1; new_race()], ["night", "白天", func(): night = int(course._night < .5); course.set_night(night == 1); btn.night.text = "夜間" if night else "白天"]])
 	_row([["a", "出閘", restart], ["b", "對面直線", func(): jump_to(1100.0)], ["c", "最後直線", func(): jump_to(420.0)], ["d", "換一場", func(): race_no += 1; new_race()], ["f", "跑姿比較", func(): get_tree().change_scene_to_file("res://art/demo/gaits.tscn")], ["e", "單馬動作", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
 func _row(a: Array) -> void:
 	var r := HBoxContainer.new(); panel.add_child(r)

@@ -17,7 +17,7 @@ void vertex() {
 		mat3 m = rz(o2 * s) * rx(a); bool hand = v.y < 0.84; v = m * (v - j) + j; n = m * n; col = hand ? skin_of(c.g) : col * 0.88;
 	} else if (k == 1) { }
 	else if (k == 4) { col = mix(vec3(0.03, 0.04, 0.07), vec3(0.22, 0.20, 0.17), step(0.7, fract(c.g * 9.0))); if (walk > 0.0) { float a = 0.5 * s * sin(clock) * walk; vec3 j = vec3(v.x, 0.86, 0.0); v = rx(a) * (v - j) + j; } }
-	else if (k == 5) { hide = fract(c.g * 13.0) > rain * 0.8 || c.a > 0.5 || guided > 0.5; col = brolly_of(c.r) * (0.9 + 0.1 * COLOR.r); }
+	else if (k == 5) { hide = fract(c.g * 13.0) + 0.001 > rain * 0.8 || c.a > 0.5 || guided > 0.5; col = brolly_of(c.r) * (0.9 + 0.1 * COLOR.r); }
 	else if (k == 6) { hide = p.phone < 0.5; col = vec3(0.02); }
 	v.y += p.hop; if (hide) v = vec3(0.0);
 	if (guided < 0.5) { vec2 f = normalize(focus.xz - o.xz + vec2(0.001)); mat3 r = mat3(vec3(f.y, 0.0, -f.x), vec3(0, 1, 0), vec3(f.x, 0.0, f.y)); v = r * v; n = r * n; }
