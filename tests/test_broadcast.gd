@@ -64,7 +64,7 @@ func _init() -> void:
 			if not p.replay and p.t0 > 0.0:
 				shots += 1
 				short += int(p.t1 - p.t0 < 0.95)
-				if p.focus == d.mine:
+				if p.focus == d.mine and p.kind != "post":      # 只算比賽實況，頒獎不算
 					near += p.t1 - p.t0
 		share = maxf(share, near / d.live_end)
 		var w := rec.times[rec.finish_order[0]]

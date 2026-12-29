@@ -85,3 +85,8 @@ func locate(rem: float, lat: float) -> Array:
 		p.y = -p.y
 		a = -a
 	return [p, a]
+
+## 開賽時刻由種子決定，不動用亂數序列，相同種子的比賽結果不變。日場約四分之一是黃昏
+func pick_hour(s: int) -> float:
+	var k := absi(hash([s, "hour"]))
+	return [19.0, 19.5, 20.0, 20.5][k % 4] if night else [11.0, 12.5, 13.5, 14.5, 15.0, 15.5, 16.8, 17.3][k % 8]
