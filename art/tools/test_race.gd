@@ -23,6 +23,7 @@ func _init() -> void:
 	if a.is_empty() or "stable" in a: _stable()
 	if a.is_empty() or "training" in a: _training()
 	if a.is_empty() or "flow" in a: await _flow()
+	if a.is_empty() or "bank" in a: _bank()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -280,6 +281,18 @@ func _training() -> void:
 		t.apply(2.5, dt); var a: Transform3D = hs[0].global_transform; var ph: float = hs[0].visual.stride_phase; t.apply(.3, dt); t.apply(2.5, dt); check(a.is_equal_approx(hs[0].global_transform) and is_equal_approx(ph, hs[0].visual.stride_phase), "訓練 %d：跳時間結果相同" % k)
 	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
 	t.free(); for h in hs: h.free()
+## 過彎傾斜：每個賽場跑一圈，任何相鄰畫面都不跳動，直線為零、彎中與玩法端同方向
+func _bank() -> void:
+	for i in Course.LIST.size():
+		var c := Course.load_index(i); var rec := race(i, 0); var m := HorseMotion.new(rec); var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[0], 1, rec.n); h.bind(rec, 0)
+		var step := 0.0; var old := 0.0; var before := 0.0; var was := 0.0; var wrong := 0; var top := 0.0; var t := 0.0
+		while t < rec.length() - 1.0:
+			var o := m.sample(0, t); h.apply(o, t); var l := h.visual.lean
+			if t > 0.0: step = maxf(step, absf(l - old)); before = maxf(before, absf(o.lean - was))
+			if absf(o.lean) > .3 and absf(l) > .1 and signf(l) == signf(o.lean): wrong += 1
+			old = l; was = o.lean; top = maxf(top, absf(l)); t += 1.0 / 60
+		check(step < .02 and wrong == 0, "%s 傾斜每畫面最多變 %.2f 度（原本一次跳 %.1f 度），最大 %.1f 度" % [c.name, rad_to_deg(step * HorseVisual.LEAN_MAX), rad_to_deg(before * HorseVisual.LEAN_MAX), rad_to_deg(top * HorseVisual.LEAN_MAX)])
+		check(absf(RaceHorse.bank(c, c.home * .3, 17.0)) < .001 or c.home * .7 < RaceHorse.EASE, "%s 終點直線不傾斜" % c.name); h.free()
 ## 頭髮與衣襬：靜止時回到原位、奔跑時往後飄、低幀率不發散、換位置不甩動
 func _flow() -> void:
 	var v := HorseVisual.new(); root.add_child(v); v._line = true; HorseVisual.air = Vector3.ZERO
