@@ -33,7 +33,8 @@ func _course() -> void:
 				for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); near = minf(near, Vector2(p.x - q.x, p.z - q.z).length())
 		check(near > c.width * .5 + 10.0, "%s 樹離賽道邊緣至少 %.1f m" % [c.name, near - c.width * .5])
 		var mi: MeshInstance3D = v.find_children("*", "MeshInstance3D", true, false)[0]
-		for q: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]: n += 1; up += int(q.y > .5)
+		var ga := mi.mesh.surface_get_arrays(0)      # 場外遠山可以有陡壁，但不能翻面
+		for k in ga[Mesh.ARRAY_NORMAL].size(): n += 1; up += int(ga[Mesh.ARRAY_NORMAL][k].y > (.5 if ga[Mesh.ARRAY_TEX_UV][k].y < c.width + 170.0 else .2))
 		check(up == n, "%s 地面法線朝上" % c.name)
 		var st := v._stand_a() < c.home and v._stand_b() > -(c.straight - c.home); check(st, "%s 看台在直線範圍內（%.0f 到 %.0f m）" % [c.name, v._stand_a(), v._stand_b()])
 		# 觀眾不能站到賽道或圍場步道上；人數隨密度遞增
@@ -50,6 +51,14 @@ func _course() -> void:
 			for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); clear = minf(clear, Vector2(p.x - q.x, p.z - q.z).length())
 		check(clear > c.width * .5 + 15.0 and halo.multimesh.instance_count >= v.lamp_spots.size(), "%s 照明塔 %d 座，離賽道至少 %.1f m" % [c.name, v.lamp_spots.size(), clear - c.width * .5])
 		v.set_night(c.night)
+		# 遠景不得進入賽道與鏡頭範圍（外欄外 34 m 以內），高度低於看台屋頂的才算
+		var sc: MeshInstance3D = v.get_node_or_null("Scenery"); var hit := 0
+		if sc:
+			var mid := Vector3(c.straight * .5 - c.home, 0, 0); var half: float = c.straight * .5
+			for p in sc.mesh.get_faces():
+				if p.y > 18.0: continue
+				var a := Vector2(maxf(absf(p.x - mid.x) - half, 0.0), p.z * c.dir + c.radius); if absf(a.length() - c.radius - c.width * .5) < c.width * .5 + 34.0: hit += 1
+		check(hit == 0 and (sc != null) == (v.scenery.t.land != "hills"), "%s 遠景（%s）離開賽道，侵入 %d 點" % [c.name, v.scenery.t.land, hit])
 		for w in 7: v.set_weather(w, .5, .5, .5, 1.0); var cam := Camera3D.new(); root.add_child(cam); v.update(.5, cam, 100.0); v.update(.6, cam, 100.0); cam.free()
 		v.free(); await process_frame
 

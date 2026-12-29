@@ -11,6 +11,7 @@ uniform float lap = 2200.0;
 uniform vec3 sky_color : source_color = vec3(0.7, 0.8, 0.9);
 uniform float night = 0.0;           // 1 = 夜賽：只有燈照得到的範圍是亮的
 uniform float snow = 0.0;            // 積雪 0 到 1
+uniform float alps = 0.0;            // 1 = 高山：山坡森林色、岩壁與峰頂積雪
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
@@ -33,6 +34,12 @@ void fragment() {
 	vec3 sand = mix(vec3(0.255, 0.185, 0.115), vec3(0.345, 0.255, 0.165), n1.b * 0.6 + n3.g * 0.4);
 	vec3 track = mix(turf, sand, dirt_track);
 	vec3 c = mix(rough, track, on);
+	if (alps > 0.0) {
+		vec3 up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz; float hh = wp.y + (n2.g - 0.5) * 60.0;
+		vec3 hill = mix(vec3(0.060, 0.095, 0.038), vec3(0.150, 0.110, 0.045), smoothstep(0.45, 0.75, n2.b)); vec3 rock = mix(vec3(0.115, 0.115, 0.125), vec3(0.205, 0.198, 0.195), n2.g * 0.8 + n3.g * 0.2 * (1.0 - smoothstep(150.0, 500.0, dist)));
+		hill = mix(hill, rock, smoothstep(95.0, 150.0, hh + (1.0 - up.y) * 90.0)); hill = mix(hill, vec3(0.47, 0.51, 0.58), smoothstep(162.0, 190.0, hh) * smoothstep(0.55, 0.80, up.y + (n2.b - 0.5) * 0.25));
+		c = mix(c, hill, alps * smoothstep(5.0, 30.0, wp.y) * step(width + 100.0, l));
+	}
 	// 內場的練習沙道
 	float inner = band(l, -23.0, -9.0, 0.25); c = mix(c, sand * 0.95, inner);
 	// 看台前鋪面

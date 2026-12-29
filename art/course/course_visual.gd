@@ -22,6 +22,8 @@ var env: Environment
 var gate: StartingGate
 var crowd: CrowdVisual
 var paddock: PaddockVisual
+var scenery: CourseScenery         ## 這座賽場的配色、樹種與遠景
+var _lats: Array[float] = []
 var _banners: Array[Node3D] = []
 var _cloth: Array[ShaderMaterial] = []
 var lamp_spots := PackedVector3Array()
@@ -81,11 +83,11 @@ func _profile() -> void:
 # ---------- 建立 ----------
 ## distance 決定閘門位置；stalls 為出賽頭數
 func build(c: Object, distance := 0.0, stalls := 0) -> void:
-	course = c; _dir = c.dir; _w = c.width; _profile()
+	course = c; _dir = c.dir; _w = c.width; _profile(); scenery = CourseScenery.new(self)
 	var here: String = get_script().resource_path.get_base_dir(); _tex = load(here + "/turf.png")
-	for n in ["ground", "structure", "foliage", "hedge", "sky", "rain", "splash", "snow"]:
+	for n in ["ground", "structure", "foliage", "hedge", "sky", "rain", "splash", "snow", "water"]:
 		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % ("foliage" if n == "hedge" else n)); m.set_shader_parameter("tex", _tex); _mats[n] = m
-	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); _weather_nodes()
+	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); scenery.build(_mats); _weather_nodes()
 	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(0.0)
 	if stalls > 0:
 		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
@@ -98,19 +100,19 @@ func _environment() -> void:
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	sun = DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 48.0; add_child(sun)
 	var d := Vector3(0.50, 0.82, 0.48 * _dir).normalized()       # 從直線前方外側照來，照亮面向看台的馬身
-	sun.look_at_from_position(d * 10.0, Vector3.ZERO); _mats.sky.set_shader_parameter("sun_dir", d)
+	sun.look_at_from_position(d * 10.0, Vector3.ZERO); for n in ["sky", "water"]: _mats[n].set_shader_parameter("sun_dir", d)
 
 func _ground() -> void:
 	var lats: Array[float] = [-course.radius * 0.99, -70.0, -45.0, -24.0, -16.0, -8.0, -1.0, 0.0, _w * .33, _w * .67, _w, _w + 1.0, _w + 7.0, _w + 20.0, _w + 45.0, _w + 80.0, _w + 150.0, _w + 230.0, _w + 310.0, _w + 390.0, _w + 470.0, _w + 560.0, _w + 660.0, _w + 780.0, _w + 1000.0]
-	var rows := int(course.lap / 8.0); var cols := lats.size(); var noise := FastNoiseLite.new(); noise.frequency = 0.0022; noise.fractal_octaves = 2; noise.seed = 4
+	lats = scenery.lats(lats); _lats = lats
+	var rows := int(course.lap / 8.0); var cols := lats.size(); 
 	var V := PackedVector3Array(); var N := PackedVector3Array(); var T := PackedVector2Array(); var I := PackedInt32Array()
 	for r in rows + 1:
 		var rem: float = course.lap * r / rows; var h := height(rem); if r == rows: rem -= 0.001
 		for l in lats:
 			var p: Vector2 = course.locate(rem, l)[0]
 			var y := h * (1.0 - smoothstep(20.0, 60.0, maxf(-l, l - _w)))
-			var out := l - _w
-			if out > 170.0: y += smoothstep(170.0, 1000.0, out) * (95.0 + 110.0 * noise.get_noise_2d(p.x, p.y))
+			y += scenery.land(p.x, -p.y, l - _w)
 			V.append(Vector3(p.x, y, -p.y)); T.append(Vector2(course.lap - rem, l))
 	N.resize(V.size())
 	for r in rows:
@@ -125,6 +127,12 @@ func _ground() -> void:
 	var g: ShaderMaterial = _mats.ground; g.set_shader_parameter("width", _w); g.set_shader_parameter("lap", course.lap); g.set_shader_parameter("dirt_track", float(course.surface)); g.set_shader_parameter("apron", Vector2(-_stand_a() - 14.0, -_stand_b() + 14.0))
 	_node(m, g)
 
+## 場外地面網格在該處的高度（依網格的橫向分段內插）
+func surface_y(rem: float, lat: float) -> float:
+	for i in range(1, _lats.size()):
+		if lat <= _lats[i]:
+			var a := point(rem, _lats[i - 1]); var b := point(rem, _lats[i]); return lerpf(scenery.land(a.x, a.z, _lats[i - 1] - _w), scenery.land(b.x, b.z, _lats[i] - _w), inverse_lerp(_lats[i - 1], _lats[i], lat))
+	return 0.0
 func _stand_b() -> float: return -(course.straight - course.home) + 40.0      ## 看台靠衝線後方那端（離終點）
 func _stand_a() -> float: return minf(course.home * 0.62, _stand_b() + 420.0)
 
@@ -182,7 +190,7 @@ func _stands() -> void:
 	_block(-main_end, -b, z0, true); _block(-a, -main_end - 12.0, z0 + 3.0, false)
 ## 沿直線擠出看台剖面。x 為世界座標，z0 為前緣離內欄的距離
 func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
-	var m := MeshKit.new(); var W := Color(.70,.71,.69); var D := Color(.34,.35,.36); var C := Color(.40,.41,.41); var G := Color(1,1,1)
+	var m := MeshKit.new(); var W: Color = scenery.t.wall; var D := Color(.34,.35,.36); var C := Color(.40,.41,.41); var G := Color(1,1,1)
 	var P := func(x: float, z: float, y: float) -> Vector3: return Vector3(x, y, (z0 + z) * _dir)
 	var strip := func(p: Vector2, q: Vector2, col: Color, kind := 0, u := 0.0) -> void:    # p、q = (深度, 高度)
 		var len := p.distance_to(q)
@@ -198,7 +206,7 @@ func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
 		back = 27.0; top = 17.5
 		strip.call(V.call(21, 10.6), V.call(21, 17.0), G, 2)
 	var tip := 7.0 if tall else 4.0; var lift := 3.4 if tall else 2.0
-	strip.call(V.call(back, top), V.call(tip, top + lift), D * .50); strip.call(V.call(tip, top + lift), V.call(tip, top + lift + .9), Color(.05,.30,.24)); strip.call(V.call(tip, top + lift + .9), V.call(back + 1, top + 1.2), Color(.62,.64,.64)); strip.call(V.call(back, 0), V.call(back, top + 1.2), W * .9, 2)
+	strip.call(V.call(back, top), V.call(tip, top + lift), D * .50); strip.call(V.call(tip, top + lift), V.call(tip, top + lift + .9), scenery.t.trim); strip.call(V.call(tip, top + lift + .9), V.call(back + 1, top + 1.2), scenery.t.roof); strip.call(V.call(back, 0), V.call(back, top + 1.2), W * .9, 2)
 	_seats(x0, x1, z0, Vector2(0, 1.5), Vector2(21, 10.6), 0); if tall: _seats(x0, x1, z0, Vector2(14.6, 15.4), Vector2(33, 26.2), 1)
 	# 側牆
 	var side := PackedVector2Array([V.call(0, 0), V.call(0, 1.5), V.call(21, 10.6)]); if tall: side.append_array([V.call(21, 14.0), V.call(15, 14.0), V.call(14.6, 15.4), V.call(33, 26.2)])
@@ -217,7 +225,9 @@ func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
 
 func _trees() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 11
-	var kinds := [_tree(rng, 0), _tree(rng, 1), _tree(rng, 2)]; var a := _stand_a() + 45.0; var b := _stand_b() - 45.0
+	var kinds := [_tree(rng, 0), _tree(rng, 1), _tree(rng, 2), null, null, null, null]; var a := _stand_a() + 45.0; var b := _stand_b() - 45.0
+	var mix: Array = scenery.t.trees; var hues: Array = scenery.t.hue; for i in hues.size(): kinds[5 + i] = _tree(rng, 0, hues[i])
+	if 4 in mix: kinds[4] = _palm()
 	var lists := {}
 	for ring in 3:
 		var rem := 0.0
@@ -225,17 +235,29 @@ func _trees() -> void:
 			rem += rng.randf_range(4.0, 11.0) * (1.0 + ring * .35); var q := fposmod(rem, course.lap)
 			if q < a or q > course.lap + b: continue
 			var lat: float = _w + [24.0, 38.0, 95.0][ring] + rng.randf_range(-5.0, 9.0); var s := rng.randf_range(.75, 1.30) * (1.0 + ring * .12)
-			_plant(lists, rng, q, lat, s, rng.randi() % 3 if rng.randf() < .55 else 0)
-	for i in 60: _plant(lists, rng, rng.randf_range(course.home * .9, course.lap - 120.0), -rng.randf_range(34.0, minf(70.0, course.radius * .7)), rng.randf_range(.45, .8), rng.randi() % 2)
+			_plant(lists, rng, q, lat, s, (rng.randi() % 3 if rng.randf() < .55 else 0) if mix.is_empty() else mix[rng.randi() % mix.size()])
+	for i in 60: _plant(lists, rng, rng.randf_range(course.home * .9, course.lap - 120.0), -rng.randf_range(34.0, minf(70.0, course.radius * .7)), rng.randf_range(.45, .8), rng.randi() % 2 if mix.is_empty() else mix[rng.randi() % mix.size()])
 	for key: Vector2i in lists:
 		var n := _multi(kinds[key.y], lists[key], _mats.foliage, 0.0, true)
 		n.name = "Trees_%d_%d" % [key.x, key.y]
 func _plant(lists: Dictionary, rng: RandomNumberGenerator, rem: float, lat: float, s: float, k: int) -> void:
 	var key := Vector2i(int(rem / course.lap * CHUNKS), k); if not lists.has(key): lists[key] = [] as Array[Transform3D]
+	if not scenery.tree_ok(point(rem, lat)): return
 	tree_spots.append(point(rem, lat)); lists[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(.9, 1.15), s)), point(rem, lat) * Vector3(1, 0, 1)))
-## 0 闊葉 1 矮圓 2 針葉
-func _tree(rng: RandomNumberGenerator, kind: int) -> ArrayMesh:
-	var m := MeshKit.new(); var hue := [Color(.105,.205,.045), Color(.140,.235,.050), Color(.052,.135,.058)][kind] as Color; var H: float = [10.5, 6.5, 12.5][kind]
+## 椰子樹：彎曲的樹幹與兩面可見的羽狀葉
+func _palm() -> ArrayMesh:
+	var m := MeshKit.new(); var H := 10.0; m.tube([Vector3(0, -.3, 0), Vector3(.25, H * .4, 0), Vector3(.8, H * .75, 0), Vector3(1.2, H, 0)], .22, 5, Color(.22,.17,.11,0)); var o := Vector3(1.2, H, 0)
+	for i in 11:
+		var a := TAU * i / 11.0; var e := Vector3(cos(a), 0, sin(a)); var s := Vector3(-sin(a), 0, cos(a)); var lift := .9 if i % 2 else .2; var last := []
+		for k in 5:
+			var u := k / 4.0; var p := o + e * 4.2 * u * (1.0 - .18 * u) + Vector3(0, lift * 2.4 * u - (2.6 + lift * 1.6) * u * u, 0); var w: float = [.12, .62, .66, .42, .03][k]; var row := [p - s * w - Vector3(0, w * .45, 0), p, p + s * w - Vector3(0, w * .45, 0)]; var c := Color(.085,.19,.045).lerp(Color(.17,.26,.07), u); c.a = .35 + .6 * u
+			for j in 2 if last.size() else 0: m.quad(last[j], row[j], row[j + 1], last[j + 1], c); m.quad(last[j + 1], row[j + 1], row[j], last[j], c * Color(.6,.6,.6,1))
+			last = row
+	return m.commit()
+## 0 闊葉 1 矮圓 2 針葉（4 椰子樹 5、6 賽場指定顏色的闊葉）
+func _tree(rng: RandomNumberGenerator, kind: int, tint := Color.BLACK) -> ArrayMesh:
+	var m := MeshKit.new(); var hue := [Color(.105,.205,.045), Color(.140,.235,.050), Color(.052,.135,.058)][kind] as Color; if tint != Color.BLACK: hue = tint
+	var H: float = [10.5, 6.5, 12.5][kind]
 	m.tube([Vector3(0, -.3, 0), Vector3(0, H * .4, 0)], .24, 5, Color(.10,.075,.05,0))
 	if kind == 2:
 		for i in 4: var y := H * (.16 + .20 * i); m.blob(Vector3(0, y + H * .13, 0), Vector3(2.5 - i * .52, H * .17, 2.5 - i * .52), hue, rng, H * .55, H, .18)
@@ -332,9 +354,9 @@ func _apply(k: float) -> void:
 	for i in KEYS.size(): L[KEYS[i]] = _look[i]
 	if _night > 0.0: _to_night(L)
 	for n in ["ground", "structure", "foliage", "hedge"]: _mats[n].set_shader_parameter("snow", L.snow)
-	for n in ["ground", "structure", "foliage", "sky"]: _mats[n].set_shader_parameter("night", _night)
+	for n in ["ground", "structure", "foliage", "sky", "water"]: _mats[n].set_shader_parameter("night", _night)
 	RaceHorse.snow = L.snow; _mats.snow.set_shader_parameter("amount", L.snow); _mats.snow.set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .7) if _night < .5 else Color(.80,.83,.90)); _snow.visible = L.snow > .01
-	for q in [["top", "top"], ["horizon", "horizon"], ["cloud_lit", "lit"], ["cloud_dark", "dark"], ["cover", "cover"], ["sun_glow", "glow"]]: _mats.sky.set_shader_parameter(q[0], L[q[1]])
+	for q in [["top", "top"], ["horizon", "horizon"], ["cloud_lit", "lit"], ["cloud_dark", "dark"], ["cover", "cover"], ["sun_glow", "glow"]]: _mats.sky.set_shader_parameter(q[0], L[q[1]]); _mats.water.set_shader_parameter(q[0], L[q[1]])
 	sun.light_energy = L.sun; sun.light_color = L.sun_col; env.ambient_light_color = L.amb; env.ambient_light_energy = L.amb_e; env.fog_light_color = L.fog; env.fog_density = L.fog_d
 	for n in ["ground", "structure"]: _mats[n].set_shader_parameter("sky_color", (L.horizon as Color).lerp(L.lit, .4)); _mats[n].set_shader_parameter("wet", _wet.x)
 	for n in ["foliage", "hedge"]: _mats[n].set_shader_parameter("wet", _wet.x); _mats[n].set_shader_parameter("wind", L.wind)
@@ -385,7 +407,7 @@ func wetness() -> float: return _wet.x
 func update(dt: float, cam: Camera3D, rem := 0.0) -> void:
 	if _k < 1.0: _k = minf(1.0, _k + dt / _secs); _apply(_k)
 	var f0 := point(rem, _w * .3, 1.0); crowd.update(dt, f0); for m in _cloth: m.set_shader_parameter("clock", _clock)
-	_clock = fposmod(_clock + dt, 3600.0); _mats.foliage.set_shader_parameter("clock", _clock)
+	_clock = fposmod(_clock + dt, 3600.0); for n in ["foliage", "structure", "water"]: _mats[n].set_shader_parameter("clock", _clock)
 	if not _rain.visible and not _snow.visible: _cam_prev = cam.global_position; return
 	var pos := cam.global_position
 	if dt > 0.0 and _cam_prev != Vector3.INF:

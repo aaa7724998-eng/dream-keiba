@@ -4,7 +4,7 @@ uniform vec3 top : source_color; uniform vec3 horizon : source_color; uniform ve
 uniform float cover = 0.35;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float sun_glow = 1.0;
-uniform float night = 0.0;
+uniform float night = 0.0; uniform float city = 0.0;      // city：地平線的城市燈光
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void sky() {
 	vec3 d = EYEDIR; float h = max(d.y, 0.0);
@@ -16,6 +16,7 @@ void sky() {
 		vec3 md = normalize(vec3(-0.45, 0.42, -0.60 * sign(sun_dir.z))); float m = dot(d, md);
 		c += night * (vec3(1.0, 0.96, 0.86) * smoothstep(0.99972, 0.99980, m) * (0.80 + 0.2 * texture(tex, d.xy * 9.0).g) + vec3(0.30, 0.34, 0.42) * pow(max(m, 0.0), 260.0) * 0.5);
 	}
+	c += night * city * vec3(0.34, 0.19, 0.20) * exp(-h * 7.0);
 	vec2 p = d.xz / (h + 0.16);
 	float n = texture(tex, p * 0.055).g * 0.62 + texture(tex, p * 0.19 + 0.37).g * 0.38;
 	float n2 = texture(tex, (p + sun_dir.xz * 0.35) * 0.055).g * 0.62 + texture(tex, (p + sun_dir.xz * 0.35) * 0.19 + 0.37).g * 0.38;

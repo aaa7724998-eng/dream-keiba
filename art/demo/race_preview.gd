@@ -1,6 +1,6 @@
 extends Node3D
 ## 賽場預覽：用玩法端的真實比賽資料，配上正式的馬、騎師與賽場。也負責賽場版跑分。
-const CAMS := ["自動", "側面", "前方", "空拍", "騎師", "近拍", "看台", "圍場", "觀眾席"]
+const CAMS := ["自動", "側面", "前方", "空拍", "騎師", "近拍", "看台", "圍場", "觀眾席", "看台高處"]
 const CROWDS := [["未勝利賽 10%", .10], ["一般賽 30%", .30], ["重賞 65%", .65], ["G1 滿場", .95]]
 const SKIES := [["晴", 0, 0.0], ["陰", 1, 0.1], ["小雨", 2, 0.45], ["大雨", 3, 0.95], ["雪", 6, .5]]
 var rec: RaceRecording
@@ -125,6 +125,7 @@ func _camera(dt: float) -> void:
 	if mode == 6: m = 8
 	if mode == 7: m = 9
 	if mode == 8: m = 10
+	if mode == 9: m = 11
 	if m == 5: i = rank[0]; s = rec.sample(rec.s, i, now); la = rec.sample(rec.lat, i, now)
 	var P := func(ds: float, l: float, y: float) -> Vector3: return course.point(D - s - ds, l, y)
 	var pos: Vector3; var look: Vector3; var fov := 48.0
@@ -138,6 +139,7 @@ func _camera(dt: float) -> void:
 		8: pos = P.call(11.0, -1.4, 1.9); look = P.call(-3.0, la + 2.6, 2.9); fov = 56.0
 		9: var q := course.paddock.global_transform; var a := _clockc * .06; pos = q * Vector3(sin(a) * 5.0 - 5.0, 1.9, -1.6); look = q * Vector3(sin(a) * 5.0 + 1.0, 1.75, -10.5); fov = 60.0
 		10: pos = course.point(-6.0, w + 2.0, 3.2); look = course.point(46.0, w + 42.0, 9.0); fov = 58.0
+		11: pos = course.point(70.0, w + 31.0, 15.0); look = course.point(rem + 2.0, -20.0, 1.0); fov = 50.0
 		6: pos = course.point(-3.0, w + 4.0, 4.4); look = course.point(clampf(rem + 3.0, -6.0, 34.0), 3.0, 1.0); fov = 52.0
 		7: pos = course.point(D - 15.0 - s * .55, w * .72, 2.6); look = course.point(D - s * .9 + 1.0, w * .36, 1.3); fov = 52.0
 	horses[i].jockey.visible = not (m == 4) and not (_smp.jockey == 4 and _smp.jockey_time > 6.0)
@@ -147,15 +149,17 @@ func _camera(dt: float) -> void:
 	_cut = tag; _eye = pos if k == 1.0 else _eye.lerp(pos, k); _aim = look if k == 1.0 else _aim.lerp(look, k); cam.fov = fov; cam.look_at_from_position(_eye, _aim)
 
 # ---------- 跑分 ----------
-const PLAN := [["晴、滿場", 0, 0, 1.0, 6, .95, 0], ["夜間、滿場", 0, 0, 1.0, 6, .95, 1], ["夜間大雨", 3, 0, 1.0, 6, .95, 1], ["雪", 4, 0, 1.0, 6, .95, 0], ["夜間雪、2 倍像素", 4, 0, 1.414, 1, .95, 1]]
+const PLAN := [["翠原", 0, 0, 1.0, 9, .95, 0, 0], ["港灣", 0, 0, 1.0, 9, .95, 0, 1], ["嶺山", 0, 0, 1.0, 9, .95, 0, 2], ["星夜", 0, 0, 1.0, 9, .95, 1, 3], ["星夜大雨、2 倍像素", 3, 0, 1.414, 9, .95, 1, 3]]      # 末項為賽場
+var _home := 0
 func start_bench() -> void:
-	results.clear(); panel.visible = false; mode = 0; rate = 1.0; playing = true; bench = -1; _bench_step()
+	results.clear(); _home = course_i; panel.visible = false; mode = 0; rate = 1.0; playing = true; bench = -1; _bench_step()
 func _bench_step() -> void:
 	bench += 1
 	if bench >= PLAN.size():
-		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; set_sky(0); course.set_night(night == 1 or night < 0 and course.course.night); _field(); _fans(); restart()
+		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; course_i = _home; new_race(); set_sky(0); course.set_night(night == 1 or night < 0 and course.course.night); _field(); _fans(); restart()
 		results.append("%s　%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name()]); return
-	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5]); jump_to(330.0)
+	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; if p[7] != course_i or bench == 0: course_i = p[7]; new_race()
+	set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5]); jump_to(330.0)
 func _hud(dt: float) -> void:
 	if dts.is_empty(): return
 	var sum := 0.0; for x in dts: sum += x
