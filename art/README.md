@@ -1,8 +1,8 @@
 # 美術端
 
-目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）與閘門完成。
+目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬、跳躍、出閘，規格第 3 節優先 A 的馬匹動作全部完成。第一個賽場（晴、陰、小雨、大雨）、閘門、觀眾與圍場完成。
 
-實機跑分（Mali-G925 Immortalis，0.3 版測試場景）：18 匹加陰影穩定 60 fps，已達螢幕更新率上限。含賽場與雨的版本尚未實測。
+實機跑分（Mali-G925 Immortalis，0.4 版，含賽場、尚無觀眾）：18 匹大雨 60 fps、動作 5.3 ms；2 倍像素仍 60 fps；54 匹 50 fps、動作 15 ms。瓶頸在處理器，顯示晶片還有餘裕。含觀眾的版本尚未實測。
 
 | 路徑 | 內容 |
 |---|---|
@@ -118,6 +118,32 @@ course.update(dt * rate, camera, rem)                           # 比賽時間�
 - 大螢幕文字是名為 `Screen` 的 Label3D 子節點。
 - 四個場地的路線、寬度、左右回與沙地顏色都正確，但外觀共用第一個賽場；夜間照明未做。霧和強風只有光線與能見度，雪暫時顯示為陰天。
 
+## 觀眾與圍場
+
+`build()` 後預設就有 30% 觀眾，會看向 `course.update()` 傳入的 `rem` 位置。動作全在著色器裡，人數不影響處理器；翠原滿場約 3 萬人。
+
+```gdscript
+course.set_crowd(r.crowd, 圍場密度)          # 0 到 1；圍場省略時與看台相同
+course.set_mood(CrowdVisual.Mood.CHEER)      # CALM 平靜 EXPECT 期待 TENSE 緊張 CHEER 歡呼 STUNNED 錯愕 GASP 驚呼
+course.set_banners([{number = 7, name = "馬名", count = 9, a = h.silk_a, b = h.silk_b}])   # fan_banners；count 為手搖旗數
+```
+
+- 情緒約 0.5 秒內漸變，每個人反應時間不同。馬群經過時，附近的人會多起身、舉手、舉手機。
+- 每匹有應援的馬掛兩幅布條（跑道欄邊與圍場），建議最多 9 匹。
+- 下雨時欄邊和圍場的人會撐傘。人數不會自動減少，由 `r.crowd` 決定。
+
+圍場在主看台後方，一圈 `PaddockVisual.LOOP` 約 118 公尺：
+
+```gdscript
+var p := course.paddock
+h.visual.global_transform = p.place(u, 0.35)          # u 為沿步道的公尺，每秒加 1.45；第二個參數為離步道中心的距離
+p.set_grooms([每匹馬的 u], 0.35, 累計步行公尺)         # 牽馬人員
+p.set_board("第 11 場\n出走馬")
+p.crowd.set_mood(...); p.crowd.update(dt, p.global_position)   # 只在鏡頭切到圍場時需要
+```
+
+跌倒的馬在 9 秒後會轉向外側步行離場，走到定點站住，不需要額外設定。
+
 ## 尚未支援
 
 - `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
@@ -145,7 +171,7 @@ godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
 godot --headless --path /tmp/arttest -s res://art/tools/test_jump_start.gd
 # 以下需要完整專案（含 game/）
-godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump
+godot --headless --path . -s res://art/tools/test_race.gd -- course   # 或 slip、jump、leave
 python3 art/tools/make_turf.py art/course/turf.png
 ```
 

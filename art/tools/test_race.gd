@@ -13,6 +13,7 @@ func _init() -> void:
 	if a.is_empty() or "course" in a: await _course()
 	if a.is_empty() or "slip" in a: _slip()
 	if a.is_empty() or "jump" in a: _jump()
+	if a.is_empty() or "leave" in a: _leave()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -34,6 +35,14 @@ func _course() -> void:
 		for q: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]: n += 1; up += int(q.y > .5)
 		check(up == n, "%s 地面法線朝上" % c.name)
 		var st := v._stand_a() < c.home and v._stand_b() > -(c.straight - c.home); check(st, "%s 看台在直線範圍內（%.0f 到 %.0f m）" % [c.name, v._stand_a(), v._stand_b()])
+		# 觀眾不能站到賽道或圍場步道上；人數隨密度遞增
+		var gap2 := INF; for g in v.crowd._groups: var b: AABB = g.nodes[0].custom_aabb; gap2 = minf(gap2, minf(absf(b.position.z + 1.0), absf(b.end.z - 1.0)) - c.width)
+		var inv := v.paddock.global_transform.affine_inverse(); var gap3 := INF
+		for g in v.paddock.crowd._groups:
+			for p in g.spots: var l: Vector3 = inv * p; gap3 = minf(gap3, Vector2(maxf(absf(l.x) - PaddockVisual.HALF, 0.0), l.z).length() - PaddockVisual.R - PaddockVisual.WIDE * .5)
+		var heads := []; for d in [0.0, .1, .3, .65, .95]: v.set_crowd(d); heads.append(v.crowd.people() + v.paddock.crowd.people())
+		check(gap2 > 7.0 and gap3 > 1.0, "%s 觀眾離賽道 %.1f m、離圍場步道 %.1f m" % [c.name, gap2, gap3]); check(heads[0] == 0 and heads[1] < heads[2] and heads[2] < heads[3] and heads[3] < heads[4], "%s 人數 %s" % [c.name, heads])
+		v.set_banners([{number = 3, name = "測試", count = 5, a = Color.RED, b = Color.WHITE}]); for m in 6: v.set_mood(m)
 		for w in 7: v.set_weather(w, .5, .5, .5, 1.0); var cam := Camera3D.new(); root.add_child(cam); v.update(.5, cam, 100.0); v.update(.6, cam, 100.0); cam.free()
 		v.free(); await process_frame
 
@@ -81,3 +90,26 @@ func _jump() -> void:
 				t += 1.0 / 120
 			check(clear > .50, "%s %.1f 秒、%.1f m/s：障礙 ±0.8 m 內蹄底最低 %.2f m，頂點偏差 %.2f m" % [rec.setup.course.name, at, rec.sample(rec.v, pick[0], at), clear, apex]); h.free(); rec.events.pop_back(); at += 6.0
 	check(seen >= 8, "共測 %d 次" % seen)
+
+## 跌倒太罕見，所以依 race_sim.gd 的規則改寫真實比賽中一匹馬的資料：減速 14 m/s²，9 秒後以 1.2 m/s 往外欄移動
+func _leave() -> void:
+	for ci in 4:
+		var rec := race(ci + 1, ci); var i := 3; var f0 := 250; var v0 := rec.v[f0 * rec.n + i]; var s0 := rec.s[f0 * rec.n + i]; var l0 := rec.lat[f0 * rec.n + i]; var T := f0 * rec.dt; var wide: float = rec.setup.course.width
+		for f in range(f0, rec.frames):
+			var k := f * rec.n + i; var dt := rec.dt; v0 = maxf(0.0, v0 - 14.0 * dt); s0 += v0 * dt; if (f - f0) * dt >= 9.0: l0 = move_toward(l0, wide + 2.0, 1.2 * dt)
+			rec.s[k] = s0; rec.v[k] = v0; rec.lat[k] = l0; rec.state[k] = RaceSim.State.DOWN; rec.flags[k] = 0
+		rec.events = rec.events.filter(func(e): return e.a != i or e.t < T - 8.0 and e.type != "stumble"); rec.events.append({t = T, type = "fall", a = i, b = -1, sev = 1.0})
+		var mo := HorseMotion.new(rec); var sm := HorseMotion.Sample.new(); var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], 1, rec.n); h.bind(rec, i)
+		var v := CourseVisual.new(); v.course = rec.setup.course; v._profile(); var sk := h.visual.horse_skel; var worst := 0.0; var run := {}; var t := T - 1.0; var walked := 0.0; var face := 0.0; var last := HorseVisual.Gait.STAND
+		while t < minf(T + 40.0, rec.length() - .2):
+			var s1 := rec.sample(rec.s, i, t); var la := rec.sample(rec.lat, i, t); var ds := maxf(1.0, rec.sample(rec.s, i, t + .15) - rec.sample(rec.s, i, t - .15)); var dl := rec.sample(rec.lat, i, t + .15) - rec.sample(rec.lat, i, t - .15); var rem := rec.setup.distance - s1 + 1.5
+			h.transform = v.place(rem, la, -rec.setup.course.dir * atan(dl / ds)); mo.sample(i, t, sm); h.apply(sm, t); last = h.visual.gait
+			if t > T + 11.0 and la < wide + 1.8:
+				walked += float(last == HorseVisual.Gait.WALK) / 60.0; face = maxf(face, rad_to_deg(h.visual.global_basis.z.angle_to((v.point(rem, la + 1.0) - v.point(rem, la)).normalized())))
+				for b in FEET:
+					var w: Vector3 = h.visual.global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - h.position.y > .006: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: worst = maxf(worst, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			t += 1.0 / 60
+		check(walked > 4.0 and worst < .10 and face < 5.0 and last == HorseVisual.Gait.STAND, "%s 起身後步行 %.0f 秒離場：滑動 %.0f mm，偏離外側方向 %.0f 度，走到後站住" % [rec.setup.course.name, walked, worst * 1000, face]); v.free(); h.free()

@@ -1,0 +1,99 @@
+class_name CrowdVisual
+extends Node3D
+## 一群觀眾。動作全在著色器裡，每個畫面只更新幾個參數，人數不影響處理器。
+
+enum Mood { CALM, EXPECT, TENSE, CHEER, STUNNED, GASP }   ## 平靜 期待 緊張 歡呼 錯愕 驚呼
+const KEYS := ["stand", "raise", "phone", "shock", "bounce", "react", "tempo"]
+const MOODS := [[.04,.00,.02,.00,.0,.10,2.0], [.25,.04,.12,.00,.15,.20,3.0], [.50,.10,.08,.00,.25,.80,5.0], [.96,.62,.10,.00,1.0,1.0,8.5], [.80,.00,.02,.55,.0,.00,1.5], [.90,.06,.03,.40,.10,.00,4.0]]
+const NEAR := 55.0                ## 這個距離內用立體模型，之外用卡片
+
+var _card: ShaderMaterial
+var _body: ShaderMaterial
+var _groups: Array = []           ## [{nodes, count, weight}]
+var _now: Array = []
+var _goal: Array = []
+var _clock := 0.0
+var _density := -1.0
+static var _quad: QuadMesh
+static var _person: ArrayMesh
+static var _cache := {}
+
+func _init() -> void:
+	var here := "res://art/course"; _card = ShaderMaterial.new(); _card.shader = load(here + "/crowd_card.gdshader"); _body = ShaderMaterial.new(); _body.shader = load(here + "/crowd_body.gdshader")
+	if not _quad: _quad = QuadMesh.new(); _quad.size = Vector2.ONE; _person = person_mesh()
+	_now = MOODS[0].duplicate(); _goal = _now
+	_card.set_shader_parameter("tempo", 2.0)
+
+## spots：[Vector3 位置, 0 到 1 的入座順序]；seated 坐著、roof 屋簷下。weight 為這一區相對的熱門程度。
+## key 不為空時快取，同一場地重建時不必重算
+## 先用 reuse() 檢查，已快取就不必再產生 spots
+func add_group(spots: Array, seated: bool, roof: bool, weight: float, models: bool, key: String) -> void:
+	if spots.is_empty(): return
+	var sets := []
+	spots.sort_custom(func(a, b): return a[1] < b[1]); var buf := PackedFloat32Array(); buf.resize(spots.size() * 20); var r := RandomNumberGenerator.new(); r.seed = spots.size() * 7 + int(spots[0][0].x)
+	for i in spots.size():
+		var p: Vector3 = spots[i][0]; var s := r.randf_range(.92, 1.06); var c := cloth_colour(r); var o := i * 20
+		for q in [[0, s], [3, p.x], [5, s], [7, p.y], [10, s], [11, p.z], [12, c.r], [13, c.g], [14, c.b], [15, 1.0], [16, r.randf()], [17, r.randf()], [18, float(seated)], [19, float(roof)]]: buf[o + q[0]] = q[1]
+	for m in ([_quad, _person] if models else [_quad]):
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = m; mm.instance_count = spots.size(); mm.buffer = buf; sets.append(mm)
+	var box := AABB(spots[0][0], Vector3.ZERO); for q in spots: box = box.expand(q[0])
+	_cache[key] = {sets = sets, box = box, models = models, spots = PackedVector3Array(spots.map(func(q): return q[0]))}; reuse(key, weight)
+func reuse(key: String, weight: float) -> bool:
+	if not _cache.has(key): return false
+	var c: Dictionary = _cache[key]; var sets: Array = c.sets; var box: AABB = c.box; var models: bool = c.models; var nodes := []
+	for k in sets.size():
+		var n := MultiMeshInstance3D.new(); n.multimesh = sets[k]; n.material_override = _card if k == 0 else _body; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.custom_aabb = AABB(box.position - Vector3(1, .2, 1), box.size + Vector3(2, 2.8, 2))
+		if models:
+			if k == 0: n.visibility_range_begin = NEAR
+			else: n.visibility_range_end = NEAR
+		elif not models: n.visibility_range_end = 900.0
+		add_child(n); nodes.append(n)
+	_groups.append({nodes = nodes, count = c.spots.size(), weight = weight, spots = c.spots}); return true
+
+static func cloth_colour(r: RandomNumberGenerator) -> Color:
+	var k := r.randf()
+	if k < .30: var g := r.randf_range(.45, .75); return Color(g, g, g * r.randf_range(.92, 1.04))
+	if k < .55: return Color(.025, .03, .045) * r.randf_range(.6, 2.2)
+	if k < .70: return Color(.05, .09, .22) * r.randf_range(.6, 1.7)
+	if k < .80: return Color(.42, .34, .22) * r.randf_range(.6, 1.2)
+	return Color.from_hsv(r.randf(), r.randf_range(.45, .85), r.randf_range(.35, .75)).srgb_to_linear()
+
+## 0 到 1。熱門區先滿，冷門區仍會零星有人
+func set_density(d: float) -> void:
+	if absf(d - _density) < .001: return
+	_density = d
+	for g in _groups:
+		var f := clampf(d * lerpf(g.weight, 1.0, d * d), 0.0, 1.0)
+		for n in g.nodes: n.multimesh.visible_instance_count = int(round(g.count * f)); n.visible = f > 0.0
+func people() -> int:
+	var k := 0; for g in _groups: k += g.nodes[0].multimesh.visible_instance_count
+	return k
+func set_mood(m: int, instant := false) -> void:
+	_goal = MOODS[m]; if instant: _now = _goal.duplicate(); _push()
+func set_rain(v: float) -> void:
+	for m in [_card, _body]: m.set_shader_parameter("rain", clampf(v * 2.2, 0.0, 1.0))
+## focus 為馬群位置，觀眾會看向那裡，靠近的人會起身、舉手
+func update(dt: float, focus: Vector3) -> void:
+	_clock = fposmod(_clock + dt, 3600.0); var k := 1.0 - exp(-dt * 2.6)
+	if _now != _goal:
+		_now = _now.duplicate()
+		for i in _now.size() - 1: _now[i] = lerpf(_now[i], _goal[i], k); if absf(_now[i] - _goal[i]) < .002: _now[i] = _goal[i]
+		_now[-1] = _goal[-1]   # 節奏直接換，避免相位亂跳
+		_push()
+	for m in [_card, _body]: m.set_shader_parameter("clock", _clock); m.set_shader_parameter("focus", focus)
+func _push() -> void:
+	for m in [_card, _body]: for i in KEYS.size(): m.set_shader_parameter(KEYS[i], _now[i])
+
+## 約 1.75 m 高，朝 +Z；部位記在 UV2.x
+static func person_mesh() -> ArrayMesh:
+	var b := MeshKit.new(); var W := Color.WHITE; var r := RandomNumberGenerator.new()
+	b.xf = Transform3D(Basis.from_scale(Vector3(1, 1, .62)), Vector3.ZERO); b.tube([Vector3(0, .80, 0), Vector3(0, 1.10, 0)], .185, 6, Color(.86,.86,.86)); b.tube([Vector3(0, 1.10, 0), Vector3(0, 1.38, 0)], .205, 6, W); b.tube([Vector3(0, 1.38, 0), Vector3(0, 1.46, 0)], .10, 6, W)
+	b.box(Vector3(0, 1.375, 0), Vector3(.33, .02, .30), W); b.xf = Transform3D.IDENTITY
+	b.blob(Vector3(0, 1.595, .012), Vector3(.098, .135, .115), W, r, 1.5, 1.8, 0.0, 1)
+	for s: float in [-1.0, 1.0]:
+		b.tube([Vector3(.215 * s, 1.36, 0), Vector3(.225 * s, 1.08, .01), Vector3(.215 * s, .85, .05)], .045, 4, W, 3); b.box(Vector3(.215 * s, .80, .055), Vector3(.07, .07, .08), W, 3)
+		b.tube([Vector3(.09 * s, .86, 0), Vector3(.095 * s, .05, 0)], .078, 5, W, 4); b.box(Vector3(.095 * s, .04, .04), Vector3(.10, .08, .24), Color(.5,.5,.5), 4)
+	for i in 8:
+		var a := TAU * i / 8; var c := TAU * (i + 1) / 8; b.tri(Vector3(0, 2.06, 0), Vector3(cos(c) * .55, 1.78, sin(c) * .55), Vector3(cos(a) * .55, 1.78, sin(a) * .55), Color(1.0 if i % 2 else .7, 1, 1), 5)
+	b.box(Vector3(0, 1.58, .30), Vector3(.08, .15, .012), W, 6)
+	return b.commit()

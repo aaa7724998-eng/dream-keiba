@@ -19,6 +19,8 @@ const DOWN_SECONDS := 9.0         ## 同 race_sim.gd 的倒地時間
 var visual: HorseVisual
 var near := true                  ## 相容 HorseRig；韁繩的顯示距離由 HorseVisual 自行處理
 var jockey: Node3D
+var silk_a := Color.WHITE           ## 彩衣主色與副色，應援旗可沿用
+var silk_b := Color.WHITE
 var wetness := 0.0                ## 場地濕度，影響蹄後的泥水量
 var spray := 1.0                  ## 草屑與泥水的數量，0 關閉
 var _spray: MeshInstance3D
@@ -37,6 +39,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 	var c: Array = COATS[["bay", "bay", "bay", "bay", "dark_bay", "dark_bay", "chestnut", "chestnut", "liver", "black", "grey"][rng.randi() % 11]] if rng.randf() > .01 else COATS.white
 	visual.set_horse_look(c[0], c[1], c[2], c[3], rng.randi() % 16 if rng.randf() < .55 else 0, [0,0,1,3,2,1][rng.randi() % 6])
 	var a := Color.from_hsv(rng.randf(), .85, .75); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .8, .85)
+	silk_a = a; silk_b = b
 	visual.set_silks(num, Color(.93,.93,.93), a, b, FRAMES[clampi((num - 1) * 8 / maxi(field, 8), 0, 7)], rng.randi() % 7, rng.randf() < .5)
 	visual.fall_kind = rng.randi() % 2 as HorseVisual.Fall; visual.fall_side = -1 if rng.randf() < .5 else 1
 	_phase = rng.randf() * .9; visual._ht.advance(rng.randf() * 3.0)
@@ -63,6 +66,7 @@ func apply(m: Object, t: float) -> void:
 	# 步態。HorseMotion.Gait：0 站 1 走 2 慢跑 3 奔跑 4 踉蹌 5 跌倒 6 跳躍
 	var starting: bool = _rec != null and s < HorseVisual.START_LENGTH and m.gait < 4
 	var own: float = clampf(m.stride_length, 6.0, 8.0); v.stride_length = own
+	if m.gait != 5 or m.gait_time < DOWN_SECONDS or cut: v.rotation.y = 0.0; _side_prev = -1.0
 	if m.gait == 5: _fallen(m.gait_time)
 	elif starting: v.gait = G.START if s > 0.01 else G.STAND
 	elif m.gait <= 1: v.gait = G.WALK if m.gait == 1 and m.speed > .3 else G.STAND
@@ -81,6 +85,7 @@ func apply(m: Object, t: float) -> void:
 		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, wetness) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness]]: _mat.set_shader_parameter(q[0], q[1])
 
 var _jump_stride := 7.1
+var _side_prev := -1.0
 func _approach(s: float, t: float, own: float) -> void:
 	for h: Dictionary in _hurdles:
 		var d: float = h.s - s
@@ -93,7 +98,13 @@ func _fallen(gt: float) -> void:
 	if gt < ft: v.gait = G.FALL; v.action_time = gt
 	elif gt < up: v.gait = G.DOWN; v.action_time = gt - ft
 	elif gt < DOWN_SECONDS: v.gait = G.RISE; v.action_time = gt - up
-	else: v.gait = G.STAND
+	else:      # 玩法端讓馬往外欄移動：轉向外側步行，走到定點後站住
+		var la: float = _rec.sample(_rec.lat, _i, _t) if _rec else 0.0; var ld: float = la - _rec.sample(_rec.lat, _i, _t - .1) if _rec else 0.0
+		v.gait = G.WALK if ld > .02 else G.STAND; v.speed = ld * 10.0
+		# 呼叫端已依 lat 的變化轉了約 20 度，這裡補到正對外側
+		if _rec: v.rotation.y = -_rec.setup.course.dir * smoothstep(0.0, 1.4, gt - DOWN_SECONDS) * (PI * .5 - atan(ld * 3.0))
+		if _side_prev > 0.0: _phase += absf(la - _side_prev) / HorseVisual.WALK_STRIDE
+		_side_prev = la
 
 static func _make_spray() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var r := RandomNumberGenerator.new(); r.seed = 9

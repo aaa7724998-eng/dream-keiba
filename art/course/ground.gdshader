@@ -34,7 +34,7 @@ void fragment() {
 	// 內場的練習沙道
 	float inner = band(l, -23.0, -9.0, 0.25); c = mix(c, sand * 0.95, inner);
 	// 看台前鋪面
-	float ap = band(l, width + 7.0, width + 74.0, 0.1) * band(s > lap * 0.5 ? s - lap : s, apron.x, apron.y, 0.1);
+	float ap = band(l, width + 7.0, width + 150.0, 0.1) * band(s > lap * 0.5 ? s - lap : s, apron.x, apron.y, 0.1);
 	vec3 pave = vec3(0.30, 0.29, 0.27) * (0.88 + 0.16 * n3.g) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.04, abs(fract(wp.x / 3.0) - 0.5))) * near);
 	c = mix(c, pave, ap);
 	// 終點線

@@ -20,6 +20,10 @@ var course: Object
 var sun: DirectionalLight3D
 var env: Environment
 var gate: StartingGate
+var crowd: CrowdVisual
+var paddock: PaddockVisual
+var _banners: Array[Node3D] = []
+var _cloth: Array[ShaderMaterial] = []
 var tree_spots := PackedVector3Array()
 var _look: Array = []
 var _from: Array = []
@@ -76,7 +80,8 @@ func build(c: Object, distance := 0.0, stalls := 0) -> void:
 	var here: String = get_script().resource_path.get_base_dir(); _tex = load(here + "/turf.png")
 	for n in ["ground", "structure", "foliage", "sky", "rain", "splash"]:
 		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % n); m.set_shader_parameter("tex", _tex); _mats[n] = m
-	_environment(); _ground(); _rails(); _poles(distance); _stands(); _trees(); _weather_nodes()
+	_environment(); _ground(); _rails(); _poles(distance); crowd = CrowdVisual.new(); add_child(crowd); _stands(); _apron(); _trees(); _weather_nodes()
+	paddock = PaddockVisual.new(); add_child(paddock); paddock.transform = Transform3D(Basis(Vector3.UP, 0.0 if _dir < 0 else PI), Vector3(-_stand_b() - 95.0, 0, (_w + 112.0) * _dir)); paddock.build(_mats, course.name); set_crowd(.3)
 	if stalls > 0:
 		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
 	set_weather(Weather.CLEAR)
@@ -100,7 +105,7 @@ func _ground() -> void:
 			var p: Vector2 = course.locate(rem, l)[0]
 			var y := h * (1.0 - smoothstep(20.0, 60.0, maxf(-l, l - _w)))
 			var out := l - _w
-			if out > 100.0: y += smoothstep(100.0, 1000.0, out) * (95.0 + 110.0 * noise.get_noise_2d(p.x, p.y))
+			if out > 170.0: y += smoothstep(170.0, 1000.0, out) * (95.0 + 110.0 * noise.get_noise_2d(p.x, p.y))
 			V.append(Vector3(p.x, y, -p.y)); T.append(Vector2(course.lap - rem, l))
 	N.resize(V.size())
 	for r in rows:
@@ -188,6 +193,7 @@ func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
 		strip.call(V.call(21, 10.6), V.call(21, 17.0), G, 2)
 	var tip := 7.0 if tall else 4.0; var lift := 3.4 if tall else 2.0
 	strip.call(V.call(back, top), V.call(tip, top + lift), D * .50); strip.call(V.call(tip, top + lift), V.call(tip, top + lift + .9), Color(.05,.30,.24)); strip.call(V.call(tip, top + lift + .9), V.call(back + 1, top + 1.2), Color(.62,.64,.64)); strip.call(V.call(back, 0), V.call(back, top + 1.2), W * .9, 2)
+	_seats(x0, x1, z0, Vector2(0, 1.5), Vector2(21, 10.6), 0); if tall: _seats(x0, x1, z0, Vector2(14.6, 15.4), Vector2(33, 26.2), 1)
 	# 側牆
 	var side := PackedVector2Array([V.call(0, 0), V.call(0, 1.5), V.call(21, 10.6)]); if tall: side.append_array([V.call(21, 14.0), V.call(15, 14.0), V.call(14.6, 15.4), V.call(33, 26.2)])
 	side.append_array([V.call(33 if tall else 21, top), V.call(back, top), V.call(back, 0)])
@@ -211,7 +217,7 @@ func _trees() -> void:
 		var rem := 0.0
 		while rem < course.lap:
 			rem += rng.randf_range(4.0, 11.0) * (1.0 + ring * .35); var q := fposmod(rem, course.lap)
-			if q < a or q > course.lap + b: if ring < 2: continue
+			if q < a or q > course.lap + b: continue
 			var lat: float = _w + [24.0, 38.0, 95.0][ring] + rng.randf_range(-5.0, 9.0); var s := rng.randf_range(.75, 1.30) * (1.0 + ring * .12)
 			_plant(lists, rng, q, lat, s, rng.randi() % 3 if rng.randf() < .55 else 0)
 	for i in 60: _plant(lists, rng, rng.randf_range(course.home * .9, course.lap - 120.0), -rng.randf_range(34.0, minf(70.0, course.radius * .7)), rng.randf_range(.45, .8), rng.randi() % 2)
@@ -244,6 +250,65 @@ func _weather_nodes() -> void:
 		if q[0] == "rain": _rain = n
 		else: _splash = n
 
+# ---------- 觀眾 ----------
+func _seats(x0: float, x1: float, z0: float, p: Vector2, q: Vector2, tier: int) -> void:
+	var rows := int(p.distance_to(q) / .92); var n := maxi(1, int(round((x1 - x0) / 22.0))); var r := RandomNumberGenerator.new(); r.seed = int(x0) + tier * 91
+	for k in n:
+		var a := lerpf(x0, x1, float(k) / n); var b := lerpf(x0, x1, float(k + 1) / n); var spots := []; var key := "%s_%d_%d_%d" % [course.name, x0, tier, k]; var heat := _heat((a + b) * .5) * (1.0 if tier == 0 else .82)
+		if crowd.reuse(key, heat): continue
+		for i in int((b - a) / .55):
+			var x := a + (i + .5) * .55; if fposmod(x / 11.0, 1.0) < .13: continue
+			for j in rows: var u := (j + .62) / (p.distance_to(q) / .92); spots.append([Vector3(x, lerpf(p.y, q.y, u), (z0 + lerpf(p.x, q.x, u)) * _dir), clampf(r.randf() * .86 + .14 * absf(float(j) / rows - .35) + .10 * sin(x * .9 + j * .5), 0.0, 1.0)])
+		crowd.add_group(spots, true, true, heat, false, key)
+## 越靠近終點越熱門
+func _heat(x: float) -> float: return 1.25 - .60 * smoothstep(20.0, 260.0, absf(x + 20.0))
+func _apron() -> void:
+	var x0 := -_stand_a() - 6.0; var x1 := -_stand_b() + 6.0; var n := int((x1 - x0) / 24.0); var r := RandomNumberGenerator.new(); r.seed = 21; var m := MeshKit.new(); var z := (_w + 7.4) * _dir
+	for y in [.45, 1.05]: m.tube([Vector3(x0, y, z), Vector3(x1, y, z)], .04, 5, Color(.86,.87,.86))
+	for i in int((x1 - x0) / 2.0) + 1: m.box(Vector3(x0 + i * 2.0, .52, z), Vector3(.06, 1.05, .06), Color(.86,.87,.86))
+	_node(m.commit(), _mats.structure).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for k in n:
+		var a := lerpf(x0, x1, float(k) / n); var b := lerpf(x0, x1, float(k + 1) / n); var spots := []; var key := "%s_apron_%d" % [course.name, k]
+		if crowd.reuse(key, _heat((a + b) * .5)): continue
+		for row in 9:      # 欄邊的人牆
+			var x := a
+			while x < b: x += r.randf_range(.52, .80); spots.append([Vector3(x, 0, (_w + 7.95 + row * .72 + r.randf_range(-.18, .18)) * _dir), clampf((row + r.randf() * 3.2) / 12.0 + .06 * sin(x * .7 + row), 0.0, 1.0)])
+		for i in 40: spots.append([Vector3(r.randf_range(a, b), 0, (_w + r.randf_range(15.5, 32.0)) * _dir), r.randf()])
+		crowd.add_group(spots, false, false, _heat((a + b) * .5), true, key)
+
+## density 同 RaceSetup.crowd（0 到 1）；paddock_density 不給時與看台相同
+func set_crowd(density: float, paddock_density := -1.0) -> void:
+	crowd.set_density(density); paddock.crowd.set_density(density if paddock_density < 0.0 else paddock_density)
+## CrowdVisual.Mood：平靜、期待、緊張、歡呼、錯愕、驚呼
+func set_mood(mood: int, instant := false) -> void: crowd.set_mood(mood, instant)
+## fans：[{number, name, count（面旗）, a（主色）, b（副色）}]。每匹掛兩幅布條（跑道欄邊、圍場），count 為手搖旗數
+func set_banners(fans: Array) -> void:
+	for n in _banners: n.queue_free()
+	_banners.clear(); _cloth.clear()
+	if fans.is_empty(): return
+	var hang := _cloth_mat(1.0, .3); var flag := _cloth_mat(0.0, .35); var hm := _cloth_mesh(true); var fm := _cloth_mesh(false); var H := []; var F := []; var r := RandomNumberGenerator.new(); r.seed = 5
+	var face := Basis(Vector3.UP, PI if _dir > 0 else 0.0)     # 面向跑道
+	for i in fans.size():
+		var q: Dictionary = fans[i]; var x := (i - (fans.size() - 1) * .5) * 5.6 - 30.0
+		var u := PaddockVisual.LOOP * (i + .5) / fans.size(); var pt: Transform3D = paddock.transform * paddock.local(u, PaddockVisual.WIDE * .5 + .02); pt.basis = pt.basis * Basis(Vector3.UP, PI * .5 + PI)
+		pt.origin.y = 1.02
+		for xf: Transform3D in [Transform3D(face, Vector3(x, 1.02, (_w + 7.34) * _dir)), pt]:
+			H.append([xf, q]); var l := Label3D.new(); l.text = q.name; l.font_size = 72; l.pixel_size = minf(.0085, 3.2 / (72.0 * maxf(1.0, q.name.length()))); l.outline_size = 10; l.modulate = Color.WHITE if q.a.get_luminance() < .55 else Color(.05,.05,.08); l.outline_modulate = Color(0, 0, 0, .55) if q.a.get_luminance() < .55 else Color(1, 1, 1, .5); l.double_sided = false; l.transform = xf * Transform3D(Basis.IDENTITY, Vector3(.52, -.42, .075)); l.visibility_range_end = 70.0; add_child(l); _banners.append(l)
+		for k in int(q.count): F.append([Transform3D(face, Vector3(clampf(r.randfn(-20.0, 55.0), -_stand_a(), -_stand_b()), 1.95 + r.randf() * .2, (_w + 8.3 + r.randf() * 4.0) * _dir)), q])
+	for s in [[H, hm, hang], [F, fm, flag]]:
+		if s[0].is_empty(): continue
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = s[1]; mm.instance_count = s[0].size()
+		for i in s[0].size():
+			var q: Dictionary = s[0][i][1]; var a: Color = q.a.srgb_to_linear(); var b: Color = q.b.srgb_to_linear(); mm.set_instance_transform(i, s[0][i][0]); mm.set_instance_color(i, a); mm.set_instance_custom_data(i, Color(b.r, b.g, b.b, q.number))
+		var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = s[2]; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n); _banners.append(n)
+func _cloth_mat(hang: float, wave: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://art/course/cloth.gdshader"); m.set_shader_parameter("hang", hang); m.set_shader_parameter("wave", wave); m.set_shader_parameter("wet", _wet.x); m.set_shader_parameter("number_tex", load("res://art/horse/numbers.png")); _cloth.append(m); return m
+func _cloth_mesh(hang: bool) -> ArrayMesh:
+	var b := MeshKit.new(); var w := 4.6 if hang else .78; var h := .92 if hang else .56; var x0 := -w * .5 if hang else .02; var y1 := 0.0 if hang else .95; var n := 10 if hang else 4
+	for i in n: var u := float(i) / n; var v := float(i + 1) / n; b.quad(Vector3(x0 + w * u, y1, 0), Vector3(x0 + w * v, y1, 0), Vector3(x0 + w * v, y1 - h, 0), Vector3(x0 + w * u, y1 - h, 0), Color.WHITE, 0, [Vector2(u, 0), Vector2(v, 0), Vector2(v, 1), Vector2(u, 1)])
+	if not hang: b.quad(Vector3(-.012, 1.0, 0), Vector3(.012, 1.0, 0), Vector3(.012, 0, 0), Vector3(-.012, 0, 0), Color.WHITE, 0, [Vector2(-1, 0), Vector2(-1, 0), Vector2(-1, 1), Vector2(-1, 1)])
+	return b.commit()
+
 # ---------- 天氣 ----------
 ## kind 同 RaceSetup.weather；intensity 0 到 1；wetness 為場地濕度；wear 為內側損耗；seconds 為漸變時間
 func set_weather(kind: int, intensity := 1.0, wetness := 0.0, wear := 0.0, seconds := 0.0) -> void:
@@ -263,6 +328,8 @@ func _apply(k: float) -> void:
 	for n in ["ground", "structure"]: _mats[n].set_shader_parameter("sky_color", (L.horizon as Color).lerp(L.lit, .4)); _mats[n].set_shader_parameter("wet", _wet.x)
 	_mats.foliage.set_shader_parameter("wet", _wet.x); _mats.foliage.set_shader_parameter("wind", L.wind); _mats.structure.set_shader_parameter("lights", L.lights)
 	for n in ["rain", "splash"]: _mats[n].set_shader_parameter("amount", L.rain); _mats[n].set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .35))
+	for g in [crowd, paddock.crowd]: g.set_rain(L.rain)
+	for m in _cloth: m.set_shader_parameter("wet", _wet.x)
 	_rain.visible = L.rain > .01; _splash.visible = L.rain > .01
 func rain_amount() -> float: return _look[KEYS.find("rain")]
 func wetness() -> float: return _wet.x
@@ -270,6 +337,7 @@ func wetness() -> float: return _wet.x
 ## 每個畫面呼叫一次。dt 用比賽時間（慢動作時雨也變慢，暫停時停住）；rem 為鏡頭拍攝處離終點的距離
 func update(dt: float, cam: Camera3D, rem := 0.0) -> void:
 	if _k < 1.0: _k = minf(1.0, _k + dt / _secs); _apply(_k)
+	var f0 := point(rem, _w * .3, 1.0); crowd.update(dt, f0); for m in _cloth: m.set_shader_parameter("clock", _clock)
 	_clock = fposmod(_clock + dt, 3600.0); _mats.foliage.set_shader_parameter("clock", _clock)
 	if not _rain.visible: _cam_prev = cam.global_position; return
 	var pos := cam.global_position
