@@ -118,7 +118,7 @@ func _process(dt: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_back()
-	elif what == NOTIFICATION_APPLICATION_PAUSED and s and s.horse and s.horse.name != "":
+	elif what == NOTIFICATION_APPLICATION_PAUSED and s:
 		s.save()
 
 var _back_to := Callable()
@@ -186,7 +186,7 @@ func _page(cover: float, back := Callable()) -> void:
 	head_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_r = _text(h, "", 27, GOLD)
 	head_r.autowrap_mode = TextServer.AUTOWRAP_OFF
-	if s and s.horse or s and not s.offers.is_empty():
+	if s:
 		head_l.text = "第 %d 年　%s" % [s.year, RaceCalendar.month(s.week)]
 		head_r.text = "%s 萬" % _num(s.money)
 		if s.money < 0:
@@ -304,11 +304,10 @@ static func _clock(x: float) -> String:
 
 # ---------- 流程 ----------
 func title() -> void:
-	_show_horse(null)
 	var h := Horse.create(RandomNumberGenerator.new(), 60.0, 20.0)
 	h.look = 7
 	_show_horse(h)
-	_page(0.62)
+	_page(0.58)
 	head_l.text = "夢想賽馬"
 	head_l.add_theme_font_size_override("font_size", 40)
 	if Stable.exists():
@@ -317,7 +316,25 @@ func title() -> void:
 	else:
 		_button(body, "開始經營馬房", _new, true)
 	_button(body, "自由觀賽", func(): Stable.showing = null; get_tree().change_scene_to_file(RACE))
+	_button(body, "怎麼玩", help.bind(title))
 	_text(body, "版本 %s" % ProjectSettings.get_setting("application/config/version"), 19, SOFT)
+
+func help(back: Callable) -> void:
+	_page(0.05, back)
+	_text(body, "怎麼玩", 32, GOLD)
+	for q in [["目標", "從一匹沒贏過的馬開始，一路贏到重賞、G1，再用牠的後代挑戰三冠。"],
+		["每週", "每匹馬每週做一件事：訓練、休息或出賽。全部安排好就進入下一週。"],
+		["訓練", "越接近能力上限，進步越慢。體力低時容易受傷，記得休息。"],
+		["出賽", "體力好、心情好才跑得出實力。剛跑完一場，通常要休息一兩週。"],
+		["戰術", "看出馬表決定。喜歡領先的馬多，前段會快，後面的馬有利；很少，跑前面有利。"],
+		["報告", "輸了先看騎師的感想和建議，再調整戰術或訓練。"],
+		["開銷", "每匹馬每週 %d 萬。資金低於 %d 萬就得賣馬。" % [Stable.UPKEEP, Stable.SOLD_OUT]],
+		["助手", "馬多的時候，可以在「馬匹資料」把訓練交給助手。比賽還是由你決定。"],
+		["配種", "引退的馬可以留在牧場。配種後，幼駒隔年 2 歲加入，3 歲才能出賽。"],
+		["馬券", "每週最多下注 %d 萬。長期一定會虧，當作看比賽的樂趣就好。" % Betting.WEEK_LIMIT]]:
+		var v := _card(body)
+		_text(v, q[0], 24, GOLD)
+		_text(v, q[1], 23)
 
 func _continue() -> void:
 	s = Stable.load_file()
@@ -342,28 +359,36 @@ func _confirm(q: String, yes: Callable, no: Callable) -> void:
 ## 依目前狀態決定要顯示哪一頁
 func route() -> void:
 	busy = false
+	for k in s.horses.size():      # 先處理需要決定的馬
+		if s.horses[k].name == "" or s.horses[k].retired:
+			s.cur = k
+			break
 	if not s.report.is_empty():
 		report()
 	elif not s.summary.is_empty():
 		year_end()
+	elif s.over():
+		game_over()
+	elif s.must_sell():
+		sell_off()
 	elif s.horse == null:
-		if s.over():
-			game_over()
-		else:
-			offers()
+		offers()
 	elif s.horse.name == "":
 		naming()
 	elif s.horse.retired:
 		farewell()
-	elif s.must_sell():
-		_page(0.55)
-		_show_horse(s.horse)
-		_text(body, "資金用完了", 34, RED)
-		_text(body, "馬房付不出開銷，只能把%s賣掉，換一筆錢重新開始。" % s.horse.name)
-		_text(body, "可以賣 %s 萬。" % _num(s.horse.value()), 27, GOLD)
-		_button(foot, "賣出", func(): s.part("因資金不足賣出"); s.save(); route(), true)
 	else:
 		home()
+
+func sell_off() -> void:
+	_page(0.3)
+	_text(body, "資金用完了", 34, RED)
+	_text(body, "馬房付不出開銷，必須賣馬，直到資金回到 %d 萬以上。" % Stable.SOLD_OUT)
+	for h: Horse in s.horses + s.studs + s.nursery:
+		_button(body, "賣出 %s　%s 萬" % [_name(h), _num(h.value())], func(): s.part(h, "因資金不足賣出"); s.save(); route())
+
+func _name(h: Horse) -> String:
+	return h.name if h.name != "" else "未命名的%d歲馬" % h.age
 
 func game_over() -> void:
 	_show_horse(null)
@@ -374,26 +399,31 @@ func game_over() -> void:
 	_button(foot, "重新開始", _new, true)
 
 func offers() -> void:
-	pick_i = mini(pick_i, s.offers.size() - 1)
+	pick_i = clampi(pick_i, 0, s.offers.size() - 1)
 	var o: Dictionary = s.offers[pick_i]
 	var h: Horse = o.horse
 	_show_horse(h)
-	_page(0.5)
+	_page(0.5, office if s.horse else Callable())
 	_text(body, "挑一匹馬", 32, GOLD)
-	_choice(body, s.offers.map(func(q): return "%d 萬" % q.price), pick_i, func(k): pick_i = k; offers())
+	_choice(body, s.offers.map(func(q): return "%s 萬" % _num(q.price)), pick_i, func(k): pick_i = k; offers())
 	_text(body, h.describe())
 	_text(body, "體重 %d kg，%s" % [h.weight, "步幅大，適合長直線" if h.stride > 0.35 else ("步頻快，過彎靈活" if h.stride < -0.35 else "步伐均衡")], 23, SOFT)
 	var top := Horse.ABILITIES.duplicate()
 	top.sort_custom(func(a, b): return h.cap[a] > h.cap[b])
 	_text(body, "牧場的人說：%s和%s很有潛力。" % [Horse.LABELS[top[0]], Horse.LABELS[top[1]]], 23, SOFT)
 	_abilities(body, h)
+	_text(body, "每個月會換一批馬。", 20, SOFT)
 	var b := _button(foot, "買下這匹（剩 %s 萬）" % _num(s.money - o.price), func(): s.buy(pick_i); route(), true)
-	b.disabled = s.money < o.price
+	b.disabled = s.money < o.price or s.full()
+	if s.full():
+		b.text = "馬房滿了"
 
 func naming() -> void:
 	_show_horse(s.horse)
 	_page(0.05)
 	_text(body, "幫牠取名字", 32, GOLD)
+	if s.horse.sire != "":
+		_text(body, "父 %s　母 %s" % [s.horse.sire, s.horse.dam], 22, SOFT)
 	var edit := LineEdit.new()
 	edit.placeholder_text = "自己輸入（最多 9 個字）"
 	edit.max_length = 9
@@ -415,7 +445,7 @@ func naming() -> void:
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	body.add_child(grid)
-	for n in Stable.name_list():
+	for n in HorseNames.NAMES:
 		if s.check_name(n) != "":
 			continue
 		var b := _button(grid, n, func(): edit.text = n; tell.call(n); edit.release_focus())
@@ -433,7 +463,9 @@ func naming() -> void:
 func home() -> void:
 	var h := s.horse
 	_show_horse(h)
-	_page(0.545)
+	_page(0.52)
+	if s.horses.size() > 1:
+		_choice(body, s.horses.map(func(q): return ("✓" if q.done else "") + _name(q)), s.cur, func(k): s.cur = k; route())
 	var r := _row(body)
 	var nm := _text(r, h.name, 34, GOLD)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -446,13 +478,19 @@ func home() -> void:
 	var note := _tip()
 	if note != "":
 		_text(body, note, 22, SOFT)
-	if h.hurt > 0:
+	for x in s.log_lines:
+		_text(body, "助手　" + x, 20, SOFT)
+	if h.done:
+		_text(body, "這匹馬本週已經安排好了。", 23, GREEN)
+	elif h.hurt > 0:
 		_button(foot, "休養一週", _do_train.bind("rest"), true)
-	else:
-		var a := _row(foot)
+	var a := _row(foot)
+	if not h.done and h.hurt == 0:
 		_button(a, "訓練", train, true)
-		var open := s.races().filter(func(q): return RaceCalendar.refuse(h, q) == "").size()
-		_button(a, "出賽（本週 %d 場）" % open, card, open > 0)
+	var open := 0 if h.done or h.hurt > 0 else s.races().filter(func(q): return s.refuse(h, q) == "").size()
+	_button(a, "出賽（%d 場可報名）" % open if open > 0 else "本週賽事", card, open > 0)
+	if s.waiting().is_empty():
+		_button(a, "下一週", func(): s.next_week(); s.save(); route(), true)
 	var b := _row(foot)
 	_button(b, "馬匹資料", detail)
 	_button(b, "賽程", plan)
@@ -463,6 +501,8 @@ func _tip() -> String:
 	var h := s.horse
 	if h.hurt > 0:
 		return ""
+	if h.age < 3:
+		return "還是 2 歲的幼駒，先打好基礎，滿 3 歲才能出賽。"
 	if h.fatigue > 60.0:
 		return "牠很累，繼續練容易受傷，建議休息。"
 	if s.money < 100:
@@ -485,68 +525,75 @@ func train() -> void:
 		var what := "、".join(q[2].keys().map(func(a): return Horse.LABELS[a]))
 		var t: String = "%s　%s" % [q[0], q[1]]
 		if k != "rest":
-			t = "%s　提升%s\n%s　受傷機會：%s" % [q[0], what, q[1], Training.risk_name(Training.risk(h, k, level))]
+			t = "%s　提升%s\n%s　受傷機會：%s" % [q[0], what, q[1], Training.risk_name(Training.risk(h, k, level, s.safe()))]
 		var b := _button(body, t, _do_train.bind(k))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 23)
-		if k != "rest" and Training.risk(h, k, level) >= 0.04:
-			b.add_theme_color_override("font_color", RED if Training.risk(h, k, level) >= 0.1 else GOLD)
+		if k != "rest" and Training.risk(h, k, level, s.safe()) >= 0.04:
+			b.add_theme_color_override("font_color", RED if Training.risk(h, k, level, s.safe()) >= 0.1 else GOLD)
 
 func _do_train(kind: String) -> void:
+	var h := s.horse
+	var week := s.week + s.year * 100
 	var o := s.train(kind, level)
 	s.save()
 	_page(0.55, route)
-	_text(body, o.title, 32, GOLD)
+	_text(body, "%s　%s" % [h.name, o.title], 32, GOLD)
 	for a in o.gains:
 		var g: float = o.gains[a]
 		_text(body, "%s　%s" % [Horse.LABELS[a], "大幅提升 ↑↑↑" if g > 2.0 else ("提升 ↑↑" if g > 1.0 else ("小幅提升 ↑" if g > 0.3 else "幾乎沒有變化，已經接近極限"))], 26, GREEN if g > 0.3 else SOFT)
 	for n in o.notes:
 		_text(body, n, 25, RED if n.contains("受傷") or n.contains("傷勢") else Color.WHITE)
-	foot.get_child(0).text = "下一週"
+	foot.get_child(0).text = "下一週" if s.week + s.year * 100 != week else "下一匹"
 
 func _race_card(p: Control, r: Dictionary) -> VBoxContainer:
 	var v := _card(p)
 	var c: Dictionary = Course.LIST[r.course]
-	_text(v, "%s　%s" % [r.name, RaceCalendar.NAMES[r.cls] if r.cls >= RaceCalendar.Cls.GRADED else ""], 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else Color.WHITE)
+	_text(v, "%s　%s" % [r.name, (RaceCalendar.NAMES[r.cls] if r.cls >= RaceCalendar.Cls.GRADED else "") + ("　限 3 歲" if r.young else "")], 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else Color.WHITE)
 	_text(v, "%s %s%dm（%s）　第一名 %s 萬" % [c.name, "泥地" if c.surface else "草地", r.dist, RaceCalendar.dist_name(r.dist), _num(RaceCalendar.PURSE[r.cls])], 22, SOFT)
 	return v
 
 func card() -> void:
 	var h := s.horse
+	var can := not h.done and h.hurt == 0
 	_page(0.05, home)
 	_text(body, "本週的比賽", 32, GOLD)
-	if h.fatigue > 45.0:
-		_text(body, "牠還很累，現在出賽跑不出實力，也比較容易受傷。", 23, RED)
-	var shut := []
-	for r in s.races():
-		var no := RaceCalendar.refuse(h, r)
-		if no != "":
-			shut.append([r, no])
-			continue
+	if can and h.fatigue > 45.0:
+		_text(body, "%s還很累，現在出賽跑不出實力，也比較容易受傷。" % h.name, 23, RED)
+	var all := s.races()
+	all.sort_custom(func(a, b): return int(s.refuse(h, a) == "") > int(s.refuse(h, b) == ""))
+	for r in all:
+		var no := s.refuse(h, r)
 		var v := _race_card(body, r)
-		_text(v, "天氣%s　報名費 %d 萬　對手%s" % [RaceSetup.WEATHER_NAMES[RaceCalendar.weather(s.sd, s.year, s.week, r.course)], RaceCalendar.FEE[r.cls], _strength(r)], 22)
-		_button(v, "看看對手", _choose_race.bind(r), true)
-	if shut.size() == s.races().size():
-		_text(body, "這週沒有可以參加的比賽。可以看「賽程」安排之後的計畫。")
-	for q in shut:
-		var v := _race_card(body, q[0])
-		_text(v, q[1], 21, RED)
-		v.modulate.a = 0.6
+		if s.used.has(r.id):
+			_text(v, "已經跑完", 21, SOFT)
+			v.modulate.a = 0.6
+			continue
+		_text(v, "天氣%s%s" % [RaceSetup.WEATHER_NAMES[RaceCalendar.weather(s.sd, s.year, s.week, r.course)], "　報名費 %d 萬　對手%s" % [RaceCalendar.FEE[r.cls], _strength(r)] if can and no == "" else ""], 22)
+		var w := _row(v)
+		if can and no == "":
+			_button(w, "看看對手", _choose_race.bind(r), true)
+		elif can:
+			_text(v, no, 21, RED)
+		var b := _button(w, "觀賽下注", _spectate.bind(r))
+		b.custom_minimum_size.y = 56
 
 func _strength(r: Dictionary) -> String:
-	var d: float = RaceCalendar.LEVEL[r.cls] - s.horse.overall()
+	var d: float = r.level + s.rival_up(r.cls) - s.horse.overall()
 	return "很強" if d > 7.0 else ("較強" if d > 2.5 else ("實力接近" if d > -2.5 else "較弱"))
 
 func plan() -> void:
 	_page(0.05, home)
 	_text(body, "未來 12 週的重要比賽", 32, GOLD)
 	_text(body, "重賞和 G1 每年日期固定；其他等級每週都有。", 22, SOFT)
+	for k in RaceCalendar.SERIES:
+		_text(body, "%s：%s，同一年全部拿下獎金 %s 萬" % [k, "、".join(RaceCalendar.SERIES[k][0]), _num(RaceCalendar.SERIES[k][1])], 21, SOFT)
 	for k in 12:
 		for r in s.races(k):
 			if r.cls < RaceCalendar.Cls.GRADED:
 				continue
 			var v := _race_card(body, r)
-			var no := RaceCalendar.refuse(s.horse, r)
+			var no := s.refuse(s.horse, r)
 			_text(v, "%s（%s）　%s" % ["本週" if k == 0 else "%d 週後" % k, RaceCalendar.month(r.week), "可以報名" if no == "" else no], 21, GREEN if no == "" else SOFT)
 
 func _choose_race(r: Dictionary) -> void:
@@ -556,28 +603,101 @@ func _choose_race(r: Dictionary) -> void:
 		s.jockey = "小野遙"
 	prep()
 
+func _spectate(r: Dictionary) -> void:
+	race = r
+	setup = s.prepare(r, false)
+	bet_page()
+
+func _runners(v: Control, odds: Odds, me: int) -> void:
+	for i in odds.by_rank:
+		var e := setup.entries[i]
+		var w := _row(v)
+		var c := GOLD if i == me else Color.WHITE
+		_text(w, "%2d 號" % (i + 1), 22, c).custom_minimum_size.x = 66
+		_text(w, e.name + ("（宿敵）" if s.is_foe(e.name) else ""), 22, RED if s.is_foe(e.name) else c).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_text(w, RaceEntry.STYLE_NAMES[e.style], 22, SOFT).custom_minimum_size.x = 34
+		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
+		o.custom_minimum_size.x = 110
+		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+var bet_kind := 0
+var bet_pick: Array = []
+var bet_money := 1
+const BET := [5, 10, 30, 50, 100]
+func bet_page() -> void:
+	var me := s.me(setup)
+	var odds := Odds.new(setup)
+	_page(0.05, func(): s.bets = s.bets if me >= 0 else _refund(); (prep if me >= 0 else card).call())
+	_race_card(body, race)
+	_text(body, "馬券　本週還能下注 %d 萬" % (Betting.WEEK_LIMIT - s.staked), 26, GOLD)
+	_choice(body, Betting.NAMES, bet_kind, func(k): bet_kind = k; bet_pick = []; _keep_scroll(bet_page))
+	_text(body, "%s。選 %d 匹：" % [Betting.NOTES[bet_kind], Betting.PICKS[bet_kind]], 22, SOFT)
+	bet_pick = bet_pick.filter(func(i): return i < setup.entries.size())
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	body.add_child(g)
+	for i in odds.by_rank:
+		var b := _button(g, "%d　%s　%.1f" % [i + 1, setup.entries[i].name, odds.odds[i]], func():
+			if bet_pick.has(i):
+				bet_pick.erase(i)
+			else:
+				if bet_pick.size() >= Betting.PICKS[bet_kind]:
+					bet_pick.pop_front()
+				bet_pick.append(i)
+			_keep_scroll(bet_page))
+		b.add_theme_font_size_override("font_size", 21)
+		b.custom_minimum_size.y = 54
+		if i == me:
+			b.add_theme_color_override("font_color", GOLD)
+		if bet_pick.has(i):
+			for x in ["normal", "hover"]:
+				b.add_theme_stylebox_override(x, _flat(Color("a8433b")))
+	_choice(body, BET.map(func(x): return "%d 萬" % x), bet_money, func(k): bet_money = k; _keep_scroll(bet_page))
+	var full: bool = bet_pick.size() == Betting.PICKS[bet_kind]
+	var warn := Label.new()
+	var go := _button(body, "下注 %d 萬（賠率 %.1f，中了拿回 %s 萬）" % [BET[bet_money], Betting.price(odds, bet_kind, bet_pick), _num(int(BET[bet_money] * Betting.price(odds, bet_kind, bet_pick)))] if full else "再選 %d 匹" % (Betting.PICKS[bet_kind] - bet_pick.size()), func():
+		var no := s.bet(race, odds, bet_kind, bet_pick, BET[bet_money])
+		if no == "":
+			bet_pick = []
+			_keep_scroll(bet_page)
+		else:
+			warn.text = no, full)
+	go.add_theme_font_size_override("font_size", 23)
+	go.disabled = not full
+	warn.add_theme_color_override("font_color", RED)
+	body.add_child(warn)
+	for b in s.bets:
+		if b.race == race.id:
+			_text(body, "已買　%s %s　%d 萬 × %.1f" % [Betting.NAMES[b.kind], "-".join(b.picks.map(func(i): return str(i + 1))), b.amount, b.price], 22, GREEN)
+	if me < 0:
+		var w := _row(foot)
+		_button(w, "只看結果", _go.bind(false))
+		_button(w, "看比賽", _go.bind(true), true)
+
+## 還沒看比賽就離開，退回這場的馬券
+func _refund() -> Array:
+	for b in s.bets:
+		if b.race == race.id:
+			s.money += b.amount
+			s.staked -= b.amount
+			s.year_log.spent -= b.amount
+			s.year_log.bet -= b.amount
+	return s.bets.filter(func(b): return b.race != race.id)
+
 func prep() -> void:
 	var h := s.horse
 	var me := s.me(setup)
-	_page(0.05, card)
+	_page(0.05, func(): s.bets = _refund(); card())      # 換比賽時退回馬券
 	_race_card(body, race)
 	_text(body, "天氣%s　場地%s　%s" % [RaceSetup.WEATHER_NAMES[setup.weather], "乾" if setup.wetness < 0.2 else ("微濕" if setup.wetness < 0.6 else "很濕"), Course.LIST[race.course].note], 23)
 	# 對手
 	var odds := Odds.new(setup)
 	var v := _card(body)
 	_text(v, "出馬表（依人氣）", 24, GOLD)
-	var esc := 0
-	for i in odds.by_rank:
-		var e := setup.entries[i]
-		esc += int(e.style == RaceEntry.Style.ESCAPE and i != me)
-		var w := _row(v)
-		var c := GOLD if i == me else Color.WHITE
-		_text(w, "%2d 號" % (i + 1), 22, c).custom_minimum_size.x = 66
-		_text(w, e.name, 22, c).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_text(w, RaceEntry.STYLE_NAMES[e.style], 22, SOFT).custom_minimum_size.x = 34
-		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
-		o.custom_minimum_size.x = 110
-		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var esc := setup.entries.filter(func(e): return e.style == RaceEntry.Style.ESCAPE and e.name != h.name).size()
+	_runners(v, odds, me)
 	_text(v, "逃：領先型　先：跟前型　差：中段型　追：後方型", 18, SOFT)
 	_text(v, "有 %d 匹對手喜歡領先，%s" % [esc, "前段可能很快，對後方的馬有利。" if esc >= 3 else ("前段可能偏慢，跑前面比較有利。" if esc <= 1 else "配速應該普通。")], 21, GREEN)
 	# 騎師
@@ -608,6 +728,8 @@ func prep() -> void:
 	_text(foot, "費用 %d 萬（報名 %d＋騎師 %d）" % [pay, RaceCalendar.FEE[race.cls], pay - RaceCalendar.FEE[race.cls]], 22, SOFT)
 	var row := _row(foot)
 	_button(row, "只看結果", _go.bind(false))
+	var mine := s.bets.filter(func(b): return b.race == race.id).size()
+	_button(row, "馬券" + ("（%d）" % mine if mine > 0 else ""), bet_page)
 	var b2 := _button(row, "出賽！", _go.bind(true), true)
 	if s.money < pay and pay > RaceCalendar.FEE[race.cls]:
 		_text(foot, "資金不足，會變成負債。", 21, RED)
@@ -634,7 +756,8 @@ func _go(watch: bool) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var i := s.me(setup)
-	var rec := s.run(race, setup)
+	var rec := s.run(race, setup) if i >= 0 else s.watch(race, setup)
+	bet_pick = []
 	if watch:
 		Stable.showing = rec
 		Stable.showing_me = i
@@ -644,32 +767,40 @@ func _go(watch: bool) -> void:
 
 func report() -> void:
 	var r := s.report
-	if s.horse:
-		_show_horse(s.horse)
 	_page(0.05)
 	head_l.text = "賽後報告"
-	var place: int = r.place
-	var t := "冠軍！" if place == 1 else ("第 %d 名" % place if place > 0 else "未完賽")
-	_text(body, "%s　%s" % [r.horse, t], 38, GOLD if place in [1, 2, 3] else Color.WHITE)
-	_text(body, "%s　%s %dm　%d 匹　第 %d 人氣（%.1f 倍）" % [r.race.name, r.course, r.dist, r.n, r.pop, r.odds], 21, SOFT)
-	if r.time > 0.0:
-		_text(body, "時間 %s　最後 600 公尺 %.1f 秒（全場最快 %.1f）" % [_clock(r.time), r.last3f, r.best3f], 22)
-	_text(body, "獎金 %s 萬，馬房分到 %s 萬，費用 %s 萬" % [_num(r.prize), _num(r.take), _num(r.pay)], 22, GREEN if r.take > r.pay else SOFT)
-	var v := _card(body)
-	_text(v, "騎師的感想", 23, GOLD)
-	_text(v, "「%s」" % r.comment, 25)
-	_text(v, "下次建議", 23, GOLD)
-	_text(v, r.advice, 25)
-	for n in r.notes:
-		_text(v, n, 24, RED if n.contains("受傷") or n.contains("傷勢") else GREEN)
-	v = _card(body)
-	_text(v, "路線與關鍵時刻", 23, GOLD)
-	var map := RouteMap.new()
-	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(map)
-	map.show_report(r)
-	for k in r.moments.size():
-		_text(v, "%d　%s" % [k + 1, r.moments[k].text], 22)
+	var v: VBoxContainer
+	if r.has("place"):
+		var place: int = r.place
+		var t := "冠軍！" if place == 1 else ("第 %d 名" % place if place > 0 else "未完賽")
+		_text(body, "%s　%s" % [r.horse, t], 38, GOLD if place in [1, 2, 3] else Color.WHITE)
+		_text(body, "%s　%s %dm　%d 匹　第 %d 人氣（%.1f 倍）" % [r.race.name, r.course, r.dist, r.n, r.pop, r.odds], 21, SOFT)
+		if r.time > 0.0:
+			_text(body, "時間 %s　最後 600 公尺 %.1f 秒（全場最快 %.1f）" % [_clock(r.time), r.last3f, r.best3f], 22)
+		_text(body, "獎金 %s 萬，馬房分到 %s 萬，費用 %s 萬" % [_num(r.prize), _num(r.take), _num(r.pay)], 22, GREEN if r.take > r.pay else SOFT)
+		v = _card(body)
+		_text(v, "騎師的感想", 23, GOLD)
+		_text(v, "「%s」" % r.comment, 25)
+		_text(v, "下次建議", 23, GOLD)
+		_text(v, r.advice, 25)
+		for n in r.notes:
+			_text(v, n, 24, RED if n.contains("受傷") or n.contains("傷勢") else GREEN)
+		v = _card(body)
+		_text(v, "路線與關鍵時刻", 23, GOLD)
+		var map := RouteMap.new()
+		map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(map)
+		map.show_report(r)
+		for k in r.moments.size():
+			_text(v, "%d　%s" % [k + 1, r.moments[k].text], 22)
+	else:
+		head_l.text = "比賽結果"
+		_text(body, r.race.name, 34, GOLD)
+	if not r.bets.is_empty():
+		v = _card(body)
+		_text(v, "馬券", 23, GOLD)
+		for b in r.bets:
+			_text(v, b.text, 23, GREEN if b.win else SOFT)
 	v = _card(body)
 	_text(v, "前五名", 23, GOLD)
 	for k in r.top.size():
@@ -683,14 +814,20 @@ func year_end() -> void:
 	_text(body, "第 %d 年結束" % y.year, 36, GOLD)
 	_text(body, "出賽 %d 場，贏 %d 場" % [y.starts, y.wins], 27)
 	_text(body, "收入 %s 萬，支出 %s 萬" % [_num(y.earned), _num(y.spent)], 27)
+	if y.get("bet", 0) > 0:
+		_text(body, "馬券　下注 %s 萬，拿回 %s 萬" % [_num(y.bet), _num(y.back)], 24, SOFT)
 	for t in y.trophies:
-		_text(body, "%s　%s（%s）" % ["G1" if t.cls == RaceCalendar.Cls.G1 else "重賞", t.name, t.horse], 26, GOLD)
+		_text(body, "%s　%s（%s）" % [CUP[t.cls], t.name, t.horse], 26, GOLD)
+	if y.get("foals", 0) > 0:
+		_text(body, "有 %d 匹幼駒滿 2 歲，加入馬房。%s" % [y.foals, "馬房滿了，先留在牧場等待。" if not s.nursery.is_empty() else ""], 25, GREEN)
 	if y.trophies.is_empty():
 		_text(body, "今年沒有拿到重賞，明年再挑戰。", 24, SOFT)
-	if s.horse and s.horse.age >= 6:
-		_text(body, "%s %d 歲了，體能開始下滑。" % [s.horse.name, s.horse.age], 24, SOFT)
+	for h in s.horses:
+		if h.age >= 6:
+			_text(body, "%s %d 歲了，體能開始下滑。" % [h.name, h.age], 24, SOFT)
 	_button(foot, "迎接新的一年", func(): s.summary = {}; s.save(); route(), true)
 
+const CUP := {4: "重賞", 5: "G1", 6: "榮譽"}
 func farewell() -> void:
 	var h := s.horse
 	_show_horse(h)
@@ -698,8 +835,12 @@ func farewell() -> void:
 	_text(body, "%s引退" % h.name, 36, GOLD)
 	_text(body, h.why_retired, 25)
 	_text(body, "%d 戰 %d 勝，總獎金 %s 萬。" % [h.record.size(), h.wins(), _num(h.earned)], 27)
-	_text(body, "牧場願意用 %s 萬接牠回去生活。" % _num(h.value()), 24, SOFT)
-	_button(foot, "謝謝你，%s" % h.name, func(): s.part(h.why_retired); s.save(); route(), true)
+	_text(body, "留在自己的牧場可以配種，每週開銷 %d 萬；也可以用 %s 萬讓給別的牧場。" % [Stable.STUD_UPKEEP, _num(h.value())], 24, SOFT)
+	var b := _button(foot, "留在牧場", func(): s.keep_as_stud(h); s.save(); route(), true)
+	if s.studs.size() >= Stable.STUD_MAX:
+		b.disabled = true
+		b.text = "牧場滿了（最多 %d 匹）" % Stable.STUD_MAX
+	_button(foot, "讓給別的牧場", func(): s.part(h, h.why_retired); s.save(); route())
 
 func _abilities(p: Control, h: Horse) -> void:
 	for a in Horse.ABILITIES:
@@ -711,6 +852,10 @@ func detail() -> void:
 	close_up = true
 	_text(body, h.name, 34, GOLD)
 	_text(body, h.describe(), 24)
+	if h.sire != "":
+		_text(body, "父 %s　母 %s" % [h.sire, h.dam], 22, SOFT)
+	_text(body, "每週訓練", 22, SOFT)
+	_choice(body, ["自己安排", "交給助手"], int(h.auto), func(k): h.auto = k == 1; detail())
 	_text(body, "總獎金 %s 萬　現在的賣價 %s 萬" % [_num(h.earned), _num(h.value())], 23, SOFT)
 	var v := _card(body)
 	_text(v, "能力", 24, GOLD)
@@ -729,7 +874,7 @@ func detail() -> void:
 	for k in range(h.record.size() - 1, maxi(-1, h.record.size() - 31), -1):
 		var r: Dictionary = h.record[k]
 		_text(v, "%d 年 %s　%s\n%s %dm　%s　%s　%s" % [r.year, RaceCalendar.month(r.week), r.name, Course.LIST[r.course].name, r.dist, "%d/%d 名" % [r.place, r.n] if r.place > 0 else "未完賽", _clock(r.time), r.jockey], 21, GOLD if r.place == 1 else Color.WHITE)
-	_button(foot, "讓牠引退", _confirm.bind("%s引退後不能再比賽，馬房會收到 %s 萬，再挑新的馬。確定嗎？" % [h.name, _num(h.value())], func(): Training.retire(h, "主人決定讓牠引退"); s.save(); route(), detail))
+	_button(foot, "讓牠引退", _confirm.bind("%s引退後不能再比賽，可以留在牧場配種。確定嗎？" % h.name, func(): Training.retire(h, "主人決定讓牠引退"); s.save(); route(), detail))
 
 func _legacy(p: Control) -> void:
 	var v := _card(p)
@@ -737,7 +882,7 @@ func _legacy(p: Control) -> void:
 	if s.trophies.is_empty():
 		_text(v, "還沒有重賞獎盃。", 22, SOFT)
 	for t in s.trophies:
-		_text(v, "第 %d 年　%s　%s（%s）" % [t.year, "G1" if t.cls == RaceCalendar.Cls.G1 else "重賞", t.name, t.horse], 22)
+		_text(v, "第 %d 年　%s　%s（%s）" % [t.year, CUP[t.cls], t.name, t.horse], 22)
 	if not s.past.is_empty():
 		v = _card(p)
 		_text(v, "過去的馬", 24, GOLD)
@@ -745,9 +890,75 @@ func _legacy(p: Control) -> void:
 			_text(v, "%s　%d 戰 %d 勝　重賞 %d 勝　%s 萬" % [q.name, q.starts, q.wins, q.big, _num(q.earned)], 22)
 
 func office() -> void:
-	_page(0.3, home)
+	_page(0.05, home)
 	_text(body, "馬房", 32, GOLD)
-	_text(body, "今年　出賽 %d 場　贏 %d 場　收入 %s 萬　支出 %s 萬" % [s.year_log.starts, s.year_log.wins, _num(s.year_log.earned), _num(s.year_log.spent)], 23)
-	_text(body, "每週固定開銷 %d 萬。每次行動後自動存檔。" % Stable.UPKEEP, 22, SOFT)
+	_text(body, "今年　出賽 %d 場　贏 %d 場　收入 %s 萬　支出 %s 萬" % [s.year_log.starts, s.year_log.wins, _num(s.year_log.earned), _num(s.year_log.spent)], 22)
+	_text(body, "現役 %d／%d 匹　每週開銷 %d 萬　自動存檔" % [s.horses.size(), s.stalls(), s.upkeep()], 22, SOFT)
+	var a := _row(body)
+	_button(a, "買馬", offers)
+	_button(a, "牧場與配種", farm)
+	var v := _card(body)
+	_text(v, "設施", 24, GOLD)
+	for id in Stable.FACILITY:
+		var q: Array = Stable.FACILITY[id]
+		var x := s.upgrade_price(id)
+		var b := _button(v, "%s　%d 級　%s\n%s" % [q[0], s.level_of[id], "升級 %s 萬" % _num(x) if x > 0 else "已滿級", q[1]], func(): s.upgrade(id); s.save(); _keep_scroll(office))
+		b.add_theme_font_size_override("font_size", 21)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = x < 0 or s.money < x
 	_legacy(body)
-	_button(foot, "回標題畫面", func(): s.save(); Stable.current = null; s = null; title())
+	var c := _row(foot)
+	_button(c, "怎麼玩", help.bind(office))
+	_button(c, "回標題畫面", func(): s.save(); Stable.current = null; s = null; title())
+
+var dad_i := 0
+var mum_i := 0
+func farm() -> void:
+	_page(0.05, office)
+	_text(body, "牧場", 32, GOLD)
+	for o in s.foals:
+		_text(body, "第 %d 年加入：%s × %s 的幼駒" % [o.year, o.horse.sire, o.horse.dam], 22, GREEN)
+	for h: Horse in s.nursery:
+		var v := _card(body)
+		_text(v, "%s（父 %s　母 %s）等待空馬房" % [_name(h), h.sire, h.dam], 22)
+		_button(v, "賣出 %s 萬" % _num(h.value()), func(): s.part(h, "幼駒賣出"); s.save(); farm())
+	var ds := s.sires()
+	var ms := s.dams()
+	dad_i = mini(dad_i, ds.size() - 1)
+	mum_i = mini(mum_i, ms.size() - 1)
+	for side in [["種馬（父）", ds, dad_i, func(k): dad_i = k; _keep_scroll(farm)], ["繁殖牝馬（母）", ms, mum_i, func(k): mum_i = k; _keep_scroll(farm)]]:
+		var v := _card(body)
+		_text(v, side[0], 24, GOLD)
+		for k in side[1].size():
+			var h: Horse = side[1][k]
+			var top := Horse.ABILITIES.duplicate()
+			top.sort_custom(func(a, b): return h.cap[a] > h.cap[b])
+			var fee := s.stud_fee(h)
+			var b := _button(v, "%s　%s\n擅長%s、%s、%s　素質 %s" % [h.name, "費用 %s 萬" % _num(fee) if fee > 0 else "%d 勝　重賞 %d 勝" % [h.wins(), h.wins(RaceCalendar.Cls.GRADED)], Horse.LABELS[top[0]], Horse.LABELS[top[1]], Horse.LABELS[top[2]], Horse.letter(_blood(h))], side[3].bind(k))
+			b.add_theme_font_size_override("font_size", 21)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			if k == side[2]:
+				for x in ["normal", "hover"]:
+					b.add_theme_stylebox_override(x, _flat(Color("c8952a")))
+	var dad: Horse = ds[dad_i]
+	var mum: Horse = ms[mum_i]
+	var no := s.refuse_breed(dad, mum)
+	_text(foot, no if no != "" else "幼駒會繼承雙親的能力上限、特性和跑法，也可能青出於藍。", 21, RED if no != "" else SOFT)
+	var go := _button(foot, "配種（%s 萬）" % _num(s.stud_fee(dad) + s.stud_fee(mum) + 100), func(): s.breed(dad, mum); s.save(); _keep_scroll(farm), true)
+	go.disabled = no != ""
+	if not s.studs.is_empty():
+		_button(foot, "整理牧場的馬", studs)
+
+static func _blood(h: Horse) -> float:
+	var x := 0.0
+	for k in Horse.ABILITIES:
+		x += h.cap[k] / 8.0
+	return x
+
+func studs() -> void:
+	_page(0.05, farm)
+	_text(body, "牧場的馬", 32, GOLD)
+	for h: Horse in s.studs:
+		var v := _card(body)
+		_text(v, "%s　%s　%d 戰 %d 勝" % [h.name, h.age_name(), h.record.size(), h.wins()], 23)
+		_button(v, "讓給別的牧場（%s 萬）" % _num(h.value()), func(): s.part(h, h.why_retired); s.save(); studs())

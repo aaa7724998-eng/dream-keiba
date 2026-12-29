@@ -32,10 +32,15 @@ var same := 0              ## 連續做同一種訓練幾週
 var idle := 0              ## 幾週沒出賽
 var earned := 0            ## 總獎金（萬）
 var rides := {}            ## 騎師名 -> 合作次數
+var done := false          ## 本週已行動
+var auto := false          ## 交給助手安排訓練
+var sire := ""             ## 父
+var dam := ""              ## 母
+var mated := 0             ## 最近一次配種的年份
 var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
 
 const SAVED := ["name", "look", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "fat", "weight",
-	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record"]
+	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated"]
 
 static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
 	var e := RaceEntry.random(rng, level)
@@ -49,6 +54,33 @@ static func create(rng: RandomNumberGenerator, level: float, room: float) -> Hor
 	for k in ABILITIES:
 		h.now[k] = lerpf(e.get(k), level, 0.35)
 		h.cap[k] = clampf(h.now[k] + maxf(6.0, rng.randfn(room, 7.0)), 30.0, 97.0)
+	return h
+
+## 由父母產生後代：上限取自雙親並加上變化，特性與外觀有機會遺傳
+static func foal(rng: RandomNumberGenerator, dad: Horse, mum: Horse, bonus: float) -> Horse:
+	var h := Horse.create(rng, 37.0 + bonus, 25.0)
+	var bloom := 6.0 if rng.randf() < 0.15 else 0.0      # 偶爾青出於藍
+	for k in ABILITIES:
+		var x: float = lerpf(dad.cap[k], mum.cap[k], rng.randf())
+		h.cap[k] = clampf(lerpf(x, 66.0, 0.18) + rng.randfn(bloom, 5.0), 40.0, 97.0)
+		h.now[k] = minf(h.now[k], h.cap[k] - 4.0)
+	h.traits.clear()
+	for t in dad.traits + mum.traits:
+		if h.traits.size() < 3 and rng.randf() < 0.45 and not Traits.clashes(h.traits, t):
+			h.traits.append(t)
+	if h.traits.is_empty() or rng.randf() < 0.2:
+		var t: String = Traits.INFO.keys()[rng.randi() % Traits.INFO.size()]
+		if not Traits.clashes(h.traits, t):
+			h.traits.append(t)
+	var like := dad if rng.randf() < 0.5 else mum
+	if rng.randf() < 0.6:
+		h.style = like.style
+	h.stride = clampf((dad.stride + mum.stride) * 0.5 + rng.randfn(0.0, 0.3), -1.0, 1.0)
+	if rng.randf() < 0.3:
+		h.look = like.look
+	h.age = 2
+	h.sire = dad.name
+	h.dam = mum.name
 	return h
 
 func to_dict() -> Dictionary:

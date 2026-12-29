@@ -14,22 +14,23 @@ const KINDS := {
 ## [名稱, 效果倍率, 疲勞倍率, 心情, 體重]
 const LEVELS := [["輕", 0.55, 0.5, 1.0, 0.0], ["中", 1.0, 1.0, -2.0, -1.5], ["強", 1.45, 1.75, -6.0, -4.0]]
 const RATE := 0.085
-const AGE := {3: 1.0, 4: 0.95, 5: 0.7, 6: 0.3, 7: 0.1}
+const AGE := {2: 0.8, 3: 1.0, 4: 0.95, 5: 0.7, 6: 0.3, 7: 0.1}
 ## 訓練時較容易看出的特性
 const SHOWS := {"speed": ["burst", "puller"], "stamina": ["grinder", "loafer"], "hill": ["dirt_tank", "mudder"], "corner": ["corner", "threader"],
 	"gate": ["rocket", "slow_start"], "pair": ["fighter", "timid", "loafer"]}
 
-static func risk(h: Horse, kind: String, level: int) -> float:
+## safe：獸醫室降低受傷機會的倍率
+static func risk(h: Horse, kind: String, level: int, safe := 1.0) -> float:
 	if kind == "rest":
 		return 0.0
 	var f: float = h.fatigue + KINDS[kind][3] * LEVELS[level][2]
-	return (0.002 + pow(maxf(0.0, f - 50.0), 2.0) * 0.00007) * [0.5, 1.0, 1.6][level]
+	return (0.002 + pow(maxf(0.0, f - 50.0), 2.0) * 0.00007) * [0.5, 1.0, 1.6][level] * safe
 
 static func risk_name(x: float) -> String:
 	return "幾乎沒有" if x < 0.01 else ("低" if x < 0.04 else ("中" if x < 0.10 else "高"))
 
 ## 回傳 {title, gains: {能力: 增加量}, notes: [文字]}
-static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator) -> Dictionary:
+static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator, boost := 1.0, safe := 1.0) -> Dictionary:
 	var o := {"title": "", "gains": {}, "notes": []}
 	h.same = h.same + 1 if h.last_kind == kind else 1
 	h.last_kind = kind
@@ -46,7 +47,7 @@ static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator
 	var lv: Array = LEVELS[level]
 	o.title = "%s訓練（%s）" % [k[0], lv[0]]
 	var great := rng.randf() < 0.05 + h.mood * 0.001
-	var mult: float = lv[1] * lerpf(0.75, 1.2, h.mood / 100.0) * AGE.get(h.age, 0.1) * (1.6 if great else 1.0)
+	var mult: float = lv[1] * lerpf(0.75, 1.2, h.mood / 100.0) * AGE.get(h.age, 0.1) * (1.6 if great else 1.0) * boost
 	if h.fatigue > 65.0:
 		mult *= 0.6
 		o.notes.append("太累了，效果打折。")
@@ -56,7 +57,7 @@ static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator
 		var g: float = maxf(0.0, h.cap[a] - h.now[a]) * RATE * k[2][a] * mult * rng.randf_range(0.8, 1.2)
 		h.now[a] += g
 		o.gains[a] = g
-	var p := risk(h, kind, level)
+	var p := risk(h, kind, level, safe)
 	h.fatigue = clampf(h.fatigue + k[3] * lv[2] - 9.0, 0.0, 100.0)
 	h.mood = clampf(h.mood + lv[3] - (4.0 if h.same >= 3 else 0.0), 0.0, 100.0)
 	if h.same >= 3:
@@ -69,6 +70,24 @@ static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator
 			h.known.append(t)
 			o.notes.append("發現特性「%s」：%s。" % [Traits.label(t), Traits.INFO[t][1]])
 	return o
+
+## 助手的安排：累了就休息，否則練最弱的一項
+static func choose(h: Horse) -> String:
+	if h.fatigue > 46.0 or h.mood < 40.0:
+		return "rest"
+	var best := "speed"
+	var low := 999.0
+	var ease := {"speed": -6.0, "stamina": -6.0, "power": 2.0, "agility": 4.0, "gate": 6.0, "spirit": 6.0}
+	for k in KINDS:
+		if k == "rest" or (k == h.last_kind and h.same >= 2):
+			continue
+		var a: String = KINDS[k][2].keys()[0]
+		if h.cap[a] - h.now[a] < 3.0:
+			continue
+		if h.now[a] + ease[a] < low:
+			low = h.now[a] + ease[a]
+			best = k
+	return best
 
 ## heavy：嚴重程度。訓練 1，比賽跌倒 3
 static func injure(h: Horse, rng: RandomNumberGenerator, heavy: float) -> String:

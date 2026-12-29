@@ -16,6 +16,10 @@ const LIST: Array[Dictionary] = [
 		"dir": -1, "surface": Surface.TURF, "dists": [1000, 1600, 1800, 2000, 2500], "slopes": [[180.0, 70.0, 0.022], [900.0, 760.0, -0.012]], "night": false},
 	{"id": "hoshiyo", "name": "星夜", "note": "泥地夜間賽場", "lap": 1400.0, "straight": 400.0, "home": 330.0, "width": 20.0,
 		"dir": 1, "surface": Surface.DIRT, "dists": [1000, 1400, 1600, 2100], "slopes": [], "night": true},
+	{"id": "sakyu", "name": "砂丘", "note": "海邊的大型泥地", "lap": 1700.0, "straight": 470.0, "home": 400.0, "width": 22.0,
+		"dir": -1, "surface": Surface.DIRT, "dists": [1200, 1600, 1800, 2000], "slopes": [[260.0, 160.0, 0.010]], "night": false},
+	{"id": "kitahara", "name": "北原", "note": "平坦寬闊，適合一路加速", "lap": 2000.0, "straight": 580.0, "home": 460.0, "width": 24.0,
+		"dir": 1, "surface": Surface.TURF, "dists": [1200, 1600, 1800, 2400, 3000], "slopes": [], "night": false},
 ]
 
 var name := ""

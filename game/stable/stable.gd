@@ -1,13 +1,21 @@
 class_name Stable
 extends RefCounted
-## 一份存檔：時間、資金、現在的馬、對手與過去的馬。畫面只呼叫這裡的函式。
+## 一份存檔：時間、資金、馬、對手、牧場與設施。畫面只呼叫這裡的函式。
 
-const VERSION := 1
+const VERSION := 2
 const PATH := "user://stable.save"
 const START_MONEY := 1700
-const UPKEEP := 15          ## 每週馬房開銷（萬）
+const UPKEEP := 15          ## 每匹現役馬每週開銷（萬）
+const STUD_UPKEEP := 3      ## 每匹種馬、繁殖牝馬每週開銷
 const RIVALS := 40
 const SOLD_OUT := -200      ## 資金低於這個數字就必須賣馬
+const STUD_MAX := 8
+## 設施：[名稱, 效果, 各級價格]
+const FACILITY := {
+	"track": ["訓練場", "訓練效果每級 +8%", [2000, 6000, 15000]],
+	"vet": ["獸醫室", "受傷機會每級 -20%，休養加快", [1200, 3500, 8000]],
+	"barn": ["馬房", "每級多養一匹現役馬", [1500, 5000, 12000]],
+	"farm": ["育成牧場", "自家幼駒每級更早熟、更有潛力", [2000, 6000, 15000]]}
 
 static var path := PATH      ## 測試時改用別的檔案
 static var current: Stable
@@ -19,44 +27,65 @@ var sd := 1
 var year := 1
 var week := 1
 var money := START_MONEY
-var horse: Horse
+var horses: Array[Horse] = []
+var cur := 0
+var horse: Horse:            ## 目前選到的馬
+	get: return horses[cur] if cur < horses.size() else null
+var studs: Array[Horse] = []     ## 引退後留在牧場繁殖
+var nursery: Array[Horse] = []   ## 等待空馬房的幼駒
+var foals: Array = []        ## 已配種、隔年加入 [{horse, year}]
+var public_studs: Array[Horse] = []      ## 外面牧場可以配種的馬，每年更新；前三匹公、後三匹母
 var rivals: Array = []       ## [{name, seed, level}]
-var past: Array = []         ## 引退或賣出的馬 [{name, age, starts, wins, big, earned, why}]
-var trophies: Array = []     ## [{year, name, cls, horse}]
+var faced := {}              ## 對手名 -> [同場次數, 輸給牠幾次]
+var past: Array = []         ## 離開馬房的馬 [{name, age, starts, wins, big, earned, why}]
+var trophies: Array = []     ## [{year, name, cls, horse}]，cls 6 為榮譽
 var report := {}             ## 最近一場的賽後報告，看過後清空
 var tactic := {"position": 0, "route": 0, "timing": 1, "avoid_duel": false}
 var jockey := "小野遙"
 var offers: Array = []       ## 可以買的馬 [{horse, price}]
-var year_log := {"starts": 0, "wins": 0, "earned": 0, "spent": 0}
+var level_of := {"track": 0, "vet": 0, "barn": 0, "farm": 0}
+var bets: Array = []         ## 還沒開獎的馬券 [{race, kind, picks, amount, price}]
+var staked := 0              ## 本週已下注
+var used: Array = []         ## 本週已跑完的比賽 id
+var log_lines: Array = []    ## 上週發生的事（助手訓練等）
+var year_log := {}
 var summary := {}            ## 上一年的總結，看過後清空
 var rng := RandomNumberGenerator.new()
+
+static func _blank_log() -> Dictionary:
+	return {"starts": 0, "wins": 0, "earned": 0, "spent": 0, "bet": 0, "back": 0}
 
 static func fresh(seed_value: int) -> Stable:
 	var s := Stable.new()
 	s.sd = seed_value
 	s.rng.seed = seed_value
+	s.year_log = _blank_log()
 	for k in RIVALS:
 		s.rivals.append({"name": HorseNames.NAMES[k], "seed": s.rng.randi(), "level": 37.0 + 34.0 * k / (RIVALS - 1)})
-	s._mix_names()
+	for k in range(RIVALS - 1, 0, -1):      # 名字和實力不要固定對應
+		var j := s.rng.randi() % (k + 1)
+		var x = s.rivals[k].name
+		s.rivals[k].name = s.rivals[j].name
+		s.rivals[j].name = x
 	s.make_offers()
+	s.make_public_studs()
 	return s
 
-func _mix_names() -> void:      # 名字和實力不要固定對應
-	for k in range(rivals.size() - 1, 0, -1):
-		var j := rng.randi() % (k + 1)
-		var x = rivals[k].name
-		rivals[k].name = rivals[j].name
-		rivals[j].name = x
-
 # ---------- 存檔 ----------
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary"]
+const HERDS := ["horses", "studs", "nursery", "public_studs"]
+
 static func exists() -> bool:
 	return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak")
 
 func save() -> bool:
-	var d := {"version": VERSION, "horse": horse.to_dict() if horse else {}, "rng": [rng.seed, rng.state],
-		"offers": offers.map(func(o): return {"horse": o.horse.to_dict(), "price": o.price})}
+	var d := {"version": VERSION, "rng": [rng.seed, rng.state],
+		"offers": offers.map(func(o): return {"horse": o.horse.to_dict(), "price": o.price}),
+		"foals": foals.map(func(o): return {"horse": o.horse.to_dict(), "year": o.year})}
 	for k in KEYS:
 		d[k] = get(k)
+	for k in HERDS:
+		d[k] = Array(get(k)).map(func(h): return h.to_dict())
 	# 先寫到暫存檔再換名，寫到一半被關掉也不會毀掉舊檔
 	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
@@ -69,7 +98,6 @@ func save() -> bool:
 	if FileAccess.file_exists(path):
 		DirAccess.rename_absolute(path, path + ".bak")
 	return DirAccess.rename_absolute(path + ".tmp", path) == OK
-const KEYS := ["sd", "year", "week", "money", "rivals", "past", "trophies", "report", "tactic", "jockey", "year_log", "summary"]
 
 static func load_file() -> Stable:
 	for p in [path, path + ".bak"]:
@@ -86,33 +114,50 @@ static func _read(p: String) -> Stable:
 	if not d is Dictionary or not d.has("version") or d.version > VERSION:
 		return null
 	var s := Stable.new()
+	s.year_log = _blank_log()
 	for k in KEYS:
 		if d.has(k):
 			s.set(k, d[k])
+	s.year_log.merge(_blank_log())
 	s.rng.seed = d.rng[0]
 	s.rng.state = d.rng[1]
-	if not d.horse.is_empty():
-		s.horse = Horse.from_dict(d.horse)
+	for k in HERDS:
+		for q in d.get(k, []):
+			s.get(k).append(Horse.from_dict(q))
+	if d.has("horse") and not d.horse.is_empty():      # 第 1 版只有一匹馬
+		s.horses.append(Horse.from_dict(d.horse))
 	for o in d.offers:
 		s.offers.append({"horse": Horse.from_dict(o.horse), "price": o.price})
+	for o in d.get("foals", []):
+		s.foals.append({"horse": Horse.from_dict(o.horse), "year": o.year})
+	if s.public_studs.is_empty():
+		s.make_public_studs()
+	if s.offers.is_empty():
+		s.make_offers()
 	return s
 
 # ---------- 買賣與取名 ----------
+func stalls() -> int:
+	return 2 + int(level_of.barn)
+
+func full() -> bool:
+	return horses.size() >= stalls()
+
 func make_offers() -> void:
 	offers.clear()
 	# [價格, 現在的實力, 成長空間]
-	for q in [[200, 38.0, 26.0], [450, 41.0, 29.0], [800, 43.0, 33.0]]:
+	for q in [[200, 38.0, 26.0], [450, 41.0, 29.0], [800, 43.0, 33.0], [3000, 47.0, 37.0]]:
 		offers.append({"horse": Horse.create(rng, q[1], q[2]), "price": q[0]})
 
 func buy(i: int) -> void:
-	horse = offers[i].horse
-	money -= offers[i].price
-	year_log.spent += offers[i].price
-	offers.clear()
+	horses.append(offers[i].horse)
+	cur = horses.size() - 1
+	_pay(offers[i].price)
+	offers.remove_at(i)
 
-## 名單上可以選的名字；對手用掉的也能選，對手會改名
-static func name_list() -> Array:
-	return HorseNames.NAMES
+func _pay(x: int) -> void:
+	money -= x
+	year_log.spent += x
 
 func check_name(s: String) -> String:
 	s = s.strip_edges()
@@ -120,8 +165,8 @@ func check_name(s: String) -> String:
 		return "請輸入名字"
 	if s.length() > 9:
 		return "名字最多 9 個字"
-	if past.any(func(p): return p.name == s):
-		return "以前的馬用過這個名字"
+	if past.any(func(p): return p.name == s) or (horses + studs + nursery + public_studs).any(func(h): return h.name == s):
+		return "這個名字已經有馬用了"
 	return ""
 
 func set_name(s: String) -> void:
@@ -129,78 +174,228 @@ func set_name(s: String) -> void:
 	horse.name = s
 	for r in rivals:
 		if r.name == s:
-			r.name = _spare_name()
+			faced.erase(s)
+			r.name = spare_name()
 
-func _spare_name() -> String:
+func spare_name() -> String:
 	for n in HorseNames.NAMES:
-		if (horse == null or horse.name != n) and not rivals.any(func(r): return r.name == n) and not past.any(func(p): return p.name == n):
+		if check_name(n) == "" and not rivals.any(func(r): return r.name == n):
+			return n
+	for k in 99:      # 名字用完時加上世代
+		var n := "%s%d世" % [HorseNames.NAMES[(sd + k) % HorseNames.NAMES.size()], 2 + k / 10]
+		if check_name(n) == "" and not rivals.any(func(r): return r.name == n):
 			return n
 	return "無名之星"
 
-## 目前的馬離開馬房，回傳收入
-func part(why: String) -> int:
-	var v := horse.value()
+func _drop(h: Horse) -> void:
+	for herd in [horses, studs, nursery]:
+		herd.erase(h)
+	cur = clampi(cur, 0, maxi(0, horses.size() - 1))
+	_fill()
+	_advance()
+
+## 馬離開，回傳收入
+func part(h: Horse, why: String) -> int:
+	var v := h.value()
 	money += v
-	past.append({"name": horse.name, "age": horse.age, "starts": horse.record.size(), "wins": horse.wins(), "big": horse.wins(RaceCalendar.Cls.GRADED),
-		"earned": horse.earned, "why": why})
-	horse = null
-	make_offers()
+	year_log.earned += v
+	if h.name != "":
+		past.append({"name": h.name, "age": h.age, "starts": h.record.size(), "wins": h.wins(), "big": h.wins(RaceCalendar.Cls.GRADED), "earned": h.earned, "why": why})
+	_drop(h)
 	return v
 
+## 引退後留在牧場
+func keep_as_stud(h: Horse) -> void:
+	studs.append(h)
+	horses.erase(h)
+	h.hurt = 0
+	cur = clampi(cur, 0, maxi(0, horses.size() - 1))
+	_fill()
+	_advance()
+
 func must_sell() -> bool:
-	return horse != null and money < SOLD_OUT
+	return money < SOLD_OUT and not (horses + studs + nursery).is_empty()
 
 func over() -> bool:      ## 沒有馬也買不起
-	return horse == null and not offers.is_empty() and money < offers[0].price
+	return (horses + studs + nursery).is_empty() and foals.is_empty() and money < 200
+
+# ---------- 設施 ----------
+func upgrade_price(id: String) -> int:
+	var l: int = level_of[id]
+	return FACILITY[id][2][l] if l < 3 else -1
+
+func upgrade(id: String) -> bool:
+	var x := upgrade_price(id)
+	if x < 0 or money < x:
+		return false
+	_pay(x)
+	level_of[id] += 1
+	_fill()
+	return true
+
+func boost() -> float: return 1.0 + 0.08 * level_of.track
+func safe() -> float: return 1.0 - 0.2 * level_of.vet
+func upkeep() -> int: return UPKEEP * horses.size() + STUD_UPKEEP * studs.size() + 5 * nursery.size()
+
+# ---------- 配種 ----------
+const STUD_FEE := [400, 1500, 5000]
+func make_public_studs() -> void:
+	public_studs.clear()
+	for female in [false, true]:
+		for k in 3:
+			var h := Horse.create(rng, 45.0, [24.0, 31.0, 38.0][k])
+			h.female = female
+			h.age = 6
+			h.name = "%s牧場的%s" % [["青葉", "白樺", "皇家"][k], "牝馬" if female else "種馬"]
+			public_studs.append(h)
+
+func stud_fee(h: Horse) -> int:
+	var k := public_studs.find(h)
+	return STUD_FEE[k % 3] if k >= 0 else 0
+
+func sires() -> Array: return studs.filter(func(h): return not h.female) + public_studs.slice(0, 3)
+func dams() -> Array: return studs.filter(func(h): return h.female) + public_studs.slice(3)
+
+func refuse_breed(dad: Horse, mum: Horse) -> String:
+	if public_studs.has(dad) and public_studs.has(mum):
+		return "至少要有一匹是自己的馬"
+	if mum.mated == year:
+		return "%s今年已經配過種了" % mum.name
+	if money < stud_fee(dad) + stud_fee(mum) + 100:
+		return "資金不足"
+	if foals.size() >= 3:
+		return "一年最多三匹幼駒"
+	return ""
+
+func breed(dad: Horse, mum: Horse) -> void:
+	_pay(stud_fee(dad) + stud_fee(mum) + 100)
+	mum.mated = year
+	var l: int = level_of.farm
+	var h := Horse.foal(rng, dad, mum, l * 1.5)
+	for k in Horse.ABILITIES:
+		h.cap[k] = minf(97.0, h.cap[k] + l * 1.2)
+	foals.append({"horse": h, "year": year + 1})
+
+func _fill() -> void:      # 幼駒依序搬進空馬房
+	while not nursery.is_empty() and not full():
+		horses.append(nursery.pop_front())
 
 # ---------- 一週 ----------
+## 目前這匹馬訓練或休養。全部的馬都行動後進入下一週
 func train(kind: String, level: int) -> Dictionary:
-	var o := Training.heal(horse) if horse.hurt > 0 else Training.apply(horse, kind, level, rng)
-	_next_week()
+	var o := _work(horse, kind, level)
+	_advance()
 	return o
 
-func _next_week() -> void:
-	money -= UPKEEP
-	year_log.spent += UPKEEP
+func _work(h: Horse, kind: String, level: int) -> Dictionary:
+	h.done = true
+	if h.hurt > 0:
+		var o := Training.heal(h)
+		if h.hurt > 0 and rng.randf() < 0.15 * level_of.vet:      # 獸醫室讓休養縮短
+			h.hurt -= 1
+			o.notes = ["恢復得比預期快！" + ("可以重新訓練了。" if h.hurt == 0 else "還需要休養 %d 週。" % h.hurt)]
+		return o
+	return Training.apply(h, kind, level, rng, boost(), safe())
+
+## 等玩家決定的馬
+func waiting() -> Array:
+	return horses.filter(func(h): return not h.done and not h.auto and not h.retired and h.name != "")
+
+func _advance() -> void:
+	var w := waiting()
+	if not w.is_empty():
+		if horse.done or horse.auto:
+			cur = horses.find(w[0])
+		return
+	if horses.is_empty() or horses.all(func(h): return h.auto and not h.done):
+		return      # 全部交給助手時，由玩家按「下一週」
+	next_week()
+
+func next_week() -> void:
+	log_lines = []
+	for h in horses:
+		if h.auto and not h.done and not h.retired:
+			var o := _work(h, Training.choose(h), 1)
+			log_lines.append("%s：%s%s" % [h.name, o.title, "　" + "".join(o.notes) if not o.notes.is_empty() else ""])
+	_pay(upkeep())
 	week += 1
-	if horse:
-		horse.mood = move_toward(horse.mood, 60.0, 1.0)
+	staked = 0
+	used = []
+	bets = []
+	for h in horses:
+		h.done = false
+		h.mood = move_toward(h.mood, 60.0, 1.0)
 	if week > RaceCalendar.WEEKS:
 		_next_year()
+	if (week - 1) % 4 == 0:
+		make_offers()
 
 func _next_year() -> void:
+	_awards()
 	summary = year_log.duplicate()
 	summary.year = year
 	summary.trophies = trophies.filter(func(t): return t.year == year)
 	week = 1
 	year += 1
-	year_log = {"starts": 0, "wins": 0, "earned": 0, "spent": 0}
-	if horse:
-		horse.age += 1
-		if horse.age >= 6:      # 體能開始下滑
+	year_log = _blank_log()
+	for h in horses:
+		h.age += 1
+		if h.age >= 6:      # 體能開始下滑
 			for k in ["speed", "accel", "stamina"]:
-				horse.now[k] -= rng.randf_range(1.0, 3.0) * (horse.age - 5)
-				horse.cap[k] = minf(horse.cap[k], horse.now[k] + 3.0)
-		if horse.age >= Horse.RETIRE_AGE and not horse.retired:
-			Training.retire(horse, "年齡到了，光榮引退")
+				h.now[k] -= rng.randf_range(1.0, 3.0) * (h.age - 5)
+				h.cap[k] = minf(h.cap[k], h.now[k] + 3.0)
+		if h.age >= Horse.RETIRE_AGE and not h.retired:
+			Training.retire(h, "年齡到了，光榮引退")
+	for h in studs:
+		h.age += 1
+	summary.foals = 0
+	for o in foals:
+		if o.year <= year:
+			nursery.append(o.horse)
+			summary.foals += 1
+	foals = foals.filter(func(o): return o.year > year)
+	_fill()
+	make_public_studs()
 	for r in rivals:      # 對手也會世代交替
 		if rng.randf() < 0.3:
+			faced.erase(r.name)
 			r.seed = rng.randi()
-			if not past.any(func(p): return p.name == r.name):
-				r.name = _spare_name()
+			r.name = spare_name()
 	for k in rivals.size():
 		var j := clampi(k + rng.randi_range(-4, 4), 0, rivals.size() - 1)
 		var x = rivals[k].level
 		rivals[k].level = rivals[j].level
 		rivals[j].level = x
 
+## 年度代表馬：一年拿下兩座以上 G1
+func _awards() -> void:
+	var n := {}
+	for t in trophies:
+		if t.year == year and t.cls == RaceCalendar.Cls.G1:
+			n[t.horse] = n.get(t.horse, 0) + 1
+	var best := ""
+	for k in n:
+		if n[k] >= 2 and n[k] > n.get(best, 0):
+			best = k
+	if best != "":
+		trophies.append({"year": year, "name": "年度代表馬", "cls": 6, "horse": best})
+		money += 3000
+		year_log.earned += 3000
+
 func races(ahead := 0) -> Array:
 	var w := week + ahead
 	return RaceCalendar.week(sd, year + (w - 1) / RaceCalendar.WEEKS, (w - 1) % RaceCalendar.WEEKS + 1)
 
+func refuse(h: Horse, r: Dictionary) -> String:
+	return "這場已經跑完了" if used.has(r.id) else RaceCalendar.refuse(h, r)
+
+## 高等級比賽的對手會逐年變強
+func rival_up(cls: int) -> float:
+	return minf(year - 1, 14) * (0.6 if cls >= RaceCalendar.Cls.GRADED else 0.1)
+
 # ---------- 比賽 ----------
-## 組出這場比賽。騎師與戰術之後由 ride() 填入，自己的馬在 setup 的位置見 me(setup)
-func prepare(r: Dictionary) -> RaceSetup:
+## 組出這場比賽。騎師與戰術之後由 run() 填入，自己的馬在 setup 的位置見 me(setup)
+func prepare(r: Dictionary, with_me := true) -> RaceSetup:
 	var g := RandomNumberGenerator.new()
 	g.seed = r.id
 	var x := RaceSetup.new()
@@ -214,18 +409,19 @@ func prepare(r: Dictionary) -> RaceSetup:
 	var n := g.randi_range(9, 12) if r.cls < RaceCalendar.Cls.OPEN else g.randi_range(12, 16)
 	var pool := []
 	for k in rivals.size():
-		pool.append([absf(rivals[k].level - RaceCalendar.LEVEL[r.cls]) + g.randf() * 5.0, k])
+		pool.append([absf(rivals[k].level - r.level) + g.randf() * 5.0, k])
 	pool.sort_custom(func(a, b): return a[0] < b[0])
-	for q in pool.slice(0, n - 1):
-		x.entries.append(rival_entry(rivals[q[1]], g))
-	x.entries.insert(g.randi() % n, horse.entry())
+	for q in pool.slice(0, n - 1 if with_me else n):
+		x.entries.append(rival_entry(rivals[q[1]], g, rival_up(r.cls)))
+	if with_me:
+		x.entries.insert(g.randi() % n, horse.entry())
 	return x
 
-static func rival_entry(q: Dictionary, g: RandomNumberGenerator) -> RaceEntry:
+static func rival_entry(q: Dictionary, g: RandomNumberGenerator, up := 0.0) -> RaceEntry:
 	var own := RandomNumberGenerator.new()
 	own.seed = q.seed
 	var e := RaceEntry.random(own)
-	var d: float = q.level - e.overall()
+	var d: float = q.level + up - e.overall()
 	for k in Horse.ABILITIES:
 		e.set(k, clampf(e.get(k) + d, 5.0, 98.0))
 	e.name = q.name
@@ -235,13 +431,52 @@ static func rival_entry(q: Dictionary, g: RandomNumberGenerator) -> RaceEntry:
 
 func me(x: RaceSetup) -> int:
 	for i in x.entries.size():
-		if x.entries[i].name == horse.name:
+		if horse and x.entries[i].name == horse.name:
 			return i
 	return -1
 
 ## 委託騎師要付的費用加報名費
 func cost(r: Dictionary) -> int:
 	return RaceCalendar.FEE[r.cls] + Jockeys.LIST[jockey][4]
+
+## 常常同場、而且常輸給牠的對手
+func is_foe(n: String) -> bool:
+	return faced.has(n) and faced[n][0] >= 3 and faced[n][1] >= 2
+
+func bet(r: Dictionary, o: Odds, kind: int, picks: Array, amount: int) -> String:
+	if amount <= 0 or money < amount:
+		return "資金不足"
+	if staked + amount > Betting.WEEK_LIMIT:
+		return "每週最多下注 %d 萬" % Betting.WEEK_LIMIT
+	_pay(amount)
+	year_log.bet += amount
+	staked += amount
+	bets.append({"race": r.id, "kind": kind, "picks": picks.duplicate(), "amount": amount, "price": Betting.price(o, kind, picks)})
+	return ""
+
+func _settle(r: Dictionary, order: Array) -> Array:
+	var o := []
+	for b in bets:
+		if b.race != r.id:
+			continue
+		var win := Betting.hit(order, b.kind, b.picks)
+		var back := int(b.amount * b.price) if win else 0
+		money += back
+		year_log.earned += back
+		year_log.back += back
+		o.append({"text": "%s %s　%d 萬 × %.1f　%s" % [Betting.NAMES[b.kind], "-".join(b.picks.map(func(i): return str(i + 1))), b.amount, b.price, "中獎 %d 萬" % back if win else "沒中"], "win": win})
+	bets = bets.filter(func(b): return b.race != r.id)
+	return o
+
+## 看別人的比賽，只結算馬券
+func watch(r: Dictionary, x: RaceSetup) -> RaceRecording:
+	var rec := RaceSim.run(x)
+	used.append(r.id)
+	report = RaceReport.brief(rec, Odds.new(x))
+	report.race = r.duplicate()
+	report.bets = _settle(r, rec.order)
+	save()
+	return rec
 
 ## 跑完整場並立刻結算、存檔，之後才播放，所以中途關掉也不能重來
 func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
@@ -259,29 +494,50 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 	var gain := RaceCalendar.prize(r.cls, place)
 	var pay := cost(r)
 	var take := int(gain * 0.8)      # 其餘分給騎師和馬房人員
-	money += take - pay
+	money += take
+	_pay(pay)
 	year_log.earned += take
-	year_log.spent += pay
 	year_log.starts += 1
 	h.earned += gain
 	h.rides[jockey] = h.rides.get(jockey, 0) + 1
 	var odds := Odds.new(x)
 	h.record.append({"year": year, "week": week, "name": r.name, "cls": r.cls, "place": place, "n": x.entries.size(), "course": r.course, "dist": r.dist,
 		"time": rec.times[i], "pop": odds.rank[i], "prize": gain, "jockey": jockey})
+	report = RaceReport.make(rec, i, odds, h)
+	report.race = r.duplicate()
+	report.prize = gain
+	report.take = take
+	report.pay = pay
+	report.bets = _settle(r, rec.order)
+	for k in rec.n:
+		if k != i:
+			var n := x.entries[k].name
+			var q: Array = faced.get(n, [0, 0])
+			var at := rec.order.find(k)
+			faced[n] = [q[0] + 1, q[1] + int(at >= 0 and (place == 0 or at + 1 < place))]
+			if faced[n][0] == 3 and is_foe(n):
+				report.notes.append("%s已經三次同場，成了宿敵。" % n)
 	if place == 1:
 		year_log.wins += 1
 		if r.cls >= RaceCalendar.Cls.GRADED:
 			trophies.append({"year": year, "name": r.name, "cls": r.cls, "horse": h.name})
-	report = RaceReport.make(rec, i, odds, h)
-	report.race = r.duplicate()
-	report.year = year
-	report.prize = gain
-	report.take = take
-	report.pay = pay
+			_series(h)
 	_after(rec, i, place)
-	_next_week()
+	used.append(r.id)
+	h.done = true
+	_advance()
 	save()
 	return rec
+
+func _series(h: Horse) -> void:
+	for k in RaceCalendar.SERIES:
+		var q: Array = RaceCalendar.SERIES[k]
+		var got := func(n): return trophies.any(func(t): return t.year == year and t.horse == h.name and t.name == n)
+		if q[0].all(got) and not got.call(k):
+			trophies.append({"year": year, "name": k, "cls": 6, "horse": h.name})
+			money += q[1]
+			year_log.earned += q[1]
+			report.notes.append("達成「%s」！獎金 %d 萬。" % [k, q[1]])
 
 func _after(rec: RaceRecording, i: int, place: int) -> void:
 	var h := horse
@@ -299,5 +555,5 @@ func _after(rec: RaceRecording, i: int, place: int) -> void:
 	var st := rec.state_at(i, rec.length())
 	if st == RaceSim.State.DOWN and rng.randf() < 0.6:
 		report.notes.append(Training.injure(h, rng, 3.0))
-	elif rng.randf() < 0.004 + pow(maxf(0.0, h.fatigue - 65.0), 2.0) * 0.00012:
+	elif rng.randf() < (0.004 + pow(maxf(0.0, h.fatigue - 65.0), 2.0) * 0.00012) * safe():
 		report.notes.append("賽後檢查，" + Training.injure(h, rng, 1.5))

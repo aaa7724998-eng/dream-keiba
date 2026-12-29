@@ -2,17 +2,22 @@ class_name RaceReport
 extends RefCounted
 ## 賽後報告：路線、關鍵時刻、騎師感想與建議。只用可以存檔的資料型別。
 
+## 沒有自己的馬時，只有名次
+static func brief(rec: RaceRecording, odds: Odds, i := -1) -> Dictionary:
+	var r := rec.setup
+	var o := {"notes": [], "n": rec.n, "course": r.course.name, "dist": r.distance, "weather": r.weather, "bets": [], "top": []}
+	for k in mini(5, rec.order.size()):
+		var a: int = rec.order[k]
+		o.top.append({"num": a + 1, "name": r.entries[a].name, "time": rec.times[a], "pop": odds.rank[a], "me": a == i})
+	return o
+
 static func make(rec: RaceRecording, i: int, odds: Odds, h: Horse) -> Dictionary:
 	var r := rec.setup
 	var e := r.entries[i]
 	var place := rec.order.find(i) + 1
 	var end: float = rec.times[i] if rec.times[i] > 0.0 else rec.length()
-	var o := {"horse": e.name, "num": i + 1, "place": place, "n": rec.n, "pop": odds.rank[i], "odds": odds.odds[i], "time": rec.times[i], "notes": [],
-		"course": r.course.name, "dist": r.distance, "weather": r.weather, "state": rec.state_at(i, rec.length())}
-	o.top = []
-	for k in mini(5, rec.order.size()):
-		var a: int = rec.order[k]
-		o.top.append({"num": a + 1, "name": r.entries[a].name, "time": rec.times[a], "pop": odds.rank[a], "me": a == i})
+	var o := brief(rec, odds, i)
+	o.merge({"horse": e.name, "num": i + 1, "place": place, "pop": odds.rank[i], "odds": odds.odds[i], "time": rec.times[i], "state": rec.state_at(i, rec.length())})
 	# 路線：每半秒一點 [離終點, 離內欄]；順位：每 1/20 賽程一點
 	var path := PackedVector2Array()
 	var t := 0.0
