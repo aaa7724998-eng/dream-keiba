@@ -19,6 +19,9 @@ var spirit := 50.0     ## 鬥志
 var obedience := 50.0  ## 服從
 var gate := 50.0       ## 起跑
 var stride := 0.0      ## 跑姿：-1 快步頻，0 標準，1 大跨步
+var head := 0.0        ## 頭頸高度：-1 低頭前伸，1 高頭
+var knee := 0.5        ## 抬膝：0 貼地滑行，1 高抬腿
+var lead_pref := 1     ## 慣用領先腳：1 左，-1 右
 var condition := 0.0   ## 當日狀態：-1 到 1
 var traits: Array[String] = []
 
@@ -49,6 +52,12 @@ static func random(rng: RandomNumberGenerator, level := 50.0) -> RaceEntry:
 	for k in ["j_judge", "j_pace", "j_nerve", "j_push"]:
 		e.set(k, clampf(rng.randfn(50.0, 15.0), 5.0, 98.0))
 	e.stride = clampf(rng.randfn(0.0, 0.5), -1.0, 1.0)
+	# 外形用獨立亂數，不影響比賽結果的亂數順序
+	var look := RandomNumberGenerator.new()
+	look.seed = hash([e.speed, e.stamina, e.stride])
+	e.head = clampf(look.randfn(0.0, 0.5), -1.0, 1.0)
+	e.knee = clampf(look.randfn(0.5 - e.stride * 0.15, 0.25), 0.0, 1.0)
+	e.lead_pref = 1 if look.randf() < 0.6 else -1
 	e.condition = clampf(rng.randfn(0.0, 0.45), -1.0, 1.0)
 	var w := rng.randf()
 	e.style = Style.ESCAPE if w < 0.13 else (Style.STALK if w < 0.43 else (Style.MID if w < 0.78 else Style.CLOSER))

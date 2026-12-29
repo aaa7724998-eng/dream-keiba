@@ -110,4 +110,15 @@
 - 世界座標：`Course.locate(距離 - s, lat)` 回傳平面座標與前進方向角。平面的 y 對應 3D 的 -Z。
 - `state`：跑動、踉蹌、倒地、空馬、已衝線。
 - 事件 `type`：`lead`、`kick`、`trait`、`blocked`、`contact`、`clip`、`cut_off`、`interference`、`stumble`、`unseated`、`fall`、`pileup`、`jump_over`、`demoted`。
-- 第 4 節其餘的跑姿欄位（步幅、相位、領先腳、耳朵等）會在 M2 加入，欄位名稱以第 4 節為準。
+
+## 8. 跑姿資料與佔位模型（M2）
+
+`HorseMotion.new(recording).sample(馬的索引, 時間)` 回傳第 4 節的欄位，任意時間都能取，可重播和慢動作。與第 4 節不同之處：
+
+- `gait` 目前有站立、步行、慢跑、奔跑、踉蹌、跌倒、跳躍。倒地和起身包含在「跌倒」，以 `gait_time`（事件開始後秒數）區分：約 1 秒倒下，9 秒後起身。
+- `lead` 是 1（左）到 -1（右）的連續值，換腳約 0.45 秒完成。
+- 另有 `head_turn`（轉頭看對手）和 `jockey_time`（落馬後秒數）。
+
+**步伐相位的約定**：左領先腳時，右後腳 0.00、左後腳 0.15、右前腳 0.35、左前腳 0.52 著地，每腳著地約占週期 0.18，之後四腳騰空。右領先腳左右對調。正式奔跑動作請對齊這個相位。
+
+**替換方式**：正式的馬做好後，只需提供與 `game/view3d/horse_rig.gd` 相同的 `setup()` 和 `apply()`；步幅規則在 `HorseMotion.stride_at()`。`gait_library.gd` 與 `jockey_mesh.gd` 只服務佔位模型，屆時可移除。
