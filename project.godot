@@ -2,10 +2,13 @@ config_version=5
 
 [application]
 config/name="夢想賽馬"
-config/version="0.1.0"
+config/version="0.2.0"
 run/main_scene="res://game/view3d/race_3d.tscn"
 config/icon="res://assets/icon.png"
 config/features=PackedStringArray("4.5", "GL Compatibility")
+
+[audio]
+general/text_to_speech=true
 
 [display]
 window/size/viewport_width=720

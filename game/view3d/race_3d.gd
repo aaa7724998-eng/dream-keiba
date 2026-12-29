@@ -1,40 +1,58 @@
 extends Node3D
-## 立體比賽檢視。馬匹與賽場由美術端提供（art/）；鏡頭是基本版，正式導播在 M3。
+## 比賽轉播畫面。只讀錄製資料：導播排鏡頭、播報出字幕與語音、觀眾與聲音跟著賽況變化。
 
-const WAIT := 2.5              ## 開閘前的秒數
-const CAMS := ["自動", "側面", "前方", "空拍", "騎師", "近拍"]
+## [名稱, RaceCamera 的 kind]；第一個由導播決定
+const CAMS := [["導播", ""], ["側面", "side"], ["前方", "front"], ["空拍", "aerial"], ["騎師", "rider"], ["近拍", "close"], ["看台", "tv"]]
+const CROWDS := [0.1, 0.3, 0.65, 0.95]
 var rec: RaceRecording
 var motion: HorseMotion
+var odds: Odds
+var director: Director
+var talk: Commentary
+var crowd: Crowd
 var rng := RandomNumberGenerator.new()
 var course_i := 0
 var weather := 0
-var t := 0.0                  ## 負值為閘內等待
+var grade := 2
+var t := 0.0                  ## 比賽時間；負值為開賽前
+var air := 0.0                ## 轉播時間：實況時等於 t，重播期間繼續前進，供播報使用
+var seg := 0                  ## 目前播到 director.program 的第幾段
 var rate := 1.0
 var playing := true
 var cam_mode := 0
-var focus := -1
+var mine := -1                ## 自己的馬，也是手動鏡頭跟拍的對象
 var rank: Array = []
 var world: Node3D
 var rigs: Array[RaceHorse] = []
 var course: CourseVisual
+var stands: CrowdView
 var tags: Array[Label3D] = []
 var cam: Camera3D
-var next_event := 0
+var eye: RaceCamera
+var sound: RaceSound
+var voice: Voice
 var ms := 0.0                 ## 動作計算耗時，平滑後的毫秒
+var _line := -1
 var _s := HorseMotion.Sample.new()
 var _frame := 0
-var _cut := -1
+var _cut := true
 var _hidden := -1
 var l_info: Label
 var l_say: Label
-var l_focus: Label
+var l_card: Label
+var l_replay: Label
 var l_perf: Label
 var strip: HBoxContainer
+var more: VBoxContainer
 var chips: Array[Button] = []
 var b := {}
 
 func _ready() -> void:
+	DisplayServer.screen_set_keep_on(true)
 	rng.randomize()
+	sound = RaceSound.new()
+	add_child(sound)
+	voice = Voice.new()
 	_ui()
 	new_race()
 
@@ -54,32 +72,43 @@ func _ui() -> void:
 	strip = HBoxContainer.new()
 	strip.add_theme_constant_override("separation", 3)
 	top.add_child(strip)
-	l_focus = _label(top, 22)
+	l_replay = _label(top, 34)
+	l_replay.add_theme_color_override("font_color", Color("ffd84a"))
+	l_card = _label(top, 28)
 	var bot := VBoxContainer.new()
 	root.add_child(bot)
 	bot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16)
 	bot.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bot.offset_bottom = -24
 	bot.add_theme_constant_override("separation", 8)
-	l_say = _label(bot, 28)
+	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l_say = _label(bot, 32)
 	l_say.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for row in [[["cam", "", _next_cam], ["rate", "1 倍", _next_rate], ["play", "暫停", _toggle], ["again", "重看", restart]],
-			[["course", "", _next_course], ["weather", "", _next_weather], ["new", "新比賽", new_race], ["lab", "跑姿比較", func(): get_tree().change_scene_to_file("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", func(): get_tree().change_scene_to_file("res://art/demo/race_preview.tscn")]]]:
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 8)
-		bot.add_child(h)
-		for x in row:
-			var q := Button.new()
-			q.text = x[1]
-			q.custom_minimum_size.y = 60
-			q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			q.clip_text = true
-			q.add_theme_font_size_override("font_size", 23)
-			q.pressed.connect(x[2])
-			h.add_child(q)
-			b[x[0]] = q
-	l_perf = _label(bot, 16)
-	b.cam.text = "鏡頭：" + CAMS[cam_mode]
+	l_say.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	more = VBoxContainer.new()
+	more.add_theme_constant_override("separation", 8)
+	more.visible = false
+	bot.add_child(more)
+	_row(more, [["course", "", _next_course], ["weather", "", _next_weather], ["grade", "", _next_grade], ["new", "新比賽", new_race]])
+	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["lab", "跑姿比較", _open.bind("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
+	_row(bot, [["cam", "鏡頭：導播", _next_cam], ["rate", "1 倍", _next_rate], ["play", "暫停", _toggle], ["again", "跳過", _skip], ["more", "選單", func(): more.visible = not more.visible]])
+	l_perf = _label(more, 16)
+
+func _row(box: Control, items: Array) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	box.add_child(h)
+	for x in items:
+		var q := Button.new()
+		q.text = x[1]
+		q.custom_minimum_size.y = 64
+		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		q.clip_text = true
+		q.focus_mode = Control.FOCUS_NONE
+		q.add_theme_font_size_override("font_size", 23)
+		q.pressed.connect(x[2])
+		h.add_child(q)
+		b[x[0]] = q
 
 func _label(p: Control, size: int) -> Label:
 	var l := Label.new()
@@ -90,35 +119,70 @@ func _label(p: Control, size: int) -> Label:
 	p.add_child(l)
 	return l
 
+func _open(path: String) -> void:
+	voice.stop()
+	get_tree().change_scene_to_file(path)
 func _next_cam() -> void:
 	cam_mode = (cam_mode + 1) % CAMS.size()
-	_cut = -1
-	b.cam.text = "鏡頭：" + CAMS[cam_mode]
+	_cut = true
+	b.cam.text = "鏡頭：" + CAMS[cam_mode][0]
 func _next_rate() -> void:
 	rate = {1.0: 0.5, 0.5: 0.25, 0.25: 2.0, 2.0: 4.0, 4.0: 1.0}[rate]
 	b.rate.text = "%s 倍" % (str(int(rate)) if rate >= 1.0 else str(rate))
+	if rate != 1.0:
+		voice.stop()
 func _toggle() -> void:
 	playing = not playing
 	b.play.text = "暫停" if playing else "繼續"
+	if not playing:
+		voice.stop()
+func _toggle_voice() -> void:
+	voice.on = not voice.on
+	voice.stop()
+	b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
+func _toggle_sound() -> void:
+	sound.on = not sound.on
+	b.sound.text = "音效：" + ("開" if sound.on else "關")
 func _next_course() -> void:
 	course_i = (course_i + 1) % Course.LIST.size()
 	new_race()
 func _next_weather() -> void:
 	weather = (weather + 1) % RaceSetup.WEATHER_NAMES.size()
 	new_race()
+func _next_grade() -> void:
+	grade = (grade + 1) % 4
+	new_race()
+
+## 開賽前跳到開閘，重播中跳下一段，其他時候從頭看
+func _skip() -> void:
+	if t < -2.5 and seg < director.program.size() - 1:
+		t = -2.5
+		_seek()
+	elif director.program[seg].replay:
+		_enter(seg + 1)
+	else:
+		restart()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED and playing and voice:
+		_toggle()
 
 func new_race() -> void:
 	var r := RaceSetup.random(rng, course_i)
 	r.set_weather(weather, rng)
+	r.crowd = CROWDS[grade]
 	HorseNames.assign(r, rng)
-	b.course.text = r.course.name
-	b.weather.text = RaceSetup.WEATHER_NAMES[weather]
 	show_race(r)
 
 func show_race(r: RaceSetup) -> void:
 	rec = RaceSim.run(r)
 	motion = HorseMotion.new(rec)
-	focus = -1
+	odds = Odds.new(r)
+	mine = -1
+	b.course.text = r.course.name
+	b.weather.text = RaceSetup.WEATHER_NAMES[r.weather]
+	b.grade.text = Odds.GRADES[Odds.grade(r)]
+	b.voice.text = "語音：" + (("開" if voice.on else "關") if voice.available() else "無")
 	if world:
 		world.queue_free()
 	world = Node3D.new()
@@ -151,8 +215,8 @@ func show_race(r: RaceSetup) -> void:
 		rigs.append(h)
 		var l := Label3D.new()
 		l.text = str(i + 1)
-		l.font_size = 80
-		l.outline_size = 24
+		l.font_size = 64
+		l.outline_size = 20
 		l.pixel_size = 0.005
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.position.y = 2.75
@@ -161,33 +225,101 @@ func show_race(r: RaceSetup) -> void:
 		var q := Button.new()
 		q.custom_minimum_size = Vector2(0, 46)
 		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		q.focus_mode = Control.FOCUS_NONE
 		q.add_theme_font_size_override("font_size", 19)
-		q.pressed.connect(func(): focus = -1 if focus == rank[i] else rank[i]; _cut = -1)
+		q.pressed.connect(func(): pick(-1 if mine == rank[i] else rank[i]))
 		strip.add_child(q)
 		chips.append(q)
+	eye = RaceCamera.new(rec, course, rigs)
+	_plan()
+	stands = CrowdView.new()
+	world.add_child(stands)
+	var colors := {}
+	for f in crowd.fans:
+		colors[f.horse] = rigs[f.horse].visual.jockey_mat.get_shader_parameter("silk")
+	stands.build(crowd, course, colors)
 	restart()
 
+func _plan() -> void:
+	director = Director.new(rec, odds, mine)
+	talk = Commentary.new(rec, odds, director)
+	crowd = Crowd.new(rec, odds, director.time_at(rec.setup.course.home), mine)
+
+## 指定自己的馬：導播和播報會多照顧牠，從目前時間接著播
+func pick(i: int) -> void:
+	mine = i
+	var replay: bool = director.program[seg].replay
+	_plan()
+	_line = talk.lines.size() - 1 if replay else _line_at(air)
+	if not replay:
+		_seek()
+
 func restart() -> void:
-	t = -WAIT
-	next_event = 0
-	_cut = -1
+	t = -Director.INTRO
+	air = t
+	_line = -1
+	_enter(0)
 	l_say.text = ""
-	rank = rec.ranking(0.0)
+	voice.stop()
 	if not playing:
 		_toggle()
 
-func _process(dt: float) -> void:
-	if playing:
-		t = minf(t + dt * rate, rec.length() - 0.01)
-	refresh(dt)
+func _line_at(x: float) -> int:
+	var k := -1
+	while k + 1 < talk.lines.size() and talk.lines[k + 1].t <= x:
+		k += 1
+	return k
 
-func refresh(dt: float) -> void:
+## 依目前的 t 找到實況中的段落
+func _seek() -> void:
+	air = t
+	_line = _line_at(air)
+	for k in director.program.size():
+		var p := director.program[k]
+		if not p.replay and t < p.t1:
+			_enter(k)
+			return
+	_enter(director.program.size() - 1)
+
+func _enter(k: int) -> void:
+	var last := director.program.size() - 1
+	seg = mini(k, last)
+	# 手動鏡頭不插播重播
+	while cam_mode != 0 and director.program[seg].replay and seg < last:
+		seg += 1
+	_cut = true
+	if absf(t - director.program[seg].t0) > 0.2 and (director.program[seg].replay or t > director.program[seg].t1):
+		t = director.program[seg].t0
+	elif seg == last:
+		t = maxf(t, 0.0) if t > director.program[seg].t0 else director.program[seg].t0
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.1)
+	var step := 0.0
+	if playing:
+		var p := director.program[seg]
+		step = dt * rate * p.rate
+		t += step
+		air = t if t <= director.live_end and not p.replay and seg < director.program.size() - 1 else air + dt * rate
+		if t >= p.t1:
+			if seg < director.program.size() - 1:
+				_enter(seg + 1)
+			else:
+				t = p.t1
+				step = 0.0
+	refresh(step, dt)
+
+## step：比賽時間前進量；dt：實際經過時間
+func refresh(step: float, dt: float) -> void:
 	_frame += 1
 	var now := maxf(t, 0.0)
-	var step := dt * rate if playing else 0.0
 	rank = rec.ranking(now)
 	var c := rec.setup.course
 	var D := rec.setup.distance
+	var p := director.program[seg]
+	var kind: String = p.kind if cam_mode == 0 else CAMS[cam_mode][1]
+	var who: int = p.focus if cam_mode == 0 else mine
+	var target: int = who if who >= 0 else rank[0]
 	var t0 := Time.get_ticks_usec()
 	for i in rec.n:
 		var s := rec.sample(rec.s, i, now)
@@ -197,16 +329,16 @@ func refresh(dt: float) -> void:
 		var ds := maxf(1.0, rec.sample(rec.s, i, now + 0.15) - rec.sample(rec.s, i, now - 0.15))
 		h.transform = course.place(D - s + RaceHorse.NOSE, la, -c.dir * atan(dl / ds))
 		var far := cam.global_position.distance_to(h.position)
-		tags[i].visible = cam_mode != 5 and not (cam_mode == 4 and i == _target())
-		tags[i].modulate = Color("ffd84a") if i == focus else Color.WHITE
-		# 遠處的馬隔格更新，節省手機運算
-		if far > 90.0 and (_frame + i) % 3 != 0 and dt > 0.0:
+		tags[i].visible = (i == mine or kind in ["aerial", "tv", "front", "side"]) and kind != "gate_face" and not (kind == "rider" and i == target) and far < 160.0
+		tags[i].modulate = Color("ffd84a") if i == mine else Color.WHITE
+		# 遠處的馬隔格更新，節省手機運算；鏡頭拉近時不能省
+		if far > 90.0 and cam.fov > 25.0 and (_frame + i) % 3 != 0 and step > 0.0 and not _cut:
 			continue
 		motion.sample(i, now, _s)
 		h.apply(_s, now)
 		if t < 0.0:
 			h.visual.refresh(step)
-	var hide := _target() if cam_mode == 4 else -1      # 騎師視角時藏起自己
+	var hide := target if kind == "rider" else -1      # 騎師視角時藏起自己
 	if _hidden != hide:
 		if _hidden >= 0:
 			rigs[_hidden].jockey.visible = true
@@ -214,89 +346,53 @@ func refresh(dt: float) -> void:
 	if hide >= 0:
 		rigs[hide].jockey.visible = false
 	ms = lerpf(ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.05)
-	while next_event < rec.events.size() and rec.events[next_event].t <= t:
-		var x := RaceText.line(rec, rec.events[next_event])
-		if x != "":
-			l_say.text = x
-		next_event += 1
 	course.gate.set_race_time(t)
-	_camera(dt)
-	course.update(step, cam, D - rec.sample(rec.s, _target(), now))
+	eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut)
+	_cut = false
+	course.update(step, cam, clampf(D - rec.sample(rec.s, target, now), -200.0, D))
+	stands.update(step, t)
+	var pack := rigs[rank[0]].position
+	sound.update(dt, t, crowd, cam.global_position.distance_to(pack), rec.sample(rec.v, rank[0], now) if t > 0.0 else 0.0, course.rain_amount(), rate * p.rate if playing else 0.0, not p.replay)
+	_talk()
 	_hud()
 
-func _target() -> int:
-	return focus if focus >= 0 else rank[0]
+func _talk() -> void:
+	var k := _line_at(air)
+	if k != _line and k >= 0:
+		_line = k
+		if rate == 1.0 and playing:
+			voice.say(talk.lines[k])
+	if k >= 0 and air < talk.lines[k].t + talk.lines[k].dur + 1.2:
+		var x: Dictionary = talk.lines[k]
+		l_say.text = ("解說：" if x.who else "") + String(x.text).trim_suffix("。")
+		l_say.modulate = Color("cfe3ff") if x.who else Color.WHITE
+	else:
+		l_say.text = ""
 
 func _hud() -> void:
 	var r := rec.setup
+	var p := director.program[seg]
 	var rem := maxf(0.0, r.distance - rec.sample(rec.s, rank[0], maxf(t, 0.0)))
-	l_info.text = "%s %s%dm　剩 %d m　%.1f 秒" % [r.course.name, "泥地" if r.course.surface else "草地", r.distance, rem, t]
+	l_info.text = "%s %s%dm　%s" % [r.course.name, "泥地" if r.course.surface else "草地", r.distance, "剩 %d m" % rem if t > 0.0 else Odds.GRADES[Odds.grade(r)]]
+	strip.visible = t > -2.5
 	for k in rec.n:
 		chips[k].text = str(rank[k] + 1)
-		chips[k].modulate = Color("ffd84a") if rank[k] == focus else Color.WHITE
-	var i := _target()
-	var e := r.entries[i]
-	motion.sample(i, maxf(t, 0.0), _s)
-	l_focus.text = "%d %s（%s）%s\n步幅 %.1f m　步頻 %.2f 次/秒　%s領先腳　體力 %d%%" % [i + 1, e.name, RaceEntry.STYLE_NAMES[e.style], "、".join(e.traits.map(func(q): return Traits.label(q))),
-		_s.stride_length, _s.speed / _s.stride_length, "左" if _s.lead > 0 else "右", (1.0 - _s.fatigue) * 100]
-	l_perf.text = "%d fps　動作 %.1f ms" % [Engine.get_frames_per_second(), ms]
-
-func _camera(dt: float) -> void:
-	var c := rec.setup.course
-	var D := rec.setup.distance
-	var i := _target()
-	var s := rec.sample(rec.s, i, maxf(t, 0.0))
-	var la := rec.sample(rec.lat, i, maxf(t, 0.0))
-	var mode := cam_mode
-	var cut := cam_mode * 10
-	if mode == 0:
-		var rem := D - rec.sample(rec.s, rank[0], maxf(t, 0.0))
-		if t < 5.0: mode = 2
-		elif rem < 35.0 and t < rec.times[rec.finish_order[0]] + 2.5: mode = 6
-		elif rem <= 0.0:
-			mode = 5
-			i = rec.finish_order[0]
-			s = rec.sample(rec.s, i, maxf(t, 0.0))
-			la = rec.sample(rec.lat, i, maxf(t, 0.0))
-		elif rem < 260.0: mode = 1
-		elif rem < c.home + 90.0: mode = 2
-		else: mode = [1, 3, 5, 2][int(t / 9.0) % 4]
-		cut = 100 + mode
-	var pos := Vector3.ZERO
-	var look := Vector3.ZERO
-	var fov := 50.0
-	var pack := s - (0.0 if focus >= 0 else 5.0)
-	match mode:
-		1:
-			pos = course.point(D - pack, c.width + 5.0, 3.6)
-			look = course.point(D - pack, 2.5, 0.9)
-			fov = 48.0
-		2:
-			pos = course.point(D - s - 17.0, la + 5.0, 3.0)
-			look = course.point(D - s + 5.0, la, 1.0)
-			fov = 46.0
-		3:
-			pos = course.point(D - pack + 24.0, 10.0, 26.0)
-			look = course.point(D - pack, 3.0, 0.0)
-			fov = 48.0
-		4:
-			var h := rigs[i]
-			pos = h.global_transform * Vector3(0.0, 2.45, -0.35)
-			look = h.global_transform * Vector3(0.0, 1.5, 9.0)
-			fov = 72.0
-		5:
-			pos = course.point(D - s - 1.5, la + 7.5, 1.5)
-			look = course.point(D - s + 1.6, la, 1.15)
-			fov = 42.0
-		6:
-			pos = course.point(-2.0, c.width + 3.0, 4.2)
-			look = course.point(clampf(D - s + 3.0, -6.0, 30.0), 3.0, 0.8)
-			fov = 50.0
-	var k := 1.0 if cut != _cut or dt <= 0.0 or mode in [4, 5] else 1.0 - exp(-dt * 8.0 * maxf(1.0, rate))
-	_cut = cut
-	_eye = pos if k == 1.0 else _eye.lerp(pos, k)
-	_aim = look if k == 1.0 else _aim.lerp(look, k)
-	cam.fov = fov
-	cam.look_at_from_position(_eye, _aim)
-var _eye := Vector3.ZERO
-var _aim := Vector3.ZERO
+		chips[k].modulate = Color("ffd84a") if rank[k] == mine else Color.WHITE
+	l_replay.visible = p.replay
+	l_replay.text = "重播"
+	b.again.text = "跳過" if t < -2.5 or p.replay else "重看"
+	var last := seg == director.program.size() - 1
+	l_card.visible = t < -2.5 or last
+	if t < -2.5:
+		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [["晴", "陰", "小雨", "大雨", "霧", "強風", "雪"][r.weather], "夜賽" if r.course.night else "日間", rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
+	elif last:
+		var w := rec.times[rec.order[0]]
+		var rows := []
+		for k in mini(5, rec.order.size()):
+			var i: int = rec.order[k]
+			rows.append("%d　%d號 %s（%d人氣）%s" % [k + 1, i + 1, r.entries[i].name, odds.rank[i], "　%d:%04.1f" % [int(w) / 60, fmod(w, 60.0)] if k == 0 else ""])
+		if mine >= 0 and rec.order.find(mine) >= 5:
+			rows.append("%d　%d號 %s" % [rec.order.find(mine) + 1, mine + 1, r.entries[mine].name])
+		l_card.text = "比賽結果\n" + "\n".join(rows)
+	if more.visible:
+		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]

@@ -9,6 +9,7 @@
 
 - **M1 比賽核心**：完成。一萬場統計：跌倒約 185 場一次、連環撞倒約 1000 場一次、踉蹌約 24 場一次。
 - **M2 跑姿與特性外觀**：第一版完成，已接上美術端的馬、騎師與賽場。
+- **M3 轉播**：第一版完成。自動導播與慢動作重播、播報與解說（字幕加手機語音）、人氣賠率、依賽事大小變化的觀眾、現場音效。觀眾外觀與音效為佔位素材。
 
 用 Godot 4.5.1 開啟並執行即可看立體比賽。點上方號碼可跟拍一匹馬，「跑姿比較」可並排檢查步態。
 俯視除錯工具在 `game/view/race_viewer.tscn`。
@@ -20,6 +21,7 @@
 | `game/race/` | 比賽模擬。`race_setup` 輸入 → `race_sim` 計算 → `race_recording` 輸出 |
 | `game/race/horse_motion.gd` | 由錄製結果推算步幅、領先腳、頭頸、耳朵等動作參數 |
 | `game/view3d/` | 立體檢視：步態產生、馬匹與騎師、佔位賽道、跑姿比較 |
+| `game/broadcast/` | 轉播：導播排鏡頭、取景、播報、語音、觀眾、聲音 |
 | `game/view/` | 俯視除錯工具，只讀錄製結果 |
 | `game/placeholder/` | 佔位素材，馬匹模型為 Quaternius（CC0） |
 | `art/` | 美術端使用 |
@@ -32,6 +34,8 @@ godot --headless --path . --import                      # 第一次開啟前
 godot --headless --path . -s tests/test_race.gd         # 比賽測試
 godot --headless --path . -s tests/test_motion.gd       # 跑姿測試
 godot --headless --path . -s tests/test_art_link.gd     # 比賽資料與美術銜接測試
+godot --headless --path . -s tests/test_broadcast.gd    # 導播、播報、觀眾測試
+godot --headless --path . -s tests/test_show.gd         # 從頭到尾播完一場
 GODOT=/path/to/godot python3 tools/batch.py 1000        # 平衡與事故統計
 ```
 
