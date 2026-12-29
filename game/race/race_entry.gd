@@ -9,6 +9,7 @@ enum Timing { EARLY, NORMAL, LATE }                ## 戰術：出手時機
 const STYLE_NAMES := ["逃", "先", "差", "追"]
 
 var name := ""
+var look := 0          ## 外觀種子；0 代表由名字與能力決定
 var style := Style.STALK
 var speed := 50.0      ## 極速
 var accel := 50.0      ## 加速

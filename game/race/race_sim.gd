@@ -107,8 +107,10 @@ func _prepare(r: RaceSetup) -> void:
 		var pw := (e.power - 50.0) / 10.0
 		var form := e.condition * 0.07 + rng.randfn(0.0, 0.075)
 		cs[i] = BASE_CS + (sp + sta) * 0.043 + form
-		vmax[i] = BASE_VMAX + sp * 0.16 + e.stride * 0.10 + form + (e.j_push - 50.0) * 0.002
-		w0[i] = BASE_W * (1.0 + sta * 0.045)
+		vmax[i] = BASE_VMAX + sp * 0.16 + e.stride * 0.10 + form + (e.j_push - 50.0) * 0.004
+		w0[i] = BASE_W * (1.0 + sta * 0.045 + (e.j_judge - 50.0) * 0.0008)
+		if e.position != RaceEntry.Position.DEFAULT:      # 位置違反個性會不自在，越聽話影響越小
+			w0[i] *= 1.0 - absi(rs[i] - e.style) * (0.016 - e.obedience * 0.00014)
 		acc[i] = (0.62 + (e.accel - 50.0) * 0.006) * (1.0 - e.stride * 0.12)
 		agi[i] = clampf(e.agility / 100.0 - e.stride * 0.08, 0.05, 1.0)
 		need[i] = 1.45 - (e.j_nerve + e.spirit - 100.0) * 0.003
@@ -513,7 +515,12 @@ func _contacts() -> void:
 			if st[a] == State.DOWN and timer[a] <= 0.0 or st[b] == State.DOWN:
 				continue
 			if st[a] == State.DOWN:
-				_hurdle(b, a)
+				if ds < 1.6 and v[b] - v[a] < 4.0 and cool[b] <= 0.0:      # 已經在旁邊的馬往外閃，不可能起跳
+					var away := -1.0 if dl >= 0.0 else 1.0
+					vl[b] = away * 1.8
+					lat[b] = clampf(lat[b] + away * (0.86 - ad) * 0.35, 0.5, c.width - 0.5)
+				else:
+					_hurdle(b, a)
 				continue
 			if ds > 1.7:
 				# 前蹄碰到前馬後蹄

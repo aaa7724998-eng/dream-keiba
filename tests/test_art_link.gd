@@ -14,9 +14,9 @@ func _init() -> void:
 
 func _run() -> void:
 	await process_frame
-	for k in [4117, 4195, 5338]:   # 有馬跌倒、後方的馬跳過
+	for k in [4622, 5370, 6060, 6079, 6091]:   # 有馬跌倒、後方的馬跳過
 		await _race(k, "jump_over")
-	for k in [4226, 5344]:         # 騎師落馬
+	for k in [4226, 4234, 6056]:         # 騎師落馬
 		await _race(k, "unseated")
 	print("全部通過" if bad == 0 else "失敗：%d" % bad)
 	quit(int(bad > 0))
@@ -57,7 +57,7 @@ func _jump(k: int, rec: RaceRecording, m: HorseMotion, h: RaceHorse, e: Dictiona
 		var gap := rec.sample(rec.s, e.a, t) - rec.sample(rec.s, e.b, t)
 		for n in HOOVES:
 			var p: Vector3 = sk.get_bone_global_pose(sk.find_bone(n)) * SOLE
-			if absf(gap + p.z) < 0.6:
+			if absf(gap + p.z) < 0.6 and absf(gap) < 1.9 and t >= e.t:      # 倒地後、馬身越過的期間
 				low = minf(low, p.y)
 		t += 1.0 / 60.0
 	check(low > 0.5 and low < 9.0, "%d %d 號跳過 %d 號，蹄底最低 %.2f m" % [k, e.a + 1, e.b + 1, low])

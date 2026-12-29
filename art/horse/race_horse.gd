@@ -36,7 +36,7 @@ static var _spray_mesh: ArrayMesh
 
 func setup(e: Object, num: int, field := 18) -> void:
 	visual = HorseVisual.new(); add_child(visual); jockey = visual._jockey_root
-	var rng := RandomNumberGenerator.new(); rng.seed = hash([e.name, e.speed, "look"])
+	var rng := RandomNumberGenerator.new(); rng.seed = e.look if e.look != 0 else hash([e.name, e.speed, "look"])      # look 由玩法端指定時，能力成長不會改變外觀
 	var c: Array = COATS[["bay", "bay", "bay", "bay", "dark_bay", "dark_bay", "chestnut", "chestnut", "liver", "black", "grey"][rng.randi() % 11]] if rng.randf() > .01 else COATS.white
 	visual.set_horse_look(c[0], c[1], c[2], c[3], rng.randi() % 16 if rng.randf() < .55 else 0, [0,0,1,3,2,1][rng.randi() % 6])
 	var a := Color.from_hsv(rng.randf(), .85, .75); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .8, .85)
@@ -53,7 +53,10 @@ func setup(e: Object, num: int, field := 18) -> void:
 func bind(rec: Object, i: int) -> void:
 	_rec = rec; _i = i; _hurdles.clear(); _t = -1.0; visual.sweat = PaddockManner.nerves(rec.setup.entries[i], rec.setup.crowd) * .85      # 怕吵的馬賽前就流汗
 	for e in rec.events:
-		if e.type == "jump_over" and e.a == i and e.b >= 0: _hurdles.append({t = e.t, s = rec.sample(rec.s, e.b, e.t)})
+		if e.type == "jump_over" and e.a == i and e.b >= 0: 
+			var x: float = e.t      # 倒地的馬還會往前滑，以真正越過的時刻與位置為準
+			while rec.state_at(e.b, e.t + .05) == 2 and x < e.t + 2.0 and rec.sample(rec.s, i, x) < rec.sample(rec.s, e.b, x): x += .05
+			_hurdles.append({t = x, s = rec.sample(rec.s, e.b, x)})
 
 ## m 為 HorseMotion.Sample，t 為比賽時間（請直接傳 t，不要加偏移）
 func apply(m: Object, t: float) -> void:

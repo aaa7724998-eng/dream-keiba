@@ -14,7 +14,7 @@ func _init() -> void:
 	await process_frame
 	v.set_process(false)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 4195
+	rng.seed = 6091
 	var r := RaceSetup.random(rng)
 	HorseNames.assign(r, rng)
 	var t0 := Time.get_ticks_msec()

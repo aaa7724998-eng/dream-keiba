@@ -22,6 +22,7 @@ var seg := 0                  ## 目前播到 director.program 的第幾段
 var rate := 1.0
 var playing := true
 var cam_mode := 0
+var career := false            ## 播放馬房安排的比賽；否則是自由觀賽
 var mine := -1                ## 自己的馬，也是手動鏡頭跟拍的對象
 var rank: Array = []
 var world: Node3D
@@ -50,6 +51,7 @@ var l_perf: Label
 var strip: HBoxContainer
 var more: VBoxContainer
 var chips: Array[Button] = []
+var b_out: Button
 var b := {}
 
 func _ready() -> void:
@@ -59,8 +61,12 @@ func _ready() -> void:
 	add_child(sound)
 	voice = Voice.new()
 	add_child(voice)
+	career = Stable.showing != null
 	_ui()
-	new_race()
+	if career:
+		show_race(Stable.showing.setup, Stable.showing)
+	else:
+		new_race()
 
 func _ui() -> void:
 	var layer := CanvasLayer.new()
@@ -101,8 +107,19 @@ func _ui() -> void:
 	more.add_theme_constant_override("separation", 8)
 	more.visible = false
 	bot.add_child(more)
+	if career:
+		b_out = Button.new()
+		b_out.text = "看賽後報告"
+		b_out.custom_minimum_size.y = 76
+		b_out.add_theme_font_size_override("font_size", 28)
+		b_out.focus_mode = Control.FOCUS_NONE
+		b_out.pressed.connect(_leave)
+		bot.add_child(b_out)
 	_row(more, [["course", "", _next_course], ["weather", "", _next_weather], ["hour", "", _next_hour], ["grade", "", _next_grade], ["new", "新比賽", new_race]])
-	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["lab", "跑姿比較", _open.bind("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
+	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["out", "離開賽場", _leave], ["lab", "跑姿比較", _open.bind("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
+	if career:      # 賽事已經決定，不能更換
+		for k in ["course", "weather", "hour", "grade", "new", "lab", "bench"]:
+			b[k].visible = false
 	_row(bot, [["cam", "鏡頭：導播", _next_cam], ["rate", "1 倍", _next_rate], ["play", "暫停", _toggle], ["again", "跳過", _skip], ["more", "選單", func(): more.visible = not more.visible]])
 	l_perf = _label(more, 16)
 
@@ -130,6 +147,10 @@ func _label(p: Control, size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
 	return l
+
+func _leave() -> void:
+	Stable.showing = null
+	_open("res://game/stable/stable.tscn")
 
 func _open(path: String) -> void:
 	voice.hush()
@@ -178,7 +199,9 @@ func _skip() -> void:
 		restart()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED and playing and voice:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		more.visible = not more.visible
+	elif what == NOTIFICATION_APPLICATION_PAUSED and playing and voice:
 		_toggle()
 
 func new_race() -> void:
@@ -190,11 +213,11 @@ func new_race() -> void:
 	HorseNames.assign(r, rng)
 	show_race(r)
 
-func show_race(r: RaceSetup) -> void:
-	rec = RaceSim.run(r)
+func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
+	rec = done if done else RaceSim.run(r)
 	motion = HorseMotion.new(rec)
 	odds = Odds.new(r)
-	mine = -1
+	mine = Stable.showing_me if career else -1
 	b.course.text = r.course.name
 	b.hour.text = HOURS[hour_i][0]
 	b.weather.text = RaceSetup.WEATHER_NAMES[r.weather]
@@ -245,7 +268,8 @@ func show_race(r: RaceSetup) -> void:
 		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		q.focus_mode = Control.FOCUS_NONE
 		q.add_theme_font_size_override("font_size", 19)
-		q.pressed.connect(func(): pick(-1 if mine == rank[i] else rank[i]))
+		if not career:
+			q.pressed.connect(func(): pick(-1 if mine == rank[i] else rank[i]))
 		strip.add_child(q)
 		chips.append(q)
 	eye = RaceCamera.new(rec, course, rigs)
@@ -417,6 +441,8 @@ func _hud() -> void:
 	l_replay.text = "重播"
 	b.again.text = "跳過" if t < -2.5 or p.replay else "重看"
 	var last := seg == director.program.size() - 1
+	if career:
+		b_out.visible = last
 	var photo: bool = last and t - p.t0 > 18.0 and t < p.t1      # 頒獎合照有自己的看板
 	l_card.visible = (t > -16.5 and t < -2.5) or (last and not photo)       # 看台與圍場時不擋畫面
 	if t < -2.5:

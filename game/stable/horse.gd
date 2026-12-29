@@ -1,0 +1,110 @@
+class_name Horse
+extends RefCounted
+## 玩家的馬：能力、上限、特性、身體狀況與戰績。
+
+const ABILITIES := ["speed", "accel", "stamina", "power", "agility", "spirit", "obedience", "gate"]
+const LABELS := {"speed": "極速", "accel": "加速", "stamina": "耐力", "power": "力量", "agility": "靈活", "spirit": "鬥志", "obedience": "服從", "gate": "起跑"}
+const RETIRE_AGE := 8      ## 滿這個歲數就必須引退
+
+var name := ""
+var look := 1              ## 毛色與彩衣的種子，能力改變時外觀不變
+var female := false
+var age := 3
+var now := {}
+var cap := {}
+var style := RaceEntry.Style.STALK
+var stride := 0.0
+var head := 0.0
+var knee := 0.5
+var lead_pref := 1
+var traits: Array[String] = []
+var known: Array[String] = []       ## 已發現的特性
+var fatigue := 0.0         ## 0 到 100
+var mood := 65.0           ## 0 到 100
+var fat := 0.0             ## 比理想體重多幾公斤
+var weight := 480          ## 理想體重
+var hurt := 0              ## 還要休養幾週
+var hurt_name := ""
+var retired := false
+var why_retired := ""
+var last_kind := ""        ## 上次的訓練
+var same := 0              ## 連續做同一種訓練幾週
+var idle := 0              ## 幾週沒出賽
+var earned := 0            ## 總獎金（萬）
+var rides := {}            ## 騎師名 -> 合作次數
+var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
+
+const SAVED := ["name", "look", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "fat", "weight",
+	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record"]
+
+static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
+	var e := RaceEntry.random(rng, level)
+	var h := Horse.new()
+	for k in ["style", "stride", "head", "knee", "lead_pref"]:
+		h.set(k, e.get(k))
+	h.traits = e.traits.duplicate()
+	h.look = rng.randi_range(1, 1 << 30)
+	h.female = rng.randf() < 0.45
+	h.weight = rng.randi_range(446, 512)
+	for k in ABILITIES:
+		h.now[k] = lerpf(e.get(k), level, 0.35)
+		h.cap[k] = clampf(h.now[k] + maxf(6.0, rng.randfn(room, 7.0)), 30.0, 97.0)
+	return h
+
+func to_dict() -> Dictionary:
+	var d := {"traits": Array(traits), "known": Array(known)}
+	for k in SAVED:
+		d[k] = get(k)
+	return d
+
+static func from_dict(d: Dictionary) -> Horse:
+	var h := Horse.new()
+	for k in SAVED:
+		if d.has(k):
+			h.set(k, d[k])
+	h.traits.assign(d.traits)
+	h.known.assign(d.known)
+	return h
+
+func entry() -> RaceEntry:
+	var e := RaceEntry.new()
+	for k in ["name", "look", "style", "stride", "head", "knee", "lead_pref"]:
+		e.set(k, get(k))
+	for k in ABILITIES:
+		e.set(k, now[k])
+	e.traits = traits.duplicate()
+	e.condition = form()
+	return e
+
+## 當日狀態 -1 到 1，不含比賽當天的運氣
+func form() -> float:
+	var x := (mood - 60.0) / 70.0 + 0.35 - maxf(0.0, fatigue - 20.0) / 50.0 - maxf(0.0, absf(fat) - 4.0) / 22.0
+	if idle > 10:      # 太久沒出賽，比賽感覺生疏
+		x -= 0.15
+	return clampf(x, -1.0, 1.0)
+
+func form_name() -> String:
+	var x := form()
+	return "絕佳" if x > 0.45 else ("良好" if x > 0.15 else ("普通" if x > -0.15 else ("不佳" if x > -0.5 else "很差")))
+
+func overall() -> float:
+	return entry().overall()
+
+func wins(min_cls := 0) -> int:
+	return record.filter(func(r): return r.place == 1 and r.cls >= min_cls).size()
+
+func age_name() -> String:
+	return "%d 歲%s" % [age, "牝馬" if female else "牡馬"]
+
+func describe() -> String:
+	return "%s　%s" % [age_name(), ["逃（喜歡領先）", "先（跟在前面）", "差（中段等待）", "追（最後才追）"][style]]
+
+func value() -> int:      ## 賣出或引退時的收入（萬）
+	var x := pow(maxf(0.0, overall() - 30.0) / 10.0, 2.2) * 45.0 * clampf((9.0 - age) / 6.0, 0.15, 1.0) + earned * 0.06
+	return int(snappedf(maxf(60.0, x * (0.5 if hurt > 0 or retired else 1.0)), 10.0))
+
+static func letter(x: float) -> String:
+	for q in [[85, "S"], [75, "A"], [65, "B"], [55, "C"], [45, "D"], [35, "E"]]:
+		if x >= q[0]:
+			return q[1]
+	return "F"
