@@ -15,6 +15,7 @@ func _init() -> void:
 	if a.is_empty() or "jump" in a: _jump()
 	if a.is_empty() or "leave" in a: _leave()
 	if a.is_empty() or "show" in a: _show()
+	if a.is_empty() or "pre" in a: _pre()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -140,3 +141,35 @@ func _show() -> void:
 		for t in [-3.0, 1.0, 30.0, 70.0, rec.length()]: w.update(.1, t); check(v.crowd._goal[-1] == CrowdVisual.MOODS[c.mood(t)][-1], "%.0f 秒情緒 %s" % [t, Crowd.MOOD_NAMES[c.mood(t)]])
 		w.free()
 	v.free()
+
+## 賽前進場：馬身不重疊、入閘時不滑步、結束時就在起跑位置、跳回去結果相同
+func _pre() -> void:
+	for ci in 4:
+		var rec := race(ci + 3, ci); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var hs := []
+		for i in rec.n: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); hs.append(h)
+		var pre := PreRace.new(); root.add_child(pre); pre.setup(v, rec, hs); var gap := INF; var at := 0.0; var slip := 0.0; var run := {}; var u := 0.0; var who: int = pre._late.keys()[-1]; var sk: Skeleton3D = hs[who].visual.horse_skel; var mid := Vector3.ZERO; var k := 0; var through := false
+		var from: float = PreRace.LENGTH - PreRace.TIMES[3]
+		while u < PreRace.LENGTH:
+			pre.apply(u, 1.0 / 30)
+			if k % 6 == 0:
+				for i in rec.n: for j in i:
+					var a: Transform3D = hs[i].global_transform; var b: Transform3D = hs[j].global_transform
+					if a.origin.distance_squared_to(b.origin) > 16.0: continue
+					var c := Geometry3D.get_closest_points_between_segments(a * Vector3(0, 0, -.9), a * Vector3(0, 0, 1.0), b * Vector3(0, 0, -.9), b * Vector3(0, 0, 1.0)); var d := c[0].distance_to(c[1])
+					if d < gap: gap = d; at = u
+			if u > from + .5 and u < from + pre._late[who].at - .15:      # 停步收腿的半秒在閘內，另外記在 README
+				for b in FEET:
+					var w: Vector3 = hs[who].global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - hs[who].position.y > .008: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: slip = maxf(slip, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			through = through or (u < from - .05 and v.gate.visible)      # 閘門可能就在看台前，馬群經過時必須收起
+			if k == 960: mid = hs[who].global_position
+			u += 1.0 / 30; k += 1
+		var off := 0.0
+		pre.apply(PreRace.LENGTH, .01)
+		for i in rec.n: off = maxf(off, hs[i].position.distance_to(v.point(rec.setup.distance + RaceHorse.NOSE, rec.sample(rec.lat, i, 0.0))))
+		pre.apply(960.0 / 30, .01); var back: float = hs[who].global_position.distance_to(mid)
+		check(gap > .85 and slip < .17 and off < .02 and not through and back < .01, "%s 進場 %d 匹：馬身中線最近 %.2f m（%.1f 秒），轉彎入閘滑動 %.0f mm，終點誤差 %.3f m，倒轉誤差 %.3f m" % [rec.setup.course.name, rec.n, gap, at, slip * 1000, off, back])
+		for h in hs: h.free()
+		pre.free(); v.free()

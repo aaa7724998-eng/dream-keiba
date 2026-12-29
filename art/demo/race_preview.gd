@@ -77,9 +77,12 @@ func _field() -> void:
 	for k in extra + 1:
 		for i in rec.n:
 			var h := RaceHorse.new(); add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); h.wetness = course.wetness(); horses.append(h)
-func restart() -> void: t = -2.5; _cut = -1
+	if not pre: pre = PreRace.new(); add_child(pre)
+	pre.setup(course, rec, horses.slice(0, rec.n))
+func restart() -> void: t = -2.5; _cut = -1; pre_u = -1.0
+func parade() -> void: t = -2.5; mode = 0; btn.cam.text = "鏡頭：自動"; pre_u = 0.0
 func jump_to(rem: float) -> void:        # 跳到領先馬離終點 rem 公尺時
-	t = 0.0
+	t = 0.0; pre_u = -1.0
 	while t < rec.length() - 1.0 and rec.setup.distance - rec.sample(rec.s, rec.ranking(t)[0], t) > rem: t += .25
 	_cut = -1
 func set_sky(k: int, secs := 0.0) -> void:
@@ -93,9 +96,13 @@ func _process(dt: float) -> void:
 	if t > rec.length() - .02:
 		if bench >= 0: jump_to(330.0)
 		else: t = rec.length() - .02; d = 0.0
+	if pre_u >= 0.0:
+		t = -2.5; pre_u += d
+		if pre_u >= PreRace.LENGTH: restart()
 	step(d); _hud(dt)
 
 func step(d: float) -> void:
+	if pre_u >= 0.0: _step_pre(d); return
 	_frame += 1; var c := rec.setup.course; var D := rec.setup.distance; var a := Time.get_ticks_usec(); var now := maxf(t, 0.0)
 	for q in horses.size():
 		var i := q % rec.n; var h := horses[q]; var back := (q / rec.n) * 7.0; var s := rec.sample(rec.s, i, now); var la := rec.sample(rec.lat, i, now)
@@ -108,6 +115,11 @@ func step(d: float) -> void:
 	if mode == 7: _paddock(d)
 	for w in walkers: w.visible = mode == 7
 	_mood(); course.gate.set_race_time(t); _camera(d); course.update(d, cam, _focus_rem)
+func _step_pre(d: float) -> void:
+	var a := Time.get_ticks_usec(); pre.apply(pre_u, d); cost = lerpf(cost, (Time.get_ticks_usec() - a) / 1000.0, .05)
+	for w in walkers: w.visible = false
+	var q := pre.camera(pre_u); cam.fov = q[2]; cam.look_at_from_position(q[0], q[1]); _cut = -1; var k: int = PreRace.stage_at(pre_u)[0]
+	course.set_mood(CrowdVisual.Mood.EXPECT if k != PreRace.Stage.CANTER else CrowdVisual.Mood.CHEER); course.update(d, cam, rec.setup.distance if k == PreRace.Stage.LOAD else 60.0)
 var _focus_rem := 0.0
 var _clockc := 0.0
 
@@ -149,8 +161,10 @@ func _camera(dt: float) -> void:
 	_cut = tag; _eye = pos if k == 1.0 else _eye.lerp(pos, k); _aim = look if k == 1.0 else _aim.lerp(look, k); cam.fov = fov; cam.look_at_from_position(_eye, _aim)
 
 # ---------- 跑分 ----------
-const PLAN := [["翠原", 0, 0, 1.0, 9, .95, 0, 0], ["港灣", 0, 0, 1.0, 9, .95, 0, 1], ["嶺山", 0, 0, 1.0, 9, .95, 0, 2], ["星夜", 0, 0, 1.0, 9, .95, 1, 3], ["星夜大雨、2 倍像素", 3, 0, 1.414, 9, .95, 1, 3]]      # 末項為賽場
+const PLAN := [["圍場進場", 0, 0, 1.0, 0, .95, 0, 0, 1.0], ["快步、慢跑", 0, 0, 1.0, 0, .95, 0, 2, 12.0], ["入閘", 0, 0, 1.0, 0, .95, 0, 1, 27.0], ["夜間入閘", 0, 0, 1.0, 0, .95, 1, 3, 27.0], ["最後直線大雨", 3, 0, 1.0, 6, .95, 0, 0]]      # 第 8 項為賽場，第 9 項為進場的起始秒數
 var _home := 0
+var pre: PreRace                  ## 賽前進場；pre_u < 0 為不播放
+var pre_u := -1.0
 func start_bench() -> void:
 	results.clear(); _home = course_i; panel.visible = false; mode = 0; rate = 1.0; playing = true; bench = -1; _bench_step()
 func _bench_step() -> void:
@@ -159,7 +173,9 @@ func _bench_step() -> void:
 		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; course_i = _home; new_race(); set_sky(0); course.set_night(night == 1 or night < 0 and course.course.night); _field(); _fans(); restart()
 		results.append("%s　%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name()]); return
 	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; if p[7] != course_i or bench == 0: course_i = p[7]; new_race()
-	set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5]); jump_to(330.0)
+	set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5])
+	if p.size() > 8: parade(); pre_u = p[8]
+	else: jump_to(330.0)
 func _hud(dt: float) -> void:
 	if dts.is_empty(): return
 	var sum := 0.0; for x in dts: sum += x
@@ -179,7 +195,7 @@ func _ui() -> void:
 	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % SKIES.size(), 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
 	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", func(): mode = 7; _cut = -1; btn.cam.text = "鏡頭：圍場"], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
 	_row([["course", "賽場：翠原", func(): course_i = (course_i + 1) % 4; night = -1; new_race()], ["night", "白天", func(): night = int(course._night < .5); course.set_night(night == 1); btn.night.text = "夜間" if night else "白天"]])
-	_row([["a", "出閘", restart], ["b", "對面直線", func(): jump_to(1100.0)], ["c", "最後直線", func(): jump_to(420.0)], ["d", "換一場", func(): race_no += 1; new_race()], ["f", "跑姿比較", func(): get_tree().change_scene_to_file("res://art/demo/gaits.tscn")], ["e", "單馬動作", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
+	_row([["p", "進場", parade], ["a", "出閘", restart], ["b", "對面", func(): jump_to(1100.0)], ["c", "直線", func(): jump_to(420.0)], ["d", "換一場", func(): race_no += 1; new_race()], ["f", "跑姿", func(): get_tree().change_scene_to_file("res://art/demo/gaits.tscn")], ["e", "單馬", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
 func _row(a: Array) -> void:
 	var r := HBoxContainer.new(); panel.add_child(r)
 	for q in a:

@@ -5,6 +5,8 @@ const FIRST := 1.0
 const STEP := 1.15
 const OPEN := 0.14                ## 開門所需秒數
 var _doors: MultiMesh
+var _rear: MultiMesh
+var _rear_open := PackedFloat32Array()
 var _n := 0
 var _dir := 1.0
 var _open := -1.0
@@ -27,6 +29,9 @@ func build(n: int, dir: float, mat: Material) -> void:
 	var d := MeshKit.new(); d.box(Vector3(.27, 1.25, 0), Vector3(.50, 1.0, .06), G); d.box(Vector3(.27, 1.25, 0), Vector3(.42, .10, .075), W); d.box(Vector3(.27, .55, 0), Vector3(.50, .06, .05), W)
 	_doors = MultiMesh.new(); _doors.transform_format = MultiMesh.TRANSFORM_3D; _doors.mesh = d.commit(); _doors.instance_count = n * 2
 	var dn := MultiMeshInstance3D.new(); dn.multimesh = _doors; dn.material_override = mat; dn.custom_aabb = AABB(Vector3(minf(x.call(l0), x.call(l1)) - 1, 0, -4), Vector3(wide + 2, 4, 6)); add_child(dn)
+	_rear = MultiMesh.new(); _rear.transform_format = MultiMesh.TRANSFORM_3D; _rear.mesh = _doors.mesh; _rear.instance_count = n * 2; _rear_open.resize(n); _rear_open.fill(-1.0)
+	var rn := MultiMeshInstance3D.new(); rn.multimesh = _rear; rn.material_override = mat; rn.custom_aabb = dn.custom_aabb; add_child(rn)
+	for i in n: set_rear(i, 0.0)
 	# 閘號
 	var q := QuadMesh.new(); q.size = Vector2(.62, .46); var nm := MultiMesh.new(); nm.transform_format = MultiMesh.TRANSFORM_3D; nm.use_custom_data = true; nm.mesh = q; nm.instance_count = n * 2
 	for i in n:
@@ -36,6 +41,11 @@ func build(n: int, dir: float, mat: Material) -> void:
 	sm.set_shader_parameter("t", load(get_script().resource_path.get_base_dir() + "/../horse/numbers.png")); nn.material_override = sm; nn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(nn)
 	set_race_time(-1.0)
 
+## 第 i 閘的後門：0 關、1 全開（往後開）
+func set_rear(i: int, open: float) -> void:
+	if i >= _n or _rear_open[i] == open: return
+	_rear_open[i] = open; var a := open * 1.62; var c := -(FIRST + STEP * i) * _dir
+	for s in 2: _rear.set_instance_transform(i * 2 + s, Transform3D(Basis(Vector3.UP, a if s == 0 else PI - a), Vector3(c - (1.0 if s == 0 else -1.0) * STEP * .5, 0, -3.12)))
 ## 比賽時間（秒）；0 為開閘。倒轉重播也可直接給時間。25 秒後收起，避免馬群再次經過時擋路。
 func set_race_time(t: float) -> void:
 	visible = t < 25.0

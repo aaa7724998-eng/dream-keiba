@@ -69,13 +69,13 @@ def frame(d, pole):
 def two(a, t, l1, l2, pole):
     d = t - a; L = np.linalg.norm(d, axis=1, keepdims=True); D = np.minimum(L, (l1 + l2) * .999); d = d / L; p = pole - (pole * d).sum(1, keepdims=True) * d; p /= np.linalg.norm(p, axis=1, keepdims=True)
     c = (l1 ** 2 + D ** 2 - l2 ** 2) / (2 * l1 * D); return a + d * l1 * c + p * l1 * np.sqrt(np.maximum(1 - c * c, 0)), a + d * D
-def ride(g, hip, lean, hand, push=0., rein=0., damp=.45, low=1., whip=None, calm=None):
+def ride(g, hip, lean, hand, push=0., rein=0., damp=.45, low=1., whip=None, calm=None, post=0.):
     """g: 馬的步態（取胸背位置）；hip/hand: 相對座標；push: 推騎幅度；low: 1 = 前傾蹲姿"""
     N, P_ = H.N, H.PH; sp = g.spine(); one = np.ones(N); C = {}; T = np.tile(np.array([np.array(q) - (np.array(JOINTS[p][2]) if p >= 0 else 0) for _, p, q in JOINTS]), (N, 1, 1)).astype(float)
     def on(bone, pt, g=g, sp=sp):  # 馬骨上的點（世界）
         w = sp[bone] + H.rx(np.tile((np.array(pt) - HP[bone])[1:], (N, 1)), g.a[bone]); return np.stack([one * pt[0], w[:, 0], w[:, 1]], 1)
     base = on('Chest', (0, hip[0], hip[1])); ref = base if calm is None else on('Chest', (0, hip[0], hip[1]), calm, calm.spine()); m = ref.mean(0); hp = m + (ref - m) * damp + (base - ref) * .85  # calm: 沒踉蹌時的馬
-    w = np.cos(H.TAU * (P_ - .52)); hp[:, 2] += .03 * push * w; hp[:, 1] -= .012 * push * w
+    w = np.cos(H.TAU * (P_ - .52)); hp[:, 2] += .03 * push * w; hp[:, 1] -= .012 * push * w; po = post * (.5 - .5 * np.cos(H.TAU * (P_ - .22))); hp[:, 1] += po; hp[:, 2] += po * .55  # post: 快步時每步起坐一次
     G = {'Root': ax(0 * one, 0), 'Hips': ax(lean * one - .10 * low + .06 * push * w, 0), 'Spine': ax(lean * one + .04 * push * w, 0), 'Chest': ax(lean * one + .10 * low + .08 * push * w, 0)}
     hl = lean * .30; G['Neck'] = ax(hl * one + .25 * low, 0); G['Head'] = ax(hl * one * .3 + .03 * push * w, 0)
     X = {'Root': np.zeros((N, 3)), 'Hips': hp}
@@ -134,6 +134,6 @@ def clips():
     return {'ride_stumble': st, 'ride_jump': jp, 'ride_start': go, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
         'ride_whip-loop': ride(g, (1.74, -.19), 1.38, (1.54, .80), .7, whip=strike), 'ride_restrain-loop': ride(g, (1.76, -.32), .80, (1.60, .68), 0, .16),
         'ride_celebrate-loop': ride(g, (1.80, -.20), .42, (1.60, .52), 0, .04, whip=cheer),
-        'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
+        'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_trot-loop': ride(H.trot(), (1.68, -.08), .26, (1.60, .58), damp=.7, low=0, post=.11), 'ride_canter-loop': ride(H.canter(), (1.745, -.20), .92, (1.575, .64), damp=.55, low=.8), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
 if __name__ == '__main__':
     M = MESH = build(); print('騎師：頂點', len(M['V']), '三角面', len(M['F']), '骨骼', len(J)); write(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../horse/jockey.glb'), 'Jockey', JOINTS, M, clips())

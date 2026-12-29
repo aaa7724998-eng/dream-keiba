@@ -130,6 +130,23 @@ course.update(dt * rate, camera, rem)                           # 比賽時間�
 - 大螢幕文字是名為 `Screen` 的 Label3D 子節點。
 - 四個場地的路線、寬度、左右回與沙地顏色都正確，外觀各自不同；霧和強風只有光線與能見度。
 
+## 賽前進場
+
+`PreRace`（`course/pre_race.gd`）用同一批 `RaceHorse` 演出 44 秒：圍場繞行 10 秒 → 快步入場 7 秒 → 看台前慢跑 8 秒 → 最後 6 匹逐匹入閘 19 秒。結束時的位置與比賽 `t = 0` 相同，可直接接上。
+
+```gdscript
+var pre := PreRace.new(); add_child(pre); pre.setup(course, rec, horses)     # 換場時重新 setup
+pre.apply(u, dt)              # u 從 0 到 PreRace.LENGTH；可任意跳轉或倒退。這段期間不要呼叫 RaceHorse.apply()
+var c := pre.camera(u)        # 建議鏡頭 [位置, 注視點, 視角]，也可以自己拍
+```
+
+- 只想要其中一段：`PreRace.stage_at(u)` 回傳 [階段, 秒數]，`TIMES` 是各段長度。例如只播入閘：`u` 從 25 開始。
+- 新步態：`TROT`（步幅 2.9 m，3 到 5 m/s，騎師隨步伐起坐）與 `CANTER`（4.6 m，5 到 9 m/s，左右領先腳）。這兩種與步行一樣步幅固定，`stride_length` 只影響奔跑；自己算相位時用 `HorseVisual.stride_of()`。
+- 賽後收步時，`RaceHorse` 會自動由奔跑降到慢跑、快步、步行。
+- `RaceHorse.stroll(步態, 已走公尺, 速度, dt)`：不靠比賽錄製也能移動馬匹。`gate.set_rear(閘位, 0 到 1)`：後門。
+
+- 閘後繞圈時蹄子最多滑 15 cm，直走小於 1 cm；停進閘位收腿時會滑約 40 cm，被隔板擋住。閘門只在入閘段顯示，因為有些距離的閘門就在看台前。
+
 ## 四座賽場的外觀
 
 - 由 `course_scenery.gd` 依 `Course.name` 自動套用，玩法端不需改程式：翠原（丘陵與湖）、港灣（海、貨櫃碼頭、大橋、椰子樹、帆布屋頂）、嶺山（雪峰、紅葉、纜車、木造屋頂）、星夜（高樓、摩天輪、電波塔、高架車流、霓虹屋簷）。
@@ -175,10 +192,6 @@ p.crowd.set_mood(...); p.crowd.update(dt, p.global_position)   # 只在鏡頭切
 ```
 
 跌倒的馬在 9 秒後會轉向外側步行離場，走到定點站住，不需要額外設定。
-
-## 尚未支援
-
-- `gait`：快步暫時顯示為步行；慢跑暫時顯示為奔跑。
 
 ## 規格數字
 

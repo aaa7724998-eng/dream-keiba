@@ -73,11 +73,12 @@ func apply(m: Object, t: float) -> void:
 	elif m.gait <= 1: v.gait = G.WALK if m.gait == 1 and m.speed > .3 else G.STAND
 	elif v.gait == G.JUMP and not cut and not v.is_action_done(): v.stride_length = _jump_stride
 	elif m.gait == 4 and v.gait != G.STUMBLE and m.gait_time < .5: v.gait = G.STUMBLE
-	elif v.gait != G.STUMBLE or v.is_action_done() or cut: v.gait = G.GALLOP
+	elif v.gait != G.STUMBLE or v.is_action_done() or cut:      # 收步時由奔跑降到慢跑、快步
+		v.gait = G.GALLOP if m.speed > (8.0 if v.gait == G.GALLOP else 9.0) or m.gait == 3 else (G.CANTER if m.speed > 5.0 else G.TROT)
 	if v.gait == G.GALLOP: _approach(s, t, own)
 	# 步伐相位依實際里程推進，任何速度變化都不滑步；出閘段由里程直接決定
 	if v.gait == G.START: _phase = HorseVisual.start_phase(s)
-	else: _phase += ds / (v.stride_length if v.gait >= G.CANTER else HorseVisual.WALK_STRIDE)
+	else: _phase += ds / HorseVisual.stride_of(v.gait, v.stride_length)
 	v.stride_phase = fposmod(_phase, 1.0)
 	if cut: v.reset(); jockey.visible = not (m.jockey == 4 and m.jockey_time > 1.0)
 	v.refresh(maxf(dt, 0.0))
@@ -85,6 +86,12 @@ func apply(m: Object, t: float) -> void:
 	if on:
 		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, maxf(wetness, snow)) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 
+## 不經比賽錄製的移動（賽前進場、賽後）。moved 為這段路已走的公尺數，步伐由它決定，不會滑步。
+func stroll(gait: int, moved: float, speed: float, dt: float, cut := false) -> void:
+	var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)
+	if gait != HorseVisual.Gait.STAND: v.stride_phase = fposmod(_phase, 1.0)
+	if cut: v.reset(); jockey.visible = true
+	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = false
 var _jump_stride := 7.1
 var _side_prev := -1.0
 func _approach(s: float, t: float, own: float) -> void:

@@ -145,6 +145,30 @@ def walk(stride=1.75):
         if not s: ref = ref[:2] + [curve((0, -.2), (d, .25), (.78, .3), (.92, -.2))] + ref[-2:]
         g.legs[kd, ld] = foot_path(t, d, stride, z_td, sw, .55), ref
     return g
+def trot(stride=2.9):
+    """對角兩腿同時著地，中間騰空兩次"""
+    g = Gait(); p = PH; a = g.a; g.by = -.018 + .026 * np.cos(2 * TAU * (p - .44)); nod = .025 * np.cos(2 * TAU * (p - .2)); a['Pelvis'] = .02 * np.cos(2 * TAU * (p - .1))
+    for n, v in (('Neck1', -.10), ('Neck2', -.03), ('Neck3', .03), ('Head', .10)): a[n] = v + nod
+    a['Ear.L'] = a['Ear.R'] = a['Head'] * 1; tail(g, .30, .05, .2)
+    for (kd, ld), t in {('H', 0): 0., ('F', 1): .01, ('H', 1): .5, ('F', 0): .51}.items():
+        d = .38; x = stride * d; f = kd == 'F'; zc = .45 if f else -.56; z_td = zc + .52 * x; zb = z_td - x; h = .30 if f else .21
+        sw = [(.14, zb - .04, h * .55, 1.1), (.40, zc - .04, h, 1.5 if f else 1.1), (.68, z_td - .10, h * .80, .35), (.90, z_td + .05, .06, -.18)]
+        ref = [curve((0, -.2), (d, .22), (.7, -.1)), curve((0, -.3), (d, .28), (.7, -.45)), curve((0, -.3), (d, .32), (.68, -.75), (.88, -.45)), curve((0, -.3), (d, .32), (.55, 1.2), (.72, .7), (.90, -.3)), curve((0, -.5), (d, .4), (.55, 1.8), (.72, 1.1), (.92, -.3)), curve((0, 0), (d, .3), (.55, 1.7), (.72, 1.0), (.92, -.15))] if f else \
+            [curve((0, -.35), (d, .32), (.7, -.42)), curve((0, -.2), (d, .25), (.62, .55), (.9, 0)), curve((0, -.35), (d, .32), (.65, -.45)), curve((0, -.4), (d, .4), (.62, .9), (.9, -.2)), curve((0, 0), (d, .45), (.62, 1.2), (.9, 0))]
+        g.legs[kd, ld] = foot_path(t, d, stride, z_td, sw, .6), ref
+    return g
+def canter(stride=4.6):
+    """三拍：後側後腿 → 對角兩腿 → 領先前腿，之後騰空"""
+    g = Gait(); p = PH; a = g.a; g.by = -.022 + wave(p, .038, .92); pit = -wave(p, .055, .12); a['Body'] = pit; a['Loin'] = pit - wave(p, .035, .95); a['Pelvis'] = pit - wave(p, .085, .95) - .01; a['Chest'] = pit + wave(p, .01, .95); nod = wave(p, .06, .50)
+    for n, v in (('Neck1', .06), ('Neck2', .08), ('Neck3', .08), ('Head', .02)): a[n] = v + nod * (.6 if n == 'Head' else 1)
+    a['Ear.L'] = a['Ear.R'] = a['Head'] - .10; tail(g, .42, .08, .3)
+    for (kd, ld), t in {('H', 0): 0., ('H', 1): .26, ('F', 0): .28, ('F', 1): .55}.items():
+        d = .295; x = stride * d; f = kd == 'F'; zc = .42 if f else -.54; z_td = zc + .52 * x + (.02 if ld else 0); zb = z_td - x; h = .38 if f else .30
+        sw = [(.13, zb - .08, h * .5, 1.2), (.37, zb + .24, h, 1.9 if f else 1.4), (.62, zc + .22, h * .9, 1.0 if f else .7), (.84, z_td + .06, h * .45, .05), (.95, z_td + .08, .05, -.18)]
+        ref = [curve((0, -.16), (d, .16), (.7, -.15)), curve((0, -.32), (d, .32), (.7, -.5)), curve((0, -.38), (d, .42), (.42, .1), (.65, -.8), (.87, -.6)), curve((0, -.38), (d, .42), (.48, 1.5), (.66, .8), (.88, -.35)), curve((0, -.6), (d, .45), (.48, 2.1), (.68, 1.3), (.9, -.35)), curve((0, 0), (d, .3), (.48, 2.0), (.68, 1.2), (.9, -.2))] if f else \
+            [curve((0, -.40), (d, .40), (.45, .1), (.72, -.45)), curve((0, -.28), (d, .28), (.5, .6), (.75, .1)), curve((0, -.40), (d, .40), (.48, .1), (.72, -.55)), curve((0, -.5), (d, .45), (.5, 1.0), (.75, .1)), curve((0, 0), (d, .5), (.5, 1.4), (.75, .4))]
+        g.legs[kd, ld] = foot_path(t, d, stride, z_td, sw, .7), ref
+    return g
 def idle():
     g = Gait(); p = PH; a = g.a; g.by = wave(p, .003, .3)
     for n, v in (('Neck1', .015), ('Neck2', .02), ('Neck3', .025), ('Head', .03)): a[n] = wave(p, v, .4)
@@ -260,7 +284,9 @@ def clips():
     cycles(6)
     for sd, m in (('L', False), ('R', True)): (T, Q, P), rep = bake(start(), m); C['start_' + sd] = (2. * KS, Q[:60 * KS + 1], P[:60 * KS + 1])
     print('start', rep); cycles(1)
-    C['walk-loop'], rep = bake(walk()); print('walk', rep); C['idle-loop'], rep = bake(idle()); print('idle', rep)
+    C['trot-loop'], rep = bake(trot()); print('trot', rep)
+    for sd, m in (('L', False), ('R', True)): C['canter_%s-loop' % sd], rep = bake(canter(), m)
+    print('canter', rep); C['walk-loop'], rep = bake(walk()); print('walk', rep); C['idle-loop'], rep = bake(idle()); print('idle', rep)
     x = lambda **k: pose({a.replace('_', '.'): ('x', v) for a, v in k.items()})
     C['add_head_low'] = x(Neck1=.22, Neck2=.10, Neck3=.05, Head=-.12); C['add_head_high'] = x(Neck1=-.30, Neck2=-.14, Neck3=-.05, Head=.22)
     C['add_ears_fwd'] = x(Ear_L=.45, Ear_R=.45); C['add_ears_back'] = x(Ear_L=-.75, Ear_R=-.75)
