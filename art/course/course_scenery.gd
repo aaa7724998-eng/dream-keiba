@@ -9,6 +9,8 @@ const THEME := {
 	"港灣": {seat = [Color("3f7fc4"), Color("f1f4f6")], wall = Color(.80,.82,.83), roof = Color(.80,.83,.85), trim = Color(.03,.16,.42), land = "sea", trees = [4, 4, 4, 1], hue = [], pond = true},
 	"嶺山": {seat = [Color("a5503c"), Color("ead9b8")], wall = Color(.42,.29,.18), roof = Color(.20,.10,.075), trim = Color(.30,.15,.06), land = "alps", trees = [2, 2, 0, 5, 6], hue = [Color(.36,.10,.030), Color(.46,.25,.035)], pond = true},
 	"星夜": {seat = [Color("6a4fb0"), Color("d9b45a")], wall = Color(.30,.31,.36), roof = Color(.13,.13,.17), trim = Color(.62,.42,.10), land = "city", trees = [0, 1, 0], hue = [], pond = false},
+	"砂丘": {seat = [Color("e08a4a"), Color("f6ead0")], wall = Color(.74,.66,.52), roof = Color(.80,.74,.62), trim = Color(.04,.34,.40), land = "dunes", trees = [1, 5, 5], hue = [Color(.100,.150,.060)], pond = true},
+	"北原": {seat = [Color("4e86a8"), Color("eef2f4")], wall = Color(.60,.63,.66), roof = Color(.16,.27,.34), trim = Color(.50,.08,.06), land = "plain", trees = [2, 2, 2, 5], hue = [Color(.185,.245,.060)], pond = true},
 }
 const PLAIN := 9                  ## 遠景素面：夜間照明燈照不到
 var v: Node3D                     ## CourseVisual
@@ -34,23 +36,34 @@ func land(x: float, z: float, out: float) -> float:
 		"sea":
 			var f := -z * _d - _far; return smoothstep(170.0, 1000.0, out) * (70.0 + 80.0 * _noise.get_noise_2d(x, z)) * (1.0 - smoothstep(-200.0, 40.0, f)) - 7.0 * smoothstep(46.0, 74.0, f)
 		"alps": return smoothstep(165.0, 420.0, out) * 26.0 + smoothstep(230.0, 900.0, out) * (110.0 + 165.0 * _ridge.get_noise_2d(x, z) + 40.0 * _noise.get_noise_2d(x * 3.0, z * 3.0))
+		"dunes":      # 看台側保留停車與圍場的平地，其他三面從外欄外 55 公尺起就是沙丘；對面是沙灘與海
+			var f := -z * _d - _far; var s0 := lerpf(175.0, 55.0, smoothstep(0.0, _r, -z * _d)); var ripple := 1.0 - absf(_noise.get_noise_2d(x * 3.4, z * 3.4)) * 2.2
+			return (smoothstep(s0, s0 + 60.0, out) * (2.0 + 9.0 * ripple) * lerpf(1.0, .22, smoothstep(-60.0, 40.0, f)) + smoothstep(s0 + 130.0, s0 + 620.0, out) * (26.0 + 62.0 * _ridge.get_noise_2d(x * 1.3, z * 1.3))) * (1.0 - smoothstep(75.0, 170.0, f)) - 6.0 * smoothstep(130.0, 230.0, f)
+		"plain": return smoothstep(420.0, 1000.0, out) * (18.0 + 30.0 * _noise.get_noise_2d(x, z)) + smoothstep(180.0, 420.0, out) * (3.0 + 5.0 * _noise.get_noise_2d(x * 1.5, z * 1.5))
 		"city": return smoothstep(560.0, 1000.0, out) * (80.0 + 90.0 * _noise.get_noise_2d(x, z))
 	return smoothstep(170.0, 1000.0, out) * (95.0 + 110.0 * _noise.get_noise_2d(x, z)) if out > 170.0 else 0.0
 func lats(base: Array[float]) -> Array[float]:
 	var w: float = v.course.width
 	if t.land == "sea": base.append_array([w + 60.0, w + 100.0, w + 125.0, w + 190.0])
+	if t.land == "dunes": base.append_array([w + 60.0, w + 95.0, w + 115.0, w + 132.0, w + 170.0, w + 190.0, w + 210.0, w + 270.0])
 	if t.land == "alps": base.append_array([w + 270.0, w + 350.0, w + 430.0, w + 515.0, w + 610.0, w + 720.0, w + 850.0])
 	base.sort(); return base
-func tree_ok(p: Vector3) -> bool: return t.land != "sea" or beyond(p) < 40.0
+## 該點離外欄多遠
+func out_of(p: Vector3) -> float: return Vector2(maxf(absf(p.x - _cx) - v.course.straight * .5, 0.0), p.z * _d + _r).length() - _r - v.course.width
+func tree_ok(p: Vector3) -> bool:
+	if t.land == "dunes" and p.z * _d < 0.0 and (out_of(p) > 52.0 or beyond(p) > -20.0 and _noise.get_noise_2d(p.x * 6.0, 40.0) < .16): return false      # 對面直線只留幾叢，看得到海
+	return t.land != "sea" or beyond(p) < 40.0
 
 func build(mats: Dictionary) -> void:
-	var s: ShaderMaterial = mats.structure; s.set_shader_parameter("seat_a", t.seat[0]); s.set_shader_parameter("seat_b", t.seat[1]); mats.ground.set_shader_parameter("alps", float(t.land == "alps")); mats.sky.set_shader_parameter("city", {"city": 1.0, "sea": .45}.get(t.land, 0.0))
+	var s: ShaderMaterial = mats.structure; s.set_shader_parameter("seat_a", t.seat[0]); s.set_shader_parameter("seat_b", t.seat[1]); mats.ground.set_shader_parameter("alps", float(t.land == "alps")); mats.ground.set_shader_parameter("dunes", float(t.land == "dunes")); mats.ground.set_shader_parameter("fields", float(t.land == "plain")); mats.sky.set_shader_parameter("city", {"city": 1.0, "sea": .45}.get(t.land, 0.0))
 	var m := MeshKit.new(); var rng := RandomNumberGenerator.new(); rng.seed = 21
 	if t.pond: _pond(mats)
 	match t.land:
 		"sea": _harbour(m, rng, mats)
 		"alps": _alps(m, rng, mats)
 		"city": _city(m, rng)
+		"dunes": _dunes(m, rng, mats)
+		"plain": _plain(m, rng, mats)
 	_roof(m)
 	if t.land != "hills": var n: MeshInstance3D = v._node(m.commit(), s); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.name = "Scenery"
 
@@ -98,6 +111,16 @@ func _roof(m: MeshKit) -> void:
 					m.tri(f0, f1, ft, Color(.40,.25,.13)); m.quad(f0, ft, gt, g0, Color(.24,.105,.075)); m.quad(ft, f1, g1, gt, Color(.20,.09,.065))
 					for e in [[f0, ft], [f1, ft]]: m.tube([e[0], e[1]], .28, 4, Color(.62,.50,.34))
 					for k in [.25, .5, .75]: m.tube([f0.lerp(f1, k), f0.lerp(f1, k) + Vector3(0, (1.0 - absf(k - .5) * 2.0) * (ridge - y1), 0)], .14, 4, Color(.56,.44,.29))
+				"dunes":    # 拱形薄殼，像一道道沙丘
+					var last := []
+					for k in 7:
+						var u := k / 6.0; var px := lerpf(x0 + .5, x1 - .5, u); var rise := sin(u * PI); var row := [P.call(px, tip - 2.6 + rise * 1.6, y1 + .2 + rise * 5.6), P.call(px, back, y0 + rise * 3.2)]
+						if last.size(): var c := Color(.80,.72,.58) * (.90 + .14 * rise); m.quad(last[0], row[0], row[1], last[1], c); m.quad(last[0] - Vector3(0, .7, 0), row[0] - Vector3(0, .7, 0), row[0], last[0], Color(.05,.36,.42))
+						last = row
+				"plain":    # 陡斜的金屬屋頂，積雪會滑落；屋脊有一排採光窗
+					var ridge := y1 + 7.0; var mid := lerpf(tip, back, .62); m.quad(P.call(x0, tip - 1.4, y1), P.call(x1, tip - 1.4, y1), P.call(x1, mid, ridge), P.call(x0, mid, ridge), Color(.15,.27,.35)); m.quad(P.call(x0, mid, ridge), P.call(x1, mid, ridge), P.call(x1, back, y0), P.call(x0, back, y0), Color(.11,.20,.27))
+					for k in 6: var a0: Vector3 = P.call(lerpf(x0, x1, k / 6.0), tip - 1.4, y1 + .12); var a1: Vector3 = P.call(lerpf(x0, x1, k / 6.0), mid, ridge + .12); m.tube([a0, a1], .10, 3, Color(.22,.36,.44))
+					m.box(P.call(x, mid, ridge + .8), Vector3((x1 - x0) * .55, 1.7, 2.6), Color(.50,.08,.06)); m.box(P.call(x, tip - 1.5, y1 - .2), Vector3(x1 - x0, .7, .4), Color(.84,.86,.86))
 				"city":     # 霓虹飾條與屋頂燈箱
 					for h in [[.12, Color(.95,.20,.75)], [-1.25, Color(.15,.65,1.0)]]: m.quad(P.call(x0, tip - .12, y1 + h[0]), P.call(x1, tip - .12, y1 + h[0]), P.call(x1, tip - .12, y1 + h[0] + .30), P.call(x0, tip - .12, y1 + h[0] + .30), h[1], 7, [Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, 1), Vector2(x0, 1)])
 					if i % 2 == 0: m.box(P.call(x, tip + 8.0, y1 + 3.0), Vector3(1.2, 7.0, 1.2), Color(.95,.75,.30), 7)
@@ -151,6 +174,114 @@ func _hill(m: MeshKit, at: Vector3, r: float, h: float, col: Color, rng: RandomN
 		for i in n: var a := TAU * i / n; var q: float = [1.0, .66, .33, .05][k] * rng.randf_range(.85, 1.1); row.append(at + Vector3(cos(a) * r * q, h * [0.0, .45, .82, 1.0][k] * rng.randf_range(.88, 1.08), sin(a) * r * q * .5))
 		rings.append(row)
 	for k in 3: for i in n: var j := (i + 1) % n; m.quad(rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i], col, PLAIN)
+
+# ---------- 砂丘 ----------
+## 轉動的部分（風車葉片）：不在場景樹內時保持靜止
+func _spin(m: MeshKit, at: Vector3, yaw: float, sec: float, mat: Material, a0: float) -> void:
+	var n: MeshInstance3D = v._node(m.commit(), mat); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.position = at; n.rotation = Vector3(0, yaw, a0)
+	if n.is_inside_tree(): n.create_tween().set_loops().tween_property(n, "rotation:z", TAU, sec).as_relative()
+func _dunes(m: MeshKit, rng: RandomNumberGenerator, mats: Dictionary) -> void:
+	var sea := MeshKit.new(); var W := Color(.80,.82,.82); var y := -1.6; var xs := [-3200.0, -1400.0, -500.0, 0.0, 500.0, 1400.0, 3200.0]; var fs := [128.0, 260.0, 560.0, 1200.0, 2800.0]
+	for i in xs.size() - 1: for j in fs.size() - 1: sea.quad(far(xs[i], fs[j], y), far(xs[i + 1], fs[j], y), far(xs[i + 1], fs[j + 1], y), far(xs[i], fs[j + 1], y), Color.WHITE)
+	_water(mats, sea, 1.0, Color(.05,.36,.42))
+	for q in [[166.0, 3.2, 0.0], [181.0, 1.8, 2.0], [204.0, 1.3, 4.1]]:      # 岸邊的浪花
+		var last := []
+		for i in 121:
+			var x := -900.0 + i * 15.0; var f: float = q[0] + 5.0 * sin(x * .017 + q[2]) + 3.0 * sin(x * .045 + q[2] * 2.0); var w: float = q[1] * maxf(0.0, .55 + .6 * sin(x * .031 + q[2] * 3.0)); var row := [far(x, f, y + .16), far(x, f + w, y + .16)]
+			if last.size() and w > .1: m.quad(last[0], row[0], row[1], last[1], Color(.78,.82,.82), PLAIN)
+			last = row
+	# 沙灘小屋與陽傘
+	var K := [Color(.62,.14,.08), Color(.06,.34,.46), Color(.72,.46,.08), Color(.12,.40,.26), Color(.66,.30,.36)]
+	for i in 11:
+		var x := -250.0 + i * 12.0; var p := far(x, 128, 0); p.y = land(p.x, p.z, 128.0) - .3; var c: Color = K[i % 5]; m.box(p + Vector3(0, 2.6, 0), Vector3(6, 4.6, 6), c, PLAIN); m.box(p + Vector3(0, 2.2, _d * 3.05), Vector3(1.8, 3.4, .1), W, PLAIN)
+		for s: float in [-1.0, 1.0]: m.quad(p + Vector3(s * 3.6, 4.6, -3.6), p + Vector3(s * 3.6, 4.6, 3.6), p + Vector3(0, 7.4, 3.6), p + Vector3(0, 7.4, -3.6), W, PLAIN); m.tri(p + Vector3(-3, 4.9, s * 3.02), p + Vector3(3, 4.9, s * 3.02), p + Vector3(0, 7.2, s * 3.02), c, PLAIN)
+	for i in 34:
+		var f := rng.randf_range(118, 150); var p := far(rng.randf_range(-90, 330), f, 0); p.y = land(p.x, p.z, f); var c: Color = K[rng.randi() % 5]; m.tube([p, p + Vector3(0, 3.0, 0)], .07, 3, W, PLAIN)
+		for k in 8: var a := TAU * k / 8; var b := TAU * (k + 1) / 8; m.tri(p + Vector3(0, 3.5, 0), p + Vector3(cos(b) * 2.3, 2.7, sin(b) * 2.3), p + Vector3(cos(a) * 2.3, 2.7, sin(a) * 2.3), c if k % 2 else W, PLAIN)
+	# 沙丘上的芒草叢與防沙柵欄
+	var g := MeshKit.new()
+	for i in 16: var a := rng.randf() * TAU; var e := Vector3(cos(a), 0, sin(a)); var s := Vector3(-e.z, 0, e.x) * .07; var h := rng.randf_range(.8, 1.5); g.tri(e * .18 - s, e * .18 + s, e * rng.randf_range(.5, 1.0) + Vector3(0, h, 0), Color(.23,.26,.085, .5).lerp(Color(.40,.36,.15, .5), rng.randf()))
+	var tuft := g.commit(); var xf := {}; var c: Object = v.course
+	for i in 1500:
+		var rem := rng.randf() * float(c.lap); var o := 20.0 + 110.0 * pow(rng.randf(), 1.6); var p: Vector3 = v.point(rem, c.width + o)
+		if p.z * _d > -30.0 or beyond(p) > 110.0 or _noise.get_noise_2d(p.x * 5.0, p.z * 5.0) < -.05: continue
+		p.y = v.surface_y(rem, c.width + o) - .1; var k := int(rem / c.lap * 8.0); if not xf.has(k): xf[k] = [] as Array[Transform3D]
+		var s := rng.randf_range(.8, 1.7); xf[k].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p))
+	for k in xf: v._multi(tuft, xf[k], mats.foliage, 260.0, true).name = "Tuft_%d" % k
+	for q in [[-330.0, 74.0], [-60.0, 88.0], [190.0, 70.0]]:
+		for i in 26: var f: float = q[1] + 5.0 * sin(i * .3); var p := far(q[0] + i * 4.0, f, 0); p.y = land(p.x, p.z, f); m.box(p + Vector3(0, .6, 0), Vector3(.35, 1.9, .16), Color(.33,.23,.13), PLAIN); m.box(p + Vector3(0, .5, 0), Vector3(3.9, .9, .07), Color(.42,.31,.18), PLAIN)
+	# 近海風車
+	for i in 7:
+		var p := far(-520 + i * 175, 430 + 60 * sin(i * 2.0), y); var H := 92.0; m.tube([p, p + Vector3(0, H * .5, 0), p + Vector3(0, H, 0)], 2.2, 7, W, PLAIN); m.box(p + Vector3(0, H, 0), Vector3(4, 4, 9), W, PLAIN); m.tube([p, p + Vector3(0, 7, 0)], 3.6, 8, Color(.75,.50,.05), PLAIN); var b := MeshKit.new()
+		for k in 3: var a := TAU * k / 3; var e := Vector3(cos(a), sin(a), 0); var s := Vector3(-e.y, e.x, 0); b.quad(e * 1.5 - s * 1.2, e * 9.0 - s * 2.6, e * 9.0 + s * .8, e * 1.5 + s * .8, W, PLAIN); b.tri(e * 9.0 - s * 2.6, e * 46.0, e * 9.0 + s * .8, W, PLAIN); b.quad(e * 1.5 + s * .8, e * 9.0 + s * .8, e * 9.0 - s * 2.6, e * 1.5 - s * 1.2, W, PLAIN); b.tri(e * 9.0 + s * .8, e * 46.0, e * 9.0 - s * 2.6, W, PLAIN)
+		b.tube([Vector3(0, 0, -1.6), Vector3(0, 0, 1.6)], 1.7, 7, W, PLAIN); _spin(b, p + Vector3(0, H, _d * 6.2), 0.0, 7.5, mats.structure, i * .7)
+	for i in 9: _sail(m, rng, far(rng.randf_range(-420, 520), rng.randf_range(230, 420), y), K[rng.randi() % 5])
+	# 岬角、燈塔與遠方海岸
+	_hill(m, far(560, 380, y), 190, 40, Color(.33,.27,.17), rng); m.tube([far(520, 372, 28), far(520, 372, 58)], 3.6, 10, W, PLAIN); m.tube([far(520, 372, 40), far(520, 372, 47)], 3.75, 10, Color(.62,.08,.05), PLAIN); m.tube([far(520, 372, 58), far(520, 372, 62)], 2.4, 8, Color(1,.85,.45), 7); m.tube([far(520, 372, 62), far(520, 372, 66)], 1.4, 8, Color(.62,.08,.05), PLAIN)
+	for q in [[-1500, 1900, 620, 110], [-700, 2200, 520, 80], [1500, 1700, 640, 140]]: _hill(m, far(q[0], q[1], y), q[2], q[3], Color(.18,.25,.20), rng)
+	# 高空的風箏
+	for i in 5:
+		var p := far(-180 + i * 95, 150, 46 + 13 * sin(i * 2.3)); var c0: Color = K[i]; var s := 4.0; for z: float in [0.0, .1]: m.tri(p + Vector3(-s, 0, z), p + Vector3(s, 0, z), p + Vector3(0, s, z), c0, PLAIN); m.tri(p + Vector3(s, 0, z), p + Vector3(-s, 0, z), p + Vector3(0, -s * 1.7, z), W, PLAIN)
+		for k in 5: m.box(p + Vector3(sin(k * 1.1) * 1.2, -s * 1.7 - 1.6 * k, 0), Vector3(1.1, .6, .1), c0, PLAIN)
+func _sail(m: MeshKit, rng: RandomNumberGenerator, p: Vector3, col: Color) -> void:
+	var h := rng.randf_range(12, 18); var a := rng.randf_range(-.5, .5) + PI * float(rng.randi() % 2); var b := Basis(Vector3.UP, a); var W := Color(.80,.82,.82); hull(m, p, a, h * .8, h * .22, 1.3, W)
+	m.tube([p, p + Vector3(0, h, 0)], .10, 4, W, PLAIN); m.tri(p + b * Vector3(-.1, 1.8, 0), p + b * Vector3(-h * .36, 1.9, .6), p + Vector3(0, h * .97, 0), col, PLAIN); m.tri(p + b * Vector3(.2, 1.6, 0), p + b * Vector3(h * .36, 1.6, .4), p + Vector3(0, h * .85, 0), W, PLAIN)
+
+# ---------- 北原 ----------
+func _plain(m: MeshKit, rng: RandomNumberGenerator, mats: Dictionary) -> void:
+	var c: Object = v.course; var W := Color(.80,.81,.80); var RED := Color(.42,.070,.045)
+	# 防風林：一排排針葉樹，把平原切成田塊
+	var xf := {}; var tm := MeshKit.new()
+	for q in [[1.2, 6.0, 2.9], [4.6, 10.0, 2.2], [8.2, 14.5, 1.4]]: for i in 6: var a := TAU * i / 6; var b := TAU * (i + 1) / 6; tm.tri(Vector3(cos(b) * q[2], q[0], sin(b) * q[2]), Vector3(cos(a) * q[2], q[0], sin(a) * q[2]), Vector3(0, q[1], 0), Color(.042,.100,.052, q[0] / 14.5).lightened(.02 * i))
+	var tree := tm.commit(); var put := func(p: Vector3, s: float) -> void:
+		var o := out_of(p); if o < 125.0 or o < 215.0 and p.z * _d > 0.0: return
+		p.y = land(p.x, p.z, o) - .5; var k := int(fposmod(atan2(p.z, p.x - _cx), TAU) / TAU * 8.0); if not xf.has(k): xf[k] = [] as Array[Transform3D]
+		xf[k].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(.9, 1.25), s)), p))
+	for q in [[0, 150], [1, -560], [1, 620], [0, 330], [1, -180], [1, 260], [0, 560], [0, -430], [0, -620], [0, 820]]:
+		for i in 150:
+			if rng.randf() < .10: continue
+			var u := -900.0 + i * 12.0; put.call(far(u, q[1]) if q[0] == 0 else far(q[1], u), rng.randf_range(.8, 1.35))
+	for i in 5:      # 小樹林
+		var o := far(rng.randf_range(-800, 800), rng.randf_range(230, 800)); for k in 46: put.call(o + Vector3(rng.randfn(0, 34), 0, rng.randfn(0, 22)), rng.randf_range(.8, 1.5))
+	for k in xf: v._multi(tree, xf[k], mats.foliage, 0.0, true).name = "Forest_%d" % k
+	# 牧場：紅色穀倉、筒倉、草捲與白柵欄
+	for q in [[-250.0, 96.0, .25, 1.0], [-120.0, 235.0, -.3, 1.2], [215.0, 104.0, -.2, 1.0], [400.0, 260.0, .4, 1.3]]:
+		m.xf = Transform3D(Basis(Vector3.UP, q[2]).scaled(Vector3.ONE * q[3]), far(q[0], q[1])); var L := 13.0; var D := 8.0
+		m.box(Vector3(0, 4, 0), Vector3(L * 2, 8, D * 2), RED, PLAIN)
+		for s: float in [-1.0, 1.0]:      # 折線形的穀倉屋頂
+			m.quad(Vector3(-L - .8, 7.4, s * (D + .9)), Vector3(L + .8, 7.4, s * (D + .9)), Vector3(L + .8, 12.6, s * D * .56), Vector3(-L - .8, 12.6, s * D * .56), Color(.20,.22,.25), PLAIN); m.quad(Vector3(-L - .8, 12.6, s * D * .56), Vector3(L + .8, 12.6, s * D * .56), Vector3(L + .8, 15.2, 0), Vector3(-L - .8, 15.2, 0), Color(.25,.27,.30), PLAIN)
+			var X := s * L * 1.001; m.quad(Vector3(X, 8, -D), Vector3(X, 8, D), Vector3(X, 12.6, D * .56), Vector3(X, 12.6, -D * .56), RED, PLAIN); m.tri(Vector3(X, 12.6, -D * .56), Vector3(X, 12.6, D * .56), Vector3(X, 15.2, 0), RED, PLAIN)
+			m.box(Vector3(X, 3, 0), Vector3(.3, 6, 6.4), W, PLAIN); m.box(Vector3(X, 3, 0), Vector3(.5, 5.2, 5.6), RED * .8, PLAIN); m.box(Vector3(X, 11, 0), Vector3(.4, 2.2, 2.2), W, PLAIN); m.box(Vector3(X, 7.7, 0), Vector3(.35, .5, D * 2), W, PLAIN)
+			for e: float in [-9.0, -4.5, 0.0, 4.5, 9.0]: m.box(Vector3(e, 4.6, s * D), Vector3(1.9, 2.0, .3), W, PLAIN); m.box(Vector3(e, 4.6, s * D), Vector3(1.4, 1.5, .42), Color(.07,.09,.11), PLAIN)
+		for e: float in [18.5, 25.0]: m.tube([Vector3(e, 0, -2), Vector3(e, 17, -2)], 3.0, 12, Color(.60,.62,.63), PLAIN); m.tube([Vector3(e, 17, -2), Vector3(e, 18.6, -2), Vector3(e, 19.6, -2)], 2.4, 10, Color(.10,.24,.40), PLAIN); for h in [4, 8, 12, 16]: m.tube([Vector3(e, h, -2), Vector3(e, h + .4, -2)], 3.08, 12, Color(.45,.47,.48), PLAIN)
+		m.xf = Transform3D.IDENTITY
+	for i in 70: var p := far(rng.randf_range(-420, 420), rng.randf_range(52, 90)); m.xf = Transform3D(Basis(Vector3.UP, rng.randf_range(-.5, .5)), p + Vector3(0, .8, 0)); m.disc(Vector3.ZERO, .85, 1.5, [Color(.46,.36,.15), Color(.70,.72,.70)][int(i % 4 == 0)]); m.xf = Transform3D.IDENTITY
+	for f in [48.0, 92.0]:
+		for h in [.55, 1.15]: m.box(far(0, f, h), Vector3(860, .14, .07), W, PLAIN)
+		for i in 108: m.box(far(-430 + i * 8, f, .7), Vector3(.16, 1.5, .16), W, PLAIN)
+	# 帶雪的火山與遠方山脈
+	_peak(m, far(-300, 2300, -20), 1050, 520, rng, .46); _peak(m, far(420, 2700, -20), 760, 330, rng, .60)
+	for q in [[-1500, 2300, 800, 240], [1250, 2400, 760, 250], [1900, 2000, 700, 200], [-2100, 1800, 700, 190]]: _peak(m, far(q[0], q[1], -20), q[2], q[3], rng, .72)
+	# 熱氣球
+	for q in [[-150.0, 330.0, 105.0, Color(.72,.16,.08)], [110.0, 460.0, 150.0, Color(.08,.34,.58)], [330.0, 390.0, 88.0, Color(.80,.52,.08)]]:
+		var o := far(q[0], q[1], q[2]); var last := []; var prof := [[-13.0, 1.6], [-8.0, 5.6], [-2.0, 9.6], [4.0, 10.6], [9.0, 8.2], [12.0, 4.0], [12.8, .1]]
+		for r: Array in prof:
+			var row := []; for k in 13: var a := TAU * k / 12; row.append(o + Vector3(cos(a) * r[1], r[0], sin(a) * r[1]))
+			if last.size(): for k in 12: m.quad(last[k], last[k + 1], row[k + 1], row[k], q[3] if k % 2 else W, PLAIN)
+			last = row
+		m.box(o - Vector3(0, 18, 0), Vector3(2.4, 2.0, 2.4), Color(.30,.19,.09), PLAIN); for e in [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(1, 0, -1), Vector3(-1, 0, -1)]: m.tube([o + e * 1.1 - Vector3(0, 17, 0), o + e * 1.1 - Vector3(0, 13, 0)], .08, 3, Color(.2,.2,.2), PLAIN)
+## 火山錐：內凹的山坡，cap 以上（佔高度比例）積雪，雪線參差
+func _peak(m: MeshKit, at: Vector3, r: float, h: float, rng: RandomNumberGenerator, cap: float) -> void:
+	var n := 64; var rows := []; var gul := []; var K := 17; var ph := rng.randf() * TAU
+	for i in n: gul.append(.55 * sin(i * TAU / n * 9.0 + ph) + .30 * sin(i * TAU / n * 17.0 + ph * 2.0) + rng.randf_range(-.25, .25))
+	for k in K:
+		var u := k / float(K - 1); var row := []; var q := pow(1.0 - u, 1.55) * .94 + .06
+		for i in n: var a := TAU * i / n; var w: float = 1.0 + gul[i] * .13 * sin(u * PI) ; row.append(at + Vector3(cos(a) * r * q * w, h * (u - (.03 * gul[(i * 3) % n] if k == K - 1 else 0.0)), sin(a) * r * q * w * .6))
+		rows.append(row)
+	for k in K - 1:
+		for i in n:
+			var j := (i + 1) % n; var u := (k + .5) / (K - 1); var col := Color(.115,.165,.110).lerp(Color(.20,.215,.255), smoothstep(.12, .45, u)); col = col.lerp(Color(.66,.71,.79), smoothstep(cap - .02, cap + .05, u + gul[i] * .16)) * (1.0 + .05 * gul[(i + 1) % n])
+			m.quad(rows[k][i], rows[k][j], rows[k + 1][j], rows[k + 1][i], col, PLAIN)
 
 # ---------- 嶺山 ----------
 func _alps(m: MeshKit, rng: RandomNumberGenerator, mats: Dictionary) -> void:
