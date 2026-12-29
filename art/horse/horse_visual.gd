@@ -334,7 +334,7 @@ func refresh(delta: float) -> void:
 	if not _unseated and not bare: _update_reins()
 
 ## 頸部逐節往下，頭轉回接近垂直，嘴邊有細微的咀嚼起伏
-const GRAZE := {"Chest": 10.0, "Neck1": 48.0, "Neck2": 44.0, "Neck3": 30.0, "Head": -66.0}
+const GRAZE := {"Neck1": 58.0, "Neck2": 48.0, "Neck3": 32.0, "Head": -70.0}
 var _chew := 0.0
 func _graze(delta: float) -> void:
 	_chew = fposmod(_chew + delta, 60.0)
