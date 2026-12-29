@@ -32,6 +32,10 @@ func _init() -> void:
 	var fav_win := 0
 	var fav3 := 0
 	var hot := 0
+	var said := {}
+	var miss := {}
+	var levels := [0, 0, 0, 0]
+	var talk_time := 0.0
 	for k in seeds:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = k
@@ -71,6 +75,12 @@ func _init() -> void:
 			if used.has(x.text) and x.t - used[x.text] < Commentary.REPEAT:
 				again += 1
 			used[x.text] = x.t
+			talk_time += x.dur / rec.times[rec.finish_order[0]] if x.t < w else 0.0
+			levels[TalkBook.level(x.heat)] += 1
+			for s in x.clips:
+				said[s] = true
+				if not Voice.index().has(s):
+					miss[s] = true
 			if q > 0:
 				var prev: Dictionary = c.lines[q - 1]
 				overlap += int(prev.t + prev.dur > x.t + 0.01)
@@ -96,6 +106,8 @@ func _init() -> void:
 	check(again == 0 and overlap == 0, "播報不重複、不重疊")
 	check(spoil == 0, "播報不劇透")
 	check(silence < 9.0, "比賽中最長沉默 %.1f 秒" % silence)
+	check(miss.is_empty(), "每句都有日語錄音，用到 %d 種片段%s" % [said.size(), "" if miss.is_empty() else "，缺 %s" % [miss.keys().slice(0, 8)]])
+	check(levels.min() > 0, "四級語氣都有用到 %s，比賽中有 %.0f%% 時間在說話" % [levels, 100.0 * talk_time / n])
 	check(stable, "相同比賽得到相同播報")
 	check(hot == n, "最後直線觀眾情緒升高 %d / %d" % [hot, n])
 	print("配速 慢/中/快 ", fast, "　人氣第一獲勝 %d、前三人氣獲勝 %d / %d　鏡頭 %s" % [fav_win, fav3, n, kinds])
