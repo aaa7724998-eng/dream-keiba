@@ -96,6 +96,7 @@ var _hands: Array[int] = []
 var goggles := false              ## 護目鏡：true 戴上（雨雪、泥地），false 推到帽上
 var smile := 0.0                  ## 騎師的笑容 0 到 1
 var _goggles := false; var _smile := 0.0; var _tail := false
+var outline_mat: ShaderMaterial; var horse_outline: ShaderMaterial
 var _dirt := -1.0
 static var _rein_mesh: BoxMesh
 static var _rein_mat: StandardMaterial3D
@@ -103,8 +104,10 @@ static var _rein_mat: StandardMaterial3D
 func _ready() -> void:
 	var dir: String = get_script().resource_path.get_base_dir()
 	horse_mat = ShaderMaterial.new(); horse_mat.shader = load(dir + "/horse.gdshader")
+	horse_outline = ShaderMaterial.new(); horse_outline.shader = load(dir + "/horse_outline.gdshader"); horse_mat.next_pass = horse_outline
 	horse_mat.set_shader_parameter("number_tex", load(dir + "/numbers.png"))
 	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader")
+	outline_mat = ShaderMaterial.new(); outline_mat.shader = load(dir + "/jockey_outline.gdshader"); jockey_mat.next_pass = outline_mat
 	var h := _part(dir + "/horse.glb", horse_mat); var j := _part(dir + "/jockey.glb", jockey_mat)
 	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]
 	var wa: Animation = j[1].get_animation("ride_wave"); _arm_tracks.clear()
@@ -123,17 +126,22 @@ func _ready() -> void:
 func set_horse_look(coat: Color, points: Color, hair: Color, dark_points: float, socks: int, face: int) -> void:
 	for p in [["coat", coat], ["points", points], ["hair", hair], ["dark_points", dark_points], ["socks", socks], ["face_mark", face]]:
 		horse_mat.set_shader_parameter(p[0], p[1])
+	for p in [["coat", coat], ["hair", hair]]: horse_outline.set_shader_parameter(p[0], p[1])
 func set_silks(number: int, cloth: Color, a: Color, b: Color, cap: Color, pattern: int, sleeve_stripe := false) -> void:
 	horse_mat.set_shader_parameter("number", number); horse_mat.set_shader_parameter("cloth", cloth)
-	for p in [["silk", a], ["silk2", b], ["cap", cap], ["pattern", pattern], ["sleeve_stripe", sleeve_stripe]]: jockey_mat.set_shader_parameter(p[0], p[1])
+	for p in [["silk", a], ["silk2", b], ["cap", cap], ["pattern", pattern], ["sleeve_stripe", sleeve_stripe]]: _jm(p[0], p[1])
 
-const HAIR := [Color(.030,.026,.035), Color(.075,.040,.026), Color(.20,.10,.045), Color(.62,.42,.16), Color(.55,.56,.62), Color(.26,.045,.035), Color(.045,.075,.20), Color(.42,.20,.26)]
-const IRIS := [Color(.24,.11,.045), Color(.07,.22,.50), Color(.08,.34,.19), Color(.46,.25,.05), Color(.30,.12,.44), Color(.48,.08,.10), Color(.10,.32,.38)]
+const HAIR := [Color(.050,.042,.065), Color(.17,.085,.050), Color(.36,.20,.10), Color(.86,.62,.30), Color(.74,.76,.86), Color(.46,.075,.060), Color(.10,.16,.40), Color(.80,.45,.52), Color(.20,.42,.44), Color(.34,.24,.52)]
+const IRIS := [Color(.52,.24,.08), Color(.10,.36,.80), Color(.12,.55,.34), Color(.80,.48,.08), Color(.46,.22,.72), Color(.78,.13,.16), Color(.14,.55,.62)]
 ## 騎師長相由種子決定（二次元畫風）：性別、膚色、髮色、瞳色、眉毛、髮型。female 可指定 0 男、1 女，-1 由種子決定
 func set_face(seed_: int, female := -1) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = seed_; var f: bool = r.randf() < .5; if female >= 0: f = female == 1
-	var hair: Color = HAIR[r.randi() % HAIR.size()] if r.randf() < .75 else HAIR[r.randi() % 3]; _tail = f and r.randf() < .8
-	for p in [["female", float(f)], ["skin", Color(.96, .78, .67).lerp(Color(.74, .50, .37), pow(r.randf(), 2.5))], ["hair", hair], ["iris", IRIS[r.randi() % IRIS.size()]], ["brow", r.randf()], ["long_hair", _tail]]: jockey_mat.set_shader_parameter(p[0], p[1])
+	var hair: Color = HAIR[r.randi() % HAIR.size()] if r.randf() < .75 else HAIR[r.randi() % 4]; _tail = f and r.randf() < .8
+	for p in [["female", float(f)], ["skin", Color(1.0, .90, .84).lerp(Color(.92, .70, .57), pow(r.randf(), 3.0))], ["hair", hair], ["iris", IRIS[r.randi() % IRIS.size()]], ["brow", r.randf()], ["long_hair", _tail], ["side_hair", f or r.randf() < .2], ["side_part", r.randf() < .5]]: _jm(p[0], p[1])
+## 本體與描邊共用的參數
+func _jm(n: String, v: Variant) -> void:
+	jockey_mat.set_shader_parameter(n, v)
+	if n in ["skin", "hair", "silk", "cap", "goggles", "long_hair", "side_hair", "side_part", "sway"]: outline_mat.set_shader_parameter(n, v)
 
 ## 位移由玩法端控制；若玩法端只給速度，可用這個推進相位。
 func advance_phase(delta: float) -> void:
@@ -243,7 +251,15 @@ func _actions(delta: float) -> void:
 		_jockey_root.global_transform = _un_xf.translated_local(Vector3(0, 0, d))
 	for i in 2: _reins[i].visible = not _unseated
 
+const OUTLINE_M := 18.0      ## 鏡頭多近才描邊，省下遠處的重複繪製
+var _line := true
+func _outline() -> void:
+	var c := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var on := c == null or c.global_position.distance_to(global_position) * tan(deg_to_rad(c.fov) * .5) < OUTLINE_M * .5
+	if on != _line: _line = on; jockey_mat.next_pass = outline_mat if on else null; horse_mat.next_pass = horse_outline if on else null
+
 func refresh(delta: float) -> void:
+	_outline()
 	var run := gait in [Gait.GALLOP, Gait.STUMBLE, Gait.FALL, Gait.JUMP, Gait.START]; var moving := run or gait in [Gait.WALK, Gait.TROT, Gait.CANTER]
 	if gait == Gait.DOWN or gait == Gait.RISE: _w.walk = 0.0; _w.trot = 0.0; _w.canter = 0.0; _w.gallop = 0.0
 	var k := 1.0 - exp(-delta * 8.0)
@@ -255,8 +271,8 @@ func refresh(delta: float) -> void:
 	elif _w.wave == 0.0: _wave_t = 0.0
 	if not _unseated and _whip_on == wv: _whip_on = not wv; jockey_mat.set_shader_parameter("whip", _whip_on)
 	_change_lead(run or gait == Gait.CANTER)
-	if goggles != _goggles: _goggles = goggles; jockey_mat.set_shader_parameter("goggles", goggles)
-	if _tail: jockey_mat.set_shader_parameter("sway", sin((stride_phase - .2) * TAU) * _w.j_walk * lerpf(.35, 1.0, _w.j_canter))
+	if goggles != _goggles: _goggles = goggles; _jm("goggles", goggles)
+	if _tail: _jm("sway", sin((stride_phase - .2) * TAU) * _w.j_walk * lerpf(.35, 1.0, _w.j_canter))
 	if absf(smile - _smile) > .01: _smile = smile; jockey_mat.set_shader_parameter("smile", smile)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "trot", "canter", "gallop"]:      # 上層完全蓋住時不必更新下層

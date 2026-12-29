@@ -39,7 +39,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = hash([e.name, e.speed, "look"])
 	var c: Array = COATS[["bay", "bay", "bay", "bay", "dark_bay", "dark_bay", "chestnut", "chestnut", "liver", "black", "grey"][rng.randi() % 11]] if rng.randf() > .01 else COATS.white
 	visual.set_horse_look(c[0], c[1], c[2], c[3], rng.randi() % 16 if rng.randf() < .55 else 0, [0,0,1,3,2,1][rng.randi() % 6])
-	var a := Color.from_hsv(rng.randf(), .85, .75); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .8, .85)
+	var a := Color.from_hsv(rng.randf(), .74, .78); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .62, .88)
 	silk_a = a; silk_b = b
 	visual.set_silks(num, Color(.93,.93,.93), a, b, FRAMES[clampi((num - 1) * 8 / maxi(field, 8), 0, 7)], rng.randi() % 7, rng.randf() < .5)
 	visual.set_face(hash([e.jockey.name if "jockey" in e and e.jockey else e.name, "face"]))
