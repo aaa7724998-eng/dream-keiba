@@ -26,6 +26,8 @@ var bench := -1
 var bench_t := 0.0
 var results: Array[String] = []
 var panel: VBoxContainer
+var drama := -1          ## 0 踉蹌 1 前跌 2 側跌 3 只有騎師落馬
+var dt0 := 0.0
 
 func _ready() -> void:
 	Engine.max_fps = 0; DisplayServer.screen_set_keep_on(true)
@@ -48,6 +50,7 @@ func _rail(x: float) -> void:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = m; add_child(mi)
 
 func _count(n: int) -> void:
+	drama = -1
 	for h in horses: h.queue_free()
 	horses.clear(); var r := RandomNumberGenerator.new(); r.seed = 7
 	for i in n:
@@ -66,13 +69,36 @@ func _process(delta: float) -> void:
 	var d := minf(delta, .05) * slow; t += d
 	var sp := 1.6 if walking else 16.8
 	for i in horses.size():
+		if i == 0 and drama >= 0 and bench < 0:
+			_drama(horses[0], d); continue
 		var h := horses[i]; h.speed = sp; h.gait = HV.Gait.WALK if walking else HV.Gait.GALLOP
 		h.stride_length = stride if stride > 0 else h.get_meta("stride")
 		h.jockey = act if bench < 0 else i % 3
 		h.dirt = .75 if dirty else 0.; h.advance_phase(d); h.position.z += sp * d; h.refresh(d)
 	if not horses.is_empty() and horses[0].position.z > 600:
-		for h in horses: h.position.z -= 1200
+		if drama < 0:
+			for h in horses: h.position.z -= 1200
 	_camera(); _hud(delta)
+
+## 事故示範。減速與計時同玩法端 race_sim.gd：跌倒 14 m/s²、9 秒後離開；踉蹌掉速 14%。
+func _start(k: int) -> void:
+	if horses.size() > 1: _count(1)   # 跑分場景沒有閃避邏輯，單獨示範
+	drama = k; dt0 = 0.; view = 5; var h := horses[0]; h.reset(); h.speed = 16.8; h.gait = HV.Gait.GALLOP; h.jockey = HV.Jockey.CRUISE; h.fall_side = -h.fall_side
+func _drama(h: Node3D, d: float) -> void:
+	dt0 += d; var x := dt0 - .6; var G := HV.Gait
+	if x < 0: h.gait = G.GALLOP
+	elif drama == 0:
+		if h.gait == G.GALLOP: h.speed *= .86
+		h.gait = G.STUMBLE; h.speed = minf(h.speed + d * 1.2, 16.8)
+		if x > 1.3: h.gait = G.GALLOP; drama = -1
+	elif drama == 3:
+		h.jockey = HV.Jockey.UNSEATED
+		if x > 6: h.reset(); drama = -1
+	else:
+		h.fall_kind = drama - 1; h.speed = maxf(0, h.speed - 14 * d)
+		h.gait = G.FALL if x < 1.8 else (G.DOWN if x < 4.6 else (G.RISE if x < 8.4 else G.STAND))
+		if x > 9.6: h.reset(); drama = -1; h.position.z = horses[-1].position.z
+	h.advance_phase(d); h.position.z += h.speed * d; h.refresh(d)
 
 func _camera() -> void:
 	var f := Vector3(0, 1.15, 0)
@@ -83,6 +109,10 @@ func _camera() -> void:
 		1: cam.fov = 34; cam.look_at_from_position(one + Vector3(7.2, 1.7, .6), one + Vector3(0, 1.15, .35))
 		2: cam.fov = 40; cam.look_at_from_position(f + Vector3(2.5, 2.3, 15), f + Vector3(0, .8, 0))
 		3: cam.fov = 45; cam.look_at_from_position(f + Vector3(5, 13, -12), f)
+		5:
+			var tgt := one
+			if drama == 3 and horses[0].is_unseated(): tgt = horses[0].jockey_position()
+			cam.fov = 40; cam.look_at_from_position(tgt + Vector3(-7.5, 3.0, 4.5), tgt + Vector3(0, .7, 0))
 		4: cam.fov = 34; var a := t * .5; cam.look_at_from_position(one + Vector3(cos(a) * 6.5, 2.0, sin(a) * 6.5), one + Vector3(0, 1.2, .2))
 
 func _hud(delta: float) -> void:
@@ -107,7 +137,8 @@ func _ui() -> void:
 	var cl := CanvasLayer.new(); add_child(cl)
 	info = Label.new(); info.position = Vector2(20, 60); info.add_theme_font_size_override("font_size", 24); info.add_theme_color_override("font_outline_color", Color.BLACK); info.add_theme_constant_override("outline_size", 8); cl.add_child(info)
 	panel = VBoxContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16); panel.grow_vertical = Control.GROW_DIRECTION_BEGIN; cl.add_child(panel)
-	_row([["跑分（約 35 秒）", func(): results.clear(); panel.visible = false; slow = 1; walking = false; bench = -1; _bench_step()]])
+	_row([["跑分（約 35 秒）", func(): results.clear(); panel.visible = false; slow = 1; walking = false; bench = -1; drama = -1; _bench_step()]])
+	_row([["踉蹌", _start.bind(0)], ["前跌", _start.bind(1)], ["側跌", _start.bind(2)], ["落馬", _start.bind(3)]])
 	_row([["集團", func(): view = 0], ["側面", func(): view = 1], ["正面", func(): view = 2], ["空拍", func(): view = 3], ["環繞", func(): view = 4]])
 	_row([["1 匹", _count.bind(1)], ["6 匹", _count.bind(6)], ["18 匹", _count.bind(18)], ["慢動作", func(): slow = 1. if slow < 1 else .15], ["左／右腳", func(): for h in horses: h.lead = 1 - h.lead]])
 	_row([["各自步幅", func(): stride = 0], ["快步頻", func(): stride = 6.0], ["標準", func(): stride = 7.1], ["大跨步", func(): stride = 8.0], ["走／跑", func(): walking = not walking]])

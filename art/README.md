@@ -1,6 +1,6 @@
 # 美術端
 
-目前完成規格第 6 節的第 1 項：馬＋騎師、左右領先腳奔跑、滑步驗證、手機跑分場景。
+目前完成規格第 6 節的第 1、2 項：馬＋騎師、左右領先腳奔跑、五種步幅、踉蹌、跌倒、倒地、起身、騎師落馬。手機效能尚未實測。
 
 | 路徑 | 內容 |
 |---|---|
@@ -42,10 +42,28 @@ h.refresh(delta)
 
 右領先時左右對調，所以左前腳在相位 0.33 著地。奔跑片段的步幅為 6.0、6.5、7.1、7.6、8.0 m，中間值自動混合。
 
+## 踉蹌、跌倒、起身、落馬
+
+切換 `gait` 就會播放，`refresh(delta)` 自動計時。對應 `RaceSim.State` 的建議用法：
+
+| 模擬狀態 | 設定 | 時間 |
+|---|---|---|
+| `STUMBLE` | `gait = STUMBLE` | 兩個完整步，約 0.9 秒。從步伐相位 0 開始，所以最多晚一步啟動；期間照常推進 `stride_phase` |
+| `DOWN` 0 到 1.8 秒 | 先設 `fall_kind`、`fall_side`，再設 `gait = FALL` | 前跌 1.8 秒、側跌 1.6 秒，約 1.2 秒時身體落定，與 14 m/s² 的減速吻合 |
+| `DOWN` 1.8 到 5.2 秒 | `gait = DOWN` | 循環，會呼吸和抬頭 |
+| `DOWN` 5.2 到 9 秒 | `gait = RISE` | 3.8 秒，最後回到站姿；播放時位置要固定 |
+| `DOWN` 9 秒後往外移 | `gait = WALK` | |
+| `LOOSE` | `jockey = UNSEATED`，馬維持 `GALLOP` | 騎師 1.5 秒內停住，4.4 秒時已坐起 |
+
+- `fall_kind`：`FORWARD`（絆到前馬後蹄）或 `SIDE`（擦撞）。`fall_side`：-1 左、+1 右，騎師也往同側落馬。
+- 進入 `FALL` 時騎師會自動落馬。落馬後騎師脫離馬匹，由美術端依當時的 `speed` 計算滑行；位置用 `jockey_position()` 取得，**後方馬匹閃避時請一併考慮**。騎師大約落在落馬點前方「速度 × 1 秒」處。
+- `is_action_done()`：目前動作是否播完。
+- **重播往回跳或換場時要呼叫 `reset()`**，騎師才會回到馬背。`action_time` 可直接指定跌倒、倒地、起身的秒數；騎師落馬目前只能從落馬當下開始播。
+
 ## 尚未支援
 
-- `gait`：快步暫時顯示為步行；慢跑、踉蹌、跌倒、倒地、起身、跳躍暫時顯示為奔跑。
-- `jockey`：落馬、慶祝暫時顯示為巡航。
+- `gait`：快步暫時顯示為步行；慢跑、跳躍暫時顯示為奔跑。
+- `jockey`：慶祝暫時顯示為巡航。
 - `knee_action`、`effort`、`fatigue`：收得到，但沒有效果。
 
 ## 規格數字
@@ -56,7 +74,7 @@ h.refresh(delta)
 | 遠景 | 約 2,000 面 | 50 m 約 3,700、100 m 約 3,200（匯入時自動減面） |
 | 骨骼 | 約 50 | 馬 37、騎師 19（分開兩副骨架） |
 
-著地蹄滑動在步幅 6.0 到 8.0 m 之間都小於 4 cm（蹄離地 1.2 cm 以內都算著地）。
+著地蹄滑動：奔跑小於 4 cm，踉蹌小於 7 cm。跌倒與起身時，馬身穿地不超過 3 cm，尾巴不超過 6 cm。
 
 ## 重新產生
 
@@ -66,6 +84,7 @@ python3 art/tools/build_horse.py && python3 art/tools/build_jockey.py
 art/tools/make_test_project.sh /tmp/arttest <godot-3d 的路徑>
 godot --headless --path /tmp/arttest --import
 godot --headless --path /tmp/arttest -s res://art/tools/test_slip.gd
+godot --headless --path /tmp/arttest -s res://art/tools/test_actions.gd
 ```
 
 模型為本專案自製。`horse/numbers.png` 沿用實驗版。

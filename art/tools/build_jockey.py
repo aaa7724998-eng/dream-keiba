@@ -4,6 +4,7 @@ import numpy as np
 from sdf import *; from glb import write
 from horse_model import Mesh, grid_faces, orient, drape, POS as HP
 import horse_anim as H
+from chain3d import *
 J = [('Root', None, (0, 0, 0)), ('Hips', 'Root', (0, .86, 0)), ('Spine', 'Hips', (0, .98, 0)), ('Chest', 'Spine', (0, 1.16, 0)), ('Neck', 'Chest', (0, 1.36, -.005)), ('Head', 'Neck', (0, 1.425, .01))]
 for sd, s in (('L', 1), ('R', -1)):
     J += [('Thigh.' + sd, 'Hips', (.085 * s, .84, 0)), ('Shin.' + sd, 'Thigh.' + sd, (.085 * s, .45, .005)), ('Foot.' + sd, 'Shin.' + sd, (.085 * s, .075, -.02)),
@@ -31,7 +32,7 @@ def build(tris=1900):
         if n.endswith('.L'): b = NAMES.index(n[:-2] + '.R'); t = (W[mid, a] + W[mid, b]) / 2; W[mid, a] = W[mid, b] = t
     D = np.stack([q.dist(V) for q in P], 1); own = np.argmin(D, 1); c = V[F].mean(1); of = np.array([np.bincount(o).argmax() for o in own[F]])
     lim = (of - 3) % 6; body = of >= 3; pt = np.zeros(len(F), int); y = c[:, 1]
-    pt[of == 0] = 0; pt[of == 1] = 4; pt[of == 2] = 4
+    pt[of == 0] = 0; pt[of == 1] = 0; pt[of == 2] = 4
     pt[body & (lim == 0)] = 2; pt[body & (lim == 1)] = 2; pt[body & (lim == 2)] = 3
     pt[body & ((lim == 3) | (lim == 4))] = 1; pt[body & (lim == 5)] = 7
     ang = np.arctan2(V[:, 0], V[:, 2]) / np.pi
@@ -68,13 +69,13 @@ def frame(d, pole):
 def two(a, t, l1, l2, pole):
     d = t - a; L = np.linalg.norm(d, axis=1, keepdims=True); D = np.minimum(L, (l1 + l2) * .999); d = d / L; p = pole - (pole * d).sum(1, keepdims=True) * d; p /= np.linalg.norm(p, axis=1, keepdims=True)
     c = (l1 ** 2 + D ** 2 - l2 ** 2) / (2 * l1 * D); return a + d * l1 * c + p * l1 * np.sqrt(np.maximum(1 - c * c, 0)), a + d * D
-N = H.N; P_ = H.PH
-def ride(g, hip, lean, hand, push=0., rein=0., damp=.45, low=1., whip=None):
+def ride(g, hip, lean, hand, push=0., rein=0., damp=.45, low=1., whip=None, calm=None):
     """g: 馬的步態（取胸背位置）；hip/hand: 相對座標；push: 推騎幅度；low: 1 = 前傾蹲姿"""
-    sp = g.spine(); one = np.ones(N); C = {}; T = np.tile(np.array([np.array(q) - (np.array(JOINTS[p][2]) if p >= 0 else 0) for _, p, q in JOINTS]), (N, 1, 1)).astype(float)
-    def on(bone, pt):  # 馬骨上的點（世界）
+    N, P_ = H.N, H.PH; sp = g.spine(); one = np.ones(N); C = {}; T = np.tile(np.array([np.array(q) - (np.array(JOINTS[p][2]) if p >= 0 else 0) for _, p, q in JOINTS]), (N, 1, 1)).astype(float)
+    def on(bone, pt, g=g, sp=sp):  # 馬骨上的點（世界）
         w = sp[bone] + H.rx(np.tile((np.array(pt) - HP[bone])[1:], (N, 1)), g.a[bone]); return np.stack([one * pt[0], w[:, 0], w[:, 1]], 1)
-    base = on('Chest', (0, hip[0], hip[1])); m = base.mean(0); hp = m + (base - m) * damp; w = np.cos(H.TAU * (P_ - .52)); hp[:, 2] += .03 * push * w; hp[:, 1] -= .012 * push * w
+    base = on('Chest', (0, hip[0], hip[1])); ref = base if calm is None else on('Chest', (0, hip[0], hip[1]), calm, calm.spine()); m = ref.mean(0); hp = m + (ref - m) * damp + (base - ref) * .85  # calm: 沒踉蹌時的馬
+    w = np.cos(H.TAU * (P_ - .52)); hp[:, 2] += .03 * push * w; hp[:, 1] -= .012 * push * w
     G = {'Root': ax(0 * one, 0), 'Hips': ax(lean * one - .10 * low + .06 * push * w, 0), 'Spine': ax(lean * one + .04 * push * w, 0), 'Chest': ax(lean * one + .10 * low + .08 * push * w, 0)}
     hl = lean * .30; G['Neck'] = ax(hl * one + .25 * low, 0); G['Head'] = ax(hl * one * .3 + .03 * push * w, 0)
     X = {'Root': np.zeros((N, 3)), 'Hips': hp}
@@ -92,12 +93,38 @@ def ride(g, hip, lean, hand, push=0., rein=0., damp=.45, low=1., whip=None):
     Q = np.zeros((N + 1, len(J), 4))
     for i, (n, p, _) in enumerate(JOINTS): q = G[n] if p < 0 else qm(qc(G[NAMES[p]]), G[n]); Q[:, i] = np.r_[q, q[:1]]
     T[:, 1] = hp - 0; return H.SEC, Q, np.r_[T, T[:1]]
+def unseat():
+    """往左前方拋出 → 翻一圈 → 側躺 → 自己坐起來。前進位移由 HorseVisual 處理。"""
+    t = times(4.4)
+    def limb(ns, axes, par, pts, e): return Chain([(n, POS[n] - POS[p], a) for n, p, a in zip(ns, [par] + ns[:-1], axes)], pts, e)
+    z0 = np.zeros(3); A = {}; G = {}
+    for sd in 'LR':
+        A[sd] = limb(['UpperArm.' + sd, 'ForeArm.' + sd], ['zx', 'x'], 'Chest', [(1, z0, .05), (1, np.array([0, -.25, .01]), .04), (1, np.array([0, -.32, .02]), .03)], (1, z0))
+        G[sd] = limb(['Thigh.' + sd, 'Shin.' + sd, 'Foot.' + sd], ['zx', 'x', 'x'], 'Hips', [(1, z0, .06), (2, z0, .045), (2, np.array([0, -.06, -.05]), .01), (2, np.array([0, -.05, .16]), .01)], (2, z0))
+    P2 = 2 * np.pi
+    pit = track(t, (0, 1.36), (.18, 1.55), (.38, 2.3), (.58, 3.3), (.80, 4.7), (1.0, 5.9), (1.2, P2 + .1), (2.4, P2 + .1), (3.4, P2 + .22), (4.4, P2 + .18)); side = track(t, (0, 0), (.4, -.12), (.85, -.35), (1.12, -1.40), (1.3, -1.60), (1.5, -1.52), (2.3, -1.52), (3.2, 0), (4.4, 0))
+    curl = track(t, (0, .06), (.35, .05), (.6, .42), (1.0, .40), (1.4, .22), (2.4, .22), (3.4, .18), (4.4, .15)); hd = track(t, (0, -.5), (.35, .1), (.6, .5), (1.0, .4), (1.4, .1), (2.4, .1), (3.3, -.05), (3.8, .15), (4.4, .05))
+    M = R('z', side) @ R('x', pit); L = dict(Hips=M, Spine=R('x', curl), Chest=R('x', curl), Neck=R('x', hd * .5), Head=R('x', hd * .5)); W = {'Hips': (M, np.zeros((len(t), 3)))}
+    for n, p in (('Spine', 'Hips'), ('Chest', 'Spine'), ('Neck', 'Chest'), ('Head', 'Neck')): W[n] = (W[p][0] @ L[n], W[p][1] + ap(W[p][0], POS[n] - POS[p]))
+    pts = [('Hips', (0, -.03, -.03), .115), ('Hips', (.05, 0, 0), .10), ('Hips', (-.05, 0, 0), .10), ('Spine', (0, 0, 0), .11), ('Chest', (0, 0, 0), .11), ('Chest', (.09, .13, 0), .08), ('Chest', (-.09, .13, 0), .08), ('Head', (0, .10, .02), .125)]
+    touch = np.max([r - (W[n][1] + ap(W[n][0], np.array(o)))[:, 1] for n, o, r in pts], 0)
+    y = np.maximum(track(t, (0, 1.765), (.16, 1.95), (.34, 1.75), (.50, 1.10), (.60, .5), (.75, 0), (4.4, 0)), touch); pos = np.stack([track(t, (0, 0), (.5, .85), (1.1, 1.15), (4.4, 1.15)), y, track(t, (0, -.21), (.35, .25), (1., .45), (4.4, .45))], 1); W = {n: (a, p + pos) for n, (a, p) in W.items()}
+    arm = [(0, [.05, -1.5, -.35]), (.30, [.25, -2.5, -.35]), (.52, [.15, -2.3, -.9]), (.68, [.1, -1.3, -2.0]), (1.05, [.2, -1.3, -1.9]), (1.4, [.1, -1.2, -1.7]), (2.3, [.1, -1.2, -1.7]), (2.8, [.3, -.6, -.9]), (3.5, [.05, -.85, -.55]), (4.4, [.05, -.85, -.55])]
+    leg = lambda k: [(0, [.35, -1.9, 1.5, .3]), (.30, [.2, -.5 - k, .9, .5]), (.62, [.1, -1.7, 2.0, .4]), (.85, [.12, -1.8, 2.0, .3]), (1.1, [.15, -.9 + k, 1.2, .3]), (1.4, [.05, -1.1 + k, 1.3 - k, .3]), (2.3, [.05, -1.1 + k, 1.3 - k, .3]), (3.3, [.12, -1.95 + k * .4, 1.75, .2]), (4.4, [.12, -1.95 + k * .4, 1.75, .2])]
+    for sd, s, k in (('L', 1, 0), ('R', -1, .3)):
+        f = lambda K: [(a, [v[0] * s] + v[1:]) for a, v in K]
+        L |= A[sd].local(A[sd].solve(*W['Chest'], tracks(t, f(arm)))); L |= G[sd].local(G[sd].solve(*W['Hips'], tracks(t, f(leg(k)))))
+        L['Hand.' + sd] = np.tile(np.eye(3), (len(t), 1, 1))
+    return pack(t, JOINTS, L, 'Hips', pos)
 def clips():
     g = H.gallop(*H.STRIDES['std']); wk = H.walk(); idl = H.idle()
     def strike(p, sh, h):  # 向後揮鞭，打擊點對齊推騎節奏
         k = np.exp(-((p - .55 + .5) % 1 - .5) ** 2 / .012); up = sh + [-.16, .16, -.02]; dn = sh + [-.20, -.22, -.30]; return up * (1 - k) + dn * k
-    return {'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
+    H.cycles(2); D = H.STRIDES['std']; b = lambda *a: H.bump(*a)
+    st = ride(H.stumble(*D), (1.765, -.21), 1.36 + .16 * b(.62, .35, .4) - .42 * b(1.08, .4, .8), (1.545, .74), calm=H.gallop(*D)); H.cycles(1)
+    fl = unseat(); print('unseat 最低頂點（不含鞭）%.0f mm' % (skinned_low(fl, JOINTS, MESH, np.where(MESH['W'][:, NAMES.index('Whip')] < .5)[0]).min() * 1000))
+    return {'ride_stumble': st, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
         'ride_whip-loop': ride(g, (1.74, -.19), 1.38, (1.54, .80), .7, whip=strike), 'ride_restrain-loop': ride(g, (1.76, -.32), .80, (1.60, .68), 0, .16),
         'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
 if __name__ == '__main__':
-    M = build(); print('騎師：頂點', len(M['V']), '三角面', len(M['F']), '骨骼', len(J)); write(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../horse/jockey.glb'), 'Jockey', JOINTS, M, clips())
+    M = MESH = build(); print('騎師：頂點', len(M['V']), '三角面', len(M['F']), '骨骼', len(J)); write(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../horse/jockey.glb'), 'Jockey', JOINTS, M, clips())

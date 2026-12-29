@@ -7,6 +7,7 @@ uniform vec3 cap : source_color = vec3(0.95);
 uniform vec3 skin : source_color = vec3(0.78, 0.55, 0.42);
 uniform int pattern = 0;          // 0 素 1 橫條 2 直條 3 圓點 4 一字 5 斜紋 6 菱格
 uniform bool sleeve_stripe = false;
+uniform bool whip = true;          // 落馬時鞭子脫手
 uniform float dirt : hint_range(0, 1) = 0.0;
 varying flat int part;
 void vertex() { part = int(COLOR.r * 25.5 + 0.5); }
@@ -27,6 +28,7 @@ void fragment() {
 		else if (pattern == 5) m = step(0.5, fract(u.x * 2.0 + u.y * 2.0));
 		else if (pattern == 6) { vec2 g = abs(fract(vec2(u.x * 4.0, u.y * 2.5)) - 0.5); m = step(g.x + g.y, 0.4); }
 		c = mix(silk, silk2, m); r = 0.42; s = 0.45;
+		if (u.y > 1.0) { c = skin; r = 0.6; s = 0.3; }
 		if (u.y < 0.02) { c = vec3(0.82, 0.82, 0.80); r = 0.7; s = 0.3; }
 	} else if (part == 1) { c = mix(silk, silk2, sleeve_stripe ? step(0.5, fract(u.y * 4.0)) : 0.0); r = 0.42; s = 0.45; }
 	else if (part == 2) {
@@ -38,7 +40,7 @@ void fragment() {
 	else if (part == 5) { c = cap; r = 0.35; s = 0.5; }
 	else if (part == 6) { c = vec3(0.02, 0.03, 0.04); r = 0.1; s = 0.8; }
 	else if (part == 7) { c = vec3(0.75); r = 0.8; }
-	else c = vec3(0.03);
+	else { if (!whip) discard; c = vec3(0.03); }
 	if (dirt > 0.0) {
 		vec2 q = UV * vec2(1.4, 1.0); float k = step(hash(floor(q * 13.0) + float(part)), dirt * 0.28) * splat(q * 13.0);
 		k = max(k, step(hash(floor(q * 29.0) + 2.0), dirt * 0.28) * splat(q * 29.0)); c = mix(c, vec3(0.16, 0.10, 0.055), k * 0.8);

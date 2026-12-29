@@ -6,6 +6,9 @@ from scipy.interpolate import CubicHermiteSpline, CubicSpline
 from horse_model import J, JOINTS, NAMES, POS, FORE, HIND, SOLE_F, SOLE_H
 N = 60; SEC = 2.0; PH = np.arange(N) / N; TAU = 2 * np.pi
 SPINE = ['Root', 'Body', 'Loin', 'Pelvis', 'Chest', 'Neck1', 'Neck2', 'Neck3', 'Head', 'Ear.L', 'Ear.R', 'Tail1', 'Tail2', 'Tail3', 'Tail4']
+def cycles(k):
+    """之後的步態以 k 個週期為一段"""
+    global N, SEC, PH; N = 60 * k; SEC = 2.0 * k; PH = np.arange(N) / 60
 def rx(v, a): c, s = np.cos(a), np.sin(a); return np.stack([v[..., 0] * c - v[..., 1] * s, v[..., 0] * s + v[..., 1] * c], -1)  # (y, z)
 def wave(p, amp, peak): return amp * np.cos(TAU * (p - peak))
 
@@ -140,6 +143,23 @@ def pose(d):
     Q, T = rest()
     for n, (ax, r) in d.items(): i = NAMES.index(n); Q[:, i] = 0; Q[:, i, 'xyz'.index(ax)] = np.sin(r / 2); Q[:, i, 3] = np.cos(r / 2)
     return .1, Q, T
+def bump(c, up, dn):
+    """只發生一次的平滑起伏，c = 峰值時刻（週期）"""
+    d = PH - c; x = np.where(d < 0, -d / up, d / dn); return np.where(x < 1, (1 + np.cos(np.pi * np.minimum(x, 1))) / 2, 0)
+def stumble(stride, df, dh, k=1., lift=1.):
+    """兩個週期：後側前腿來不及伸出、折在身下 → 前身下沉 → 第二個週期撐回來。首尾與一般奔跑完全相同。需先 cycles(2)。"""
+    g = gallop(stride, df, dh, k, lift); a = g.a; d = bump(.66, .42, .75); g.by = g.by - .30 * d - .05 * bump(1.55, .3, .4)
+    p = .20 * bump(.60, .38, .5) - .10 * bump(1.18, .4, .6)
+    for n in ('Body', 'Loin', 'Pelvis', 'Chest'): a[n] = a[n] + p
+    dive = bump(.55, .35, .45); fling = bump(1.02, .38, .75)
+    for n, x, y in (('Neck1', .42, -.62), ('Neck2', .40, -.72), ('Neck3', .30, -.70), ('Head', .10, -.42), ('Ear.L', -.3, -.6), ('Ear.R', -.3, -.6)): a[n] = a[n] + x * dive + y * fling
+    for i in range(4): a['Tail%d' % (i + 1)] = a['Tail%d' % (i + 1)] + .5 * bump(.7, .4, .8)
+    (z, y, h, st, u), ref = g.legs['F', 0]; z, y, h, st = z.copy(), y.copy(), h.copy(), st.copy(); w = (PH > .0) & (PH < .95)
+    t0, t1 = .06, .92; q = np.clip((PH - t0) / (t1 - t0), 0, 1)  # 第一次該著地時蹄尖拖在身下
+    i0, i1 = int(t0 * 60), int(t1 * 60); f = CubicSpline([t0, .30, .50, .70, t1], [z[i0], .20, -.12, -.42, z[i1]], bc_type=((1, (z[i0 + 1] - z[i0 - 1]) * 30), (1, (z[i1 + 1] - z[i1 - 1]) * 30)))
+    fy = CubicSpline([t0, .30, .50, .70, t1], [y[i0], .13, .10, .26, y[i1]], bc_type=((1, (y[i0 + 1] - y[i0 - 1]) * 30), (1, (y[i1 + 1] - y[i1 - 1]) * 30))); m = (PH >= t0) & (PH <= t1)
+    z[m] = f(PH[m]); y[m] = np.maximum(fy(PH[m]), .03); h[m] = np.interp(PH[m], [t0, .3, .5, .7, t1], [h[i0], 1.5, 1.7, 1.9, h[i1]]); st[m] = False; uu = u.copy(); uu[m] = np.interp(PH[m], [t0, .33, .6, t1], [u[i0], u[i0] + .02, .40 + .0, u[i1]]) if u[i0] < u[i1] else u[m]
+    g.legs['F', 0] = (z, y, h, st, uu), ref; return g
 STRIDES = dict(xquick=(6.0, .190, .190, .78, 1.12), xlong=(8.0, .175, .175, 1.22, .92), quick=(6.5, .185, .185, .85, 1.08), std=(7.1, .180, .180, 1., 1.), long=(7.6, .178, .178, 1.15, .94))
 def clips():
     C = {}
@@ -147,6 +167,11 @@ def clips():
         for sd, m in (('L', False), ('R', True)):
             C['gallop_%s_%s-loop' % (sd, n)], rep = bake(gallop(s, df, dh, k, l), m)
         print('gallop', n, '著地/騰空最大誤差 mm', rep)
+    cycles(2)
+    for n in ('xquick', 'std', 'xlong'):
+        for sd, m in (('L', False), ('R', True)): C['stumble_%s_%s' % (sd, n)], rep = bake(stumble(*STRIDES[n]), m)
+        print('stumble', n, rep)
+    cycles(1)
     C['walk-loop'], rep = bake(walk()); print('walk', rep); C['idle-loop'], rep = bake(idle()); print('idle', rep)
     x = lambda **k: pose({a.replace('_', '.'): ('x', v) for a, v in k.items()})
     C['add_head_low'] = x(Neck1=.22, Neck2=.10, Neck3=.05, Head=-.12); C['add_head_high'] = x(Neck1=-.30, Neck2=-.14, Neck3=-.05, Head=.22)
