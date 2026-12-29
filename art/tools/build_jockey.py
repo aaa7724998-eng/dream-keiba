@@ -84,9 +84,9 @@ def build():
     tube([((0, y, z), r, r, r * 1.05, w) for y, z, r, w in ((1.345, -.008, .036, {'Chest': 1.}), (1.385, -.006, .0325, {'Chest': .6, 'Neck': .4}), (1.42, .000, .0315, {'Neck': 1.}), (1.455, .008, .033, {'Neck': .4, 'Head': .6}), (1.49, .012, .038, {'Head': 1.}))], 4, 14, uvy=[1.1] * 5)
     # ---- 頭部：臉與頭髮都以「某高度、某角度的半徑」定義，兩者才會貼合
     from scipy.interpolate import PchipInterpolator as PI
-    cc = np.array([0, 1.540, .004]); CR = np.array([.1010, .1020, .1200]); ZC = .010
-    ky = [1.4265, 1.4315, 1.4405, 1.4535, 1.470, 1.489, 1.510, 1.535, 1.565, 1.600, 1.63]
-    fw = PI(ky, [.013, .024, .0385, .0535, .0670, .0780, .0845, .0875, .0885, .082, .066])      # 臉寬：下巴收尖
+    cc = np.array([0, 1.553, .002]); CR = np.array([.1010, .0960, .1180]); ZC = .010
+    ky = [1.4165, 1.4195, 1.4275, 1.4420, 1.460, 1.478, 1.510, 1.535, 1.565, 1.600, 1.63]
+    fw = PI(ky, [.0105, .0175, .0320, .0510, .0645, .0720, .0745, .0755, .0755, .072, .062])      # 臉寬：眼到下巴約為半寬的 1.3 倍，下巴收尖
     fd = PI(ky, [.076, .0815, .0845, .0855, .0880, .0895, .0890, .0910, .0905, .080, .060])      # 臉的前後：額頭圓、眼窩微凹
     ew = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.064, .072, .080, .0850, .0885, .083, .066]); ef = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.082, .086, .0890, .0905, .0925, .080, .060]); eb = PI([1.38, 1.42, 1.46, 1.50, 1.54, 1.60, 1.63], [.066, .080, .098, .110, .114, .100, .080])
     def sect(a, w, f, b, p=2.15):      # 水平剖面的半徑
@@ -94,34 +94,34 @@ def build():
     def env(a, y): a = np.asarray(a, float); y = np.clip(y, 1.38, 1.63); return sect(a, ew(y), ef(y), eb(y))
     def at(a, y, r): return np.stack([np.sin(a) * r, y + 0 * r, ZC + np.cos(a) * r], -1)
     def sph(a, e): return np.stack([np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)], -1)
-    edge = lambda a: .02 + .17 * np.cos(a)      # 帽緣：前高後低
+    edge = lambda a: .06 + .21 * np.cos(a)      # 帽緣：前高後低
     def dome(a0, a1, e0, e1, na, ne, off, part, brim=0., uvt=False, face=False):
         a, t = np.meshgrid(np.linspace(a0, a1, na), np.linspace(0, 1, ne), indexing='ij'); a = a.ravel(); t = t.ravel(); f = lambda e: e(a) if callable(e) else e; e = f(e0) + (f(e1) - f(e0)) * t; d = sph(a, e)
-        if face: y = 1.516 + e * .092; X = at(a, y, env(a, y) + off); n = sph(a, e * .3)
+        if face: y = 1.520 + e * .100; X = at(a, y, env(a, y) + off); n = sph(a, e * .3)
         else: X = cc + d * (CR + off); n = d / CR; n /= np.linalg.norm(n, axis=1, keepdims=True)
         if brim: q = (1 - t) * np.maximum(np.cos(a * 1.25), 0) ** .6; X[:, 2] += brim * q; X[:, 1] -= .014 * q * (1 + 1.2 * np.sin(a) ** 2); n = d * .5 + [0, 1., 0]; n /= np.linalg.norm(n, axis=1, keepdims=True)
         m.add(X, n, orient(X, grid_faces(na, ne), n), m.rigid(len(X), 'Head'), part, np.stack([a / np.pi, t if uvt else e / 1.6], 1))
     dome(-np.pi, np.pi, edge, np.pi / 2, 33, 10, 0., 5); dome(-1.2, 1.2, edge, lambda a: edge(a) + .06, 21, 4, .0012, 5, .052)
     dome(-np.pi, np.pi, edge, lambda a: edge(a) + .050, 33, 2, .0022, 17)
-    dome(-1.02, 1.02, -.33, .10, 17, 5, .0270, 6, uvt=True, face=True); dome(-.62, .62, .47, .76, 15, 5, .0090, 10, uvt=True)
-    dome(.98, 2 * np.pi - .98, -.13, -.05, 21, 2, .0275, 11, face=True); dome(.60, 2 * np.pi - .60, .56, .65, 21, 2, .0030, 12)
+    dome(-1.02, 1.02, -.33, .10, 17, 5, .0270, 6, uvt=True, face=True); dome(-.62, .62, .56, .85, 15, 5, .0090, 10, uvt=True)
+    dome(.98, 2 * np.pi - .98, -.13, -.05, 21, 2, .0275, 11, face=True); dome(.60, 2 * np.pi - .60, .65, .74, 21, 2, .0030, 12)
     la, lo = np.meshgrid(np.linspace(0, np.pi / 2, 3), np.linspace(0, 2 * np.pi, 11), indexing='ij'); la = la.ravel(); lo = lo.ravel(); d = np.stack([np.sin(la) * np.cos(lo), np.cos(la), np.sin(la) * np.sin(lo)], 1); X = cc + [0, CR[1] - .002, 0] + d * [.011, .009, .011]; m.add(X, d, orient(X, grid_faces(3, 11), d), m.rigid(len(X), 'Head'), 17)
     # 臉：下緣沿著下顎線往耳朵上升，再往內收成下巴底面
     u = np.linspace(-1, 1, 33); aa = 1.75 * np.sign(u) * np.abs(u) ** 1.25; tt = np.concatenate([[-2, -1], np.linspace(0, 1, 21) ** 1.15]); a, t = np.meshgrid(aa, tt, indexing='ij'); a = a.ravel(); t = t.ravel()
-    low = 1.4280 + .052 * np.clip(np.abs(a) / 1.75, 0, 1) ** 1.35; y = low + (1.598 - low) * np.clip(t, 0, 1); r = sect(a, fw(y), fd(y), .10, 2.0); X = at(a, y, r); g = lambda cx, cy, sx, sy: np.exp(-((X[:, 0] - cx) / sx) ** 2 - ((X[:, 1] - cy) / sy) ** 2)
-    up = np.where(X[:, 1] > 1.4895, .0125, .0055); X[:, 2] += .0125 * np.exp(-(X[:, 0] / .0062) ** 2 - ((X[:, 1] - 1.4895) / up) ** 2) + .0030 * np.exp(-(X[:, 0] / .0055) ** 2 - ((X[:, 1] - 1.508) / .012) ** 2) + .0022 * g(0, 1.4635, .013, .0035) + .0016 * g(0, 1.4545, .010, .0035) - .0016 * g(0, 1.4590, .014, .0022) - .0022 * (g(.034, 1.503, .020, .013) + g(-.034, 1.503, .020, .013)) + .0020 * (g(.044, 1.482, .020, .012) + g(-.044, 1.482, .020, .012))
+    low = 1.4180 + .058 * np.clip(np.abs(a) / 1.75, 0, 1) ** 1.35; y = low + (1.606 - low) * np.clip(t, 0, 1); r = sect(a, fw(y), fd(y), .10, 2.3); X = at(a, y, r); g = lambda cx, cy, sx, sy: np.exp(-((X[:, 0] - cx) / sx) ** 2 - ((X[:, 1] - cy) / sy) ** 2)
+    up = np.where(X[:, 1] > 1.4790, .0135, .0055); X[:, 2] += .0125 * np.exp(-(X[:, 0] / .0062) ** 2 - ((X[:, 1] - 1.4790) / up) ** 2) + .0030 * np.exp(-(X[:, 0] / .0055) ** 2 - ((X[:, 1] - 1.500) / .013) ** 2) + .0022 * g(0, 1.4520, .013, .0035) + .0016 * g(0, 1.4430, .010, .0035) - .0016 * g(0, 1.4475, .014, .0022) - .0020 * (g(.042, 1.511, .018, .015) + g(-.042, 1.511, .018, .015)) + .0020 * (g(.044, 1.483, .020, .012) + g(-.044, 1.483, .020, .012))
     for q, (k, dy) in {-1: (.80, .003), -2: (.45, .010)}.items(): i = t == q; X[i, 0] *= k; X[i, 2] = (X[i, 2] - .005) * k + .005; X[i, 1] += dy
-    F = orient(X, grid_faces(33, 23), X - [0, 1.50, -.02]); ng = smooth(X, F); r = X - [0, 1.52, -.03]; n = r * [1.1, .15, 1.]; n /= np.linalg.norm(n, axis=1, keepdims=True); near = np.exp(-((X[:, 0] / .009) ** 2 + ((X[:, 1] - 1.4890) / .009) ** 2))[:, None] * .5; n = n * (1 - near) + ng * near; n[t == 0] += [0, -.45, 0]; n[t < 0] = [0, -1, .1]; n /= np.linalg.norm(n, axis=1, keepdims=True)
+    F = orient(X, grid_faces(33, 23), X - [0, 1.50, -.02]); ng = smooth(X, F); r = X - [0, 1.52, -.03]; n = r * [1.1, .15, 1.]; n /= np.linalg.norm(n, axis=1, keepdims=True); near = np.exp(-((X[:, 0] / .009) ** 2 + ((X[:, 1] - 1.4785) / .009) ** 2))[:, None] * .5; n = n * (1 - near) + ng * near; n[t == 0] += [0, -.45, 0]; n[t < 0] = [0, -1, .1]; n /= np.linalg.norm(n, axis=1, keepdims=True)
     m.add(X, n, F, m.rigid(len(X), 'Head'), 9, np.stack([X[:, 0], X[:, 1] - 1.5], 1) * 10, ao=1.)      # 法線只留左右方向，陰影線在臉上才乾淨
     # 髮底：帽緣以下貼著頭的一層
-    a, t = np.meshgrid(np.linspace(1.22, 2 * np.pi - 1.22, 25), np.linspace(0, 1, 6), indexing='ij'); a = a.ravel(); t = t.ravel(); y = 1.565 - (.145 - .055 * (np.cos(a) > -.35)) * t; X = at(a, y, env(a, y) - .004 + .010 * np.sin(np.pi * t)); d = sph(a, 0 * a); m.add(X, d, orient(X, grid_faces(25, 6), d), m.rigid(len(X), 'Head'), 14, np.stack([a * 5, .62 + t * .3], 1), ao=.3)
+    a, t = np.meshgrid(np.linspace(1.22, 2 * np.pi - 1.22, 25), np.linspace(0, 1, 6), indexing='ij'); a = a.ravel(); t = t.ravel(); y = 1.580 - (.160 - .055 * (np.cos(a) > -.35)) * t; X = at(a, y, env(a, y) - .004 + .008 * np.sin(np.pi * t)); d = sph(a, 0 * a); m.add(X, d, orient(X, grid_faces(25, 6), d), m.rigid(len(X), 'Head'), 14, np.stack([a * 5, .62 + t * .3], 1), ao=.3)
     # 髮束：外側圓弧、內側平的封閉曲面，尾端收尖
     RING = [(-1, 0.), (-.62, .62), (0, 1.), (.62, .62), (1, 0.), (0, -.45), (-1, 0.)]
-    def tuft(C, w, part, u0, flat=.34, cen=(0, 1.50, .0), bone='Head', soft=.45):
+    def tuft(C, w, part, u0, flat=.34, cen=(0, 1.50, .0), bone='Head', soft=.62):
         C = np.array(C, float); s = np.linspace(0, 1, len(C)); q = np.linspace(0, 1, len(w)); w = np.interp(s, q, w); k = len(C); T = np.gradient(C, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); G = C - np.array(cen); G[:, 1] *= .25; G /= np.linalg.norm(G, axis=1, keepdims=True)
         R = G - T * (G * T).sum(1, keepdims=True); R /= np.linalg.norm(R, axis=1, keepdims=True); B = np.cross(T, R); X = []; Nn = []; uv = []
         for i in range(k):
-            for b, o in RING: X.append(C[i] + B[i] * b * w[i] / 2 + R[i] * o * w[i] * flat); z = B[i] * b * .75 + R[i] * (o + .05); z = z / np.linalg.norm(z) * (1 - soft) + G[i] * soft * (1 if o >= 0 else -1); Nn.append(z / np.linalg.norm(z)); uv.append((u0 + b * .5, s[i]))
+            for b, o in RING: X.append(C[i] + B[i] * b * w[i] / 2 + R[i] * o * w[i] * flat); z = B[i] * b * .75 + R[i] * (o + .05); sf = soft if o > 0 else .15; z = z / np.linalg.norm(z) * (1 - sf) + G[i] * sf * (1 if o >= 0 else -1); Nn.append(z / np.linalg.norm(z)); uv.append((u0 + b * .5, s[i]))
         X = np.array(X); Nn = np.array(Nn); m.add(X, Nn, orient(X, grid_faces(k, 7), Nn), m.rigid(len(X), bone), part, np.array(uv), ao=np.repeat(np.clip(.45 + s * 1.6, 0, 1), 7))
     PR = PI([0, .2, .45, .7, .88, 1], [.70, .98, 1., .72, .34, .015])
     def fall(a0, a1, y1, wd, puff, u0, part, curl=0., n=8, flat=.30, tip=0.):      # 從帽內落下：髮根貼帽殼內側，中段蓬起，再收向臉
@@ -130,9 +130,9 @@ def build():
             a = a0 + (a1 - a0) * t ** 1.4 + curl * np.sin(np.pi * t); y = y0 + (y1 - y0) * t; base = float(env(a, y)); k = np.clip(t / .55, 0, 1); k = k * k * (3 - 2 * k); C.append(at(a, y, np.float64((rc * (1 - k) + (base + .004) * k) + puff * np.sin(np.pi * t ** .9) ** 1. + tip * max(t - .7, 0) ** 1.5)))
         tuft(C, PR(np.linspace(0, 1, n)) * wd, part, u0, flat)
     # 瀏海甲：中間一束落在兩眼之間，兩側往外分；底層細束補空隙
-    for i, (a0, a1, y1, wd, pf) in enumerate([(-.02, .05, 1.490, .030, .010), (.30, .40, 1.504, .034, .011), (-.32, -.42, 1.501, .036, .011), (.62, .80, 1.497, .036, .010), (-.66, -.84, 1.494, .036, .010), (.16, .24, 1.520, .024, .006), (-.17, -.25, 1.518, .024, .006), (.48, .60, 1.514, .024, .005), (-.50, -.62, 1.512, .024, .005)]): fall(a0, a1, y1, wd, pf, i * 1.7, 13, curl=.04 * np.sign(a1))
+    for i, (a0, a1, y1, wd, pf) in enumerate([(-.06, .05, 1.500, .032, .011), (.22, .17, 1.517, .030, .012), (-.30, -.24, 1.520, .034, .012), (.44, .56, 1.530, .040, .012), (-.54, -.68, 1.528, .040, .012), (.72, .96, 1.512, .038, .010), (-.80, -1.0, 1.508, .038, .010), (.10, .32, 1.534, .026, .006), (-.18, -.44, 1.535, .026, .006)]): fall(a0, a1, y1, wd, pf, i * 1.7, 13, curl=.04 * np.sign(a1))
     # 瀏海乙（UV.x 大於 100）：旁分，整片往一側梳
-    for i, (a0, a1, y1, wd, pf) in enumerate([(.36, .10, 1.516, .034, .010), (.28, -.14, 1.511, .036, .010), (.12, -.42, 1.508, .038, .010), (-.22, -.78, 1.501, .038, .010), (.46, .64, 1.506, .036, .010), (.62, .88, 1.492, .036, .010), (-.55, -.92, 1.500, .032, .007), (.90, .98, 1.484, .034, .007), (-.90, -1.00, 1.484, .034, .007)]): fall(a0, a1, y1, wd, pf, 100 + i * 1.7, 13, curl=.03)
+    for i, (a0, a1, y1, wd, pf) in enumerate([(.34, .16, 1.522, .036, .012), (.28, -.04, 1.508, .036, .013), (.14, -.32, 1.527, .042, .012), (-.14, -.66, 1.524, .044, .012), (.46, .62, 1.531, .038, .012), (.64, .92, 1.514, .040, .010), (-.50, -.96, 1.510, .040, .010), (.90, .98, 1.484, .034, .007), (-.90, -1.00, 1.484, .034, .007)]): fall(a0, a1, y1, wd, pf, 100 + i * 1.7, 13, curl=.03)
     for s in (1, -1):      # 鬢髮：長束只有部分騎師有
         fall(s * 1.02, s * .98, 1.408, .032, .010, 20, 22, curl=.06 * s, n=10, tip=.03); fall(s * 1.02, s * 1.06, 1.468, .032, .006, 23, 14, curl=.05 * s); fall(s * 1.34, s * 1.26, 1.456, .040, .007, 26, 14, curl=.04 * s); fall(s * 1.68, s * 1.60, 1.444, .044, .008, 29, 14, curl=.03 * s)
     for i in range(7):      # 後髮：兩層，尾端微翹
@@ -157,7 +157,7 @@ def build():
     X = np.concatenate([a + ring * .008, b + ring * .006, b + [0, -.09, 0] + ring * [.004, 0, .016]]); n = np.tile(ring, (3, 1)); i = np.arange(12).reshape(3, 4)
     F2 = [t for r in range(2) for k in range(4) for t in ((i[r, k], i[r, (k + 1) % 4], i[r + 1, (k + 1) % 4]), (i[r, k], i[r + 1, (k + 1) % 4], i[r + 1, k]))]
     m.add(X, n, orient(X, F2, n), m.rigid(12, 'Whip'), 8); M = m.done()
-    k = M['W'][:, [NAMES.index('Head')]]; c = np.array([0, 1.415, .01]); M['V'] = M['V'] + (M['V'] - c) * .13 * k - np.array([0, .020, 0]) * k; return M      # 頭略大，臉在手機上才看得清楚
+    k = M['W'][:, [NAMES.index('Head')]]; c = np.array([0, 1.415, .01]); M['V'] = M['V'] + (M['V'] - c) * .16 * k - np.array([0, .020, 0]) * k; return M      # 頭略大，臉在手機上才看得清楚
 
 # ---- 動作 ----
 def qm(a, b):

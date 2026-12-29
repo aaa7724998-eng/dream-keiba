@@ -22,32 +22,33 @@ void vertex() { part = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, part, U
 float line(float x, float half_w) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(half_w + w, half_w - w, abs(x)); }
 float band(float x, float a, float b) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(a - w, a + w, x) * smoothstep(b + w, b - w, x); }
 // 臉：p 單位公尺，x 為左右、y = 0 在鼻樑下緣
-vec3 face(vec2 p) {
+vec3 face(vec2 p, vec2 look) {      // look 為視線在臉上的偏移，讓虹膜有深度
 	float ax = abs(p.x); float f = female; float w = 0.00022 + fwidth(p.y) * 0.75; vec3 c = skin; vec3 shade = skin * vec3(0.88, 0.62, 0.60);
-	c = mix(c, shade, 0.75 * smoothstep(0.0270, 0.0300, p.y + 0.004 * sin(p.x * 190.0)));                                                       // 瀏海落在額頭的影子
-	c = mix(c, skin * vec3(1.02, 0.66, 0.64), (0.30 + 0.22 * f) * smoothstep(1.0, 0.15, length((vec2(ax, p.y) - vec2(0.0400, -0.0175)) / vec2(0.0165, 0.0085))));                 // 腮紅
-	c = mix(c, shade * vec3(0.92, 0.80, 0.80), 0.85 * smoothstep(1.0, 0.4, length((p - vec2(0.0, -0.0150)) / vec2(0.0020 + w, 0.0009 + w))));      // 鼻尖下一點
+	c = mix(c, shade, 0.75 * smoothstep(0.0440, 0.0465, p.y + 0.004 * sin(p.x * 190.0)));                                                       // 瀏海落在額頭的影子
+	c = mix(c, skin * vec3(1.02, 0.66, 0.64), (0.16 + 0.22 * f) * smoothstep(1.0, 0.15, length((vec2(ax, p.y) - vec2(0.0465, -0.0125)) / vec2(0.0150, 0.0075))));                 // 腮紅
+	c = mix(c, shade * vec3(0.92, 0.80, 0.80), 0.85 * smoothstep(1.0, 0.4, length((p - vec2(-0.0006, -0.0225)) / vec2(0.0017 + w, 0.0024 + w))));      // 鼻尖下一點
 	// 眼睛
-	float hw = mix(0.0174, 0.0184, f); vec2 ce = vec2(0.0322, mix(0.0010, 0.0020, f)); float u = (ax - ce.x) / hw; float x2 = u * u;
-	float ey = p.y - ce.y - mix(0.0030, 0.0017, f) * u; float top = mix(0.0100, 0.0137, f) * pow(clamp(1.0 - pow(abs(u - 0.08) / 1.08, 2.7), 0.0, 1.0), 0.62); float bot = mix(0.0086, 0.0104, f) * pow(clamp(1.0 - pow(abs(u + 0.04) / 1.04, 2.4), 0.0, 1.0), 0.75);
+	float hw = mix(0.0218, 0.0226, f); vec2 ce = vec2(0.0428, 0.0105); float u = (ax - ce.x) / hw; float x2 = u * u;
+	float ey = p.y - ce.y - mix(0.0026, 0.0016, f) * u; float top = mix(0.0132, 0.0164, f) * pow(clamp(1.0 - pow(abs(u - 0.08) / 1.08, 2.7), 0.0, 1.0), 0.62); float bot = mix(0.0118, 0.0138, f) * pow(clamp(1.0 - pow(abs(u + 0.04) / 1.04, 2.4), 0.0, 1.0), 0.75);
 	float open = smoothstep(top + w, top - w, ey) * smoothstep(-bot - w, -bot + w, ey) * step(abs(u), 1.0);
-	vec2 e = vec2(p.x - sign(p.x) * (ce.x - 0.0008), p.y - ce.y - 0.0002); vec2 is = vec2(mix(0.0092, 0.0106, f), mix(0.0118, 0.0148, f)); float d = length(e / is); float aw = w / is.x; float v = clamp(e.y / is.y * 0.5 + 0.5, 0.0, 1.0);
+	vec2 e = vec2(p.x - sign(p.x) * (ce.x - 0.0010), p.y - ce.y - 0.0004) + look * 0.0030; vec2 is = vec2(mix(0.0136, 0.0148, f), mix(0.0144, 0.0164, f)); float d = length(e / is); float aw = w / is.x; float ang = atan(e.y, abs(e.x) + 0.0001); float v = clamp(e.y / is.y * 0.5 + 0.5, 0.0, 1.0);
 	vec3 deep = iris * vec3(0.22, 0.20, 0.34) + vec3(0.006, 0.004, 0.012); vec3 lit = min(iris * 1.9 + vec3(0.05), vec3(0.95));
 	vec3 ir = mix(iris * 1.25, deep, smoothstep(0.42, 0.80, v)); ir = mix(ir, lit, smoothstep(0.42, 0.10, v) * 0.85);                             // 上深下亮
-	ir = mix(ir, deep, 0.85 * smoothstep(0.86 - aw, 0.93, d)); ir = mix(ir, deep * 0.7, smoothstep(1.0 + aw * 2.0, 1.0 - aw * 2.0, length((e - vec2(0.0, 0.0010)) / (is * vec2(0.36, 0.42)))));      // 外圈與直橢圓瞳孔
+	ir = mix(ir, deep, 0.85 * smoothstep(0.86 - aw, 0.93, d)); ir = mix(ir, deep * 0.7, smoothstep(1.0 + aw * 2.0, 1.0 - aw * 2.0, length((e - vec2(0.0, 0.0010)) / (is * vec2(0.34, 0.38)))));      // 外圈與直橢圓瞳孔
 	ir = mix(ir, min(lit * 1.25 + 0.08, vec3(1.0)), 0.75 * smoothstep(0.10, 0.0, abs(length((e - vec2(0.0, 0.0012)) / (is * vec2(0.70, 0.74))) - 0.92)) * smoothstep(0.32, 0.12, v));                         // 下緣的反光弧
+	ir = mix(ir, lit, 0.55 * smoothstep(0.40, 0.55, d) * smoothstep(0.90, 0.80, d) * smoothstep(0.55, 0.25, v) * smoothstep(0.2, 0.6, sin(ang * 17.0)));      // 虹膜的放射紋
 	vec3 white = mix(vec3(0.93, 0.92, 0.94), vec3(0.60, 0.56, 0.68), smoothstep(top - 0.0062, top - 0.0020, ey)); vec3 eye = mix(white, ir, smoothstep(1.0 + aw, 1.0 - aw, d)); eye *= mix(1.0, 0.62, smoothstep(top - 0.0045, top - 0.0005, ey) * step(d, 1.0));
-	eye = mix(eye, vec3(1.0), smoothstep(1.0 + w * 420.0, 1.0 - w * 420.0, length((e - vec2(-0.0036, 0.0052)) / vec2(0.0023, 0.0030)))); eye = mix(eye, vec3(1.0), 0.85 * smoothstep(1.0 + w * 700.0, 1.0 - w * 700.0, length((e - vec2(0.0040, -0.0046)) / vec2(0.0012, 0.0013))));
+	eye = mix(eye, vec3(1.0), smoothstep(1.0 + w * 280.0, 1.0 - w * 280.0, length((e - look * 0.0030 - vec2(-0.0056, 0.0066)) / vec2(0.0034, 0.0040)))); eye = mix(eye, vec3(1.0), 0.85 * smoothstep(1.0 + w * 450.0, 1.0 - w * 450.0, length((e - look * 0.0030 - vec2(0.0058, -0.0066)) / vec2(0.0018, 0.0020))));
 	c = mix(c, eye, open);
 	vec3 lash = mix(vec3(0.030, 0.014, 0.022), hair * 0.30, 0.45); float outer = smoothstep(-0.7, 0.95, u); float lid = ey - top;
-	float th = mix(0.0010, mix(0.0028, 0.0034, f), outer) * (1.0 - 0.75 * smoothstep(0.80, 1.0, u)); c = mix(c, lash, smoothstep(th + w, th - w, lid) * smoothstep(-0.0007 - w, -0.0007 + w, lid) * step(abs(u), 1.0));                      // 上睫毛：往外漸粗
-	float run = (u - 0.70) / 0.62; float fy = ey - mix(0.0104, 0.0137, f) * 0.66 + 0.0058 * run - 0.0072 * run * run; c = mix(c, lash, smoothstep(w, -w, abs(fy) - 0.0017 * sqrt(clamp(1.0 - run, 0.0, 1.0)) * smoothstep(-0.1, 0.25, run)) * step(0.0, run) * step(run, 1.0));      // 眼尾上揚
+	float th = mix(0.0024, mix(0.0046, 0.0058, f), outer) * (1.0 - 0.75 * smoothstep(0.80, 1.0, u)); c = mix(c, lash, smoothstep(th + w, th - w, lid) * smoothstep(-0.0007 - w, -0.0007 + w, lid) * step(abs(u), 1.0));                      // 上睫毛：往外漸粗
+	float run = (u - 0.70) / 0.62; float fy = ey - mix(0.0132, 0.0164, f) * 0.66 + 0.0058 * run - 0.0072 * run * run; c = mix(c, lash, smoothstep(w, -w, abs(fy) - 0.0022 * sqrt(clamp(1.0 - run, 0.0, 1.0)) * smoothstep(-0.1, 0.25, run)) * step(0.0, run) * step(run, 1.0));      // 眼尾上揚
 	c = mix(c, mix(shade, lash, 0.55), 0.80 * smoothstep(0.0005 + w, 0.0, abs(ey + bot)) * band(u, 0.05, 0.96));                                  // 下眼線只畫外半段
 	c = mix(c, shade * vec3(0.80, 0.62, 0.62), 0.85 * smoothstep(0.00045 + w, 0.0, abs(lid - th - 0.0022 - 0.0008 * outer)) * band(u, -0.72, 0.86));       // 雙眼皮
 	// 眉：細長，內粗外細
-	float bx = (ax - 0.0325) / 0.0170; float by = p.y - mix(0.0218, 0.0262, f) - mix(0.0032, 0.0006, f) * bx + 0.0022 * bx * bx; float bh = mix(0.0009, 0.0015, brow) * mix(1.15, 0.75, f) * smoothstep(1.02, -0.3, bx); c = mix(c, mix(hair * 0.55, lash, 0.3), smoothstep(bh + w, bh - w, abs(by)) * step(abs(bx), 1.0));
+	float bx = (ax - 0.0425) / 0.0200; float by = p.y - mix(0.0345, 0.0385, f) - mix(0.0032, 0.0006, f) * bx + 0.0022 * bx * bx; float bh = mix(0.0009, 0.0015, brow) * mix(1.15, 0.75, f) * smoothstep(1.02, -0.3, bx); c = mix(c, mix(hair * 0.55, lash, 0.3), smoothstep(bh + w, bh - w, abs(by)) * step(abs(bx), 1.0));
 	// 嘴：平時一條短弧，笑時嘴角上揚並微張
-	float lw = mix(mix(0.0084, 0.0072, f), 0.0112, smile); float mx = clamp(ax / lw, 0.0, 1.0); float my = -0.0405 + mix(0.0003, 0.0036, smile) * mx * mx; float dy = p.y - my; float gape = 0.0074 * smoothstep(0.55, 1.0, smile) * pow(1.0 - mx * mx, 0.6);
+	float lw = mix(mix(0.0112, 0.0095, f), 0.0140, smile); float mx = clamp(ax / lw, 0.0, 1.0); float my = -0.0525 + mix(0.0003, 0.0036, smile) * mx * mx; float dy = p.y - my; float gape = 0.0074 * smoothstep(0.55, 1.0, smile) * pow(1.0 - mx * mx, 0.6);
 	c = mix(c, mix(vec3(0.34, 0.06, 0.08), vec3(0.86, 0.36, 0.36), smoothstep(-0.0034, -0.0044, dy)), smoothstep(-gape - w, -gape + w, dy) * step(dy, 0.0) * step(ax, lw) * step(0.0004, gape)); c = mix(c, vec3(0.96), step(0.0016, gape) * smoothstep(-0.0016 - w, -0.0016 + w, dy) * step(dy, 0.0) * step(mx, 0.82));
 	c = mix(c, skin * vec3(0.95, 0.52, 0.52), 0.55 * smoothstep(1.0, 0.3, length(vec2(p.x / 0.0045, (dy + 0.0032 + gape) / 0.0014))) * mix(0.35, 1.0, f));      // 下唇一抹
 	c = mix(c, vec3(0.30, 0.08, 0.09), 0.95 * smoothstep(0.00045 + w, 0.0, abs(dy)) * smoothstep(1.0, 0.80, ax / lw));
@@ -84,7 +85,8 @@ void fragment() {
 		c = cap; gloss = 0.6; float f = abs(fract(u.x * 3.0 + 0.5) - 0.5) / 3.0 * cos(min(u.y * 1.6, 1.5)); float w = fwidth(u.x) + 0.0001;      // 六片帽布的接縫
 		if (u.y < 0.93) c *= 1.0 - 0.35 * smoothstep(0.005 + w, 0.002, f) * smoothstep(0.05, 0.01, w);
 	}
-	else if (part == 9) { c = face(u * 0.1); skin_like = true; recv = 0.0; edge = 0.02; }
+	else if (part == 9) { vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX); vec2 ux = dFdx(UV), uy = dFdy(UV); float det = ux.x * uy.y - uy.x * ux.y; vec3 tx = normalize((dx * uy.y - dy * ux.y) * sign(det) + vec3(1e-9)), ty = normalize((dy * ux.x - dx * uy.x) * sign(det) + vec3(1e-9));
+		c = face(u * 0.1, vec2(dot(VIEW, tx), dot(VIEW, ty))); skin_like = true; recv = 0.0; edge = 0.02; }
 	else if (part == 6 || part == 10) {      // 鏡框與鏡片：斜向的兩道反光
 		vec2 g = vec2(u.x / (part == 6 ? 0.325 : 0.2356), u.y); vec2 b = vec2(1.0 - abs(g.x), min(g.y, 1.0 - g.y)); bool rim = b.x < 0.07 || b.y < 0.13; float s = g.x + g.y * 0.35;
 		c = rim ? INK * 1.5 : mix(vec3(0.10, 0.13, 0.22), vec3(0.34, 0.52, 0.72), smoothstep(0.1, 0.9, g.y)); if (!rim) c = mix(c, vec3(0.85, 0.93, 1.0), 0.75 * max(band(s, -0.42, -0.20), band(s, -0.12, -0.05)));
@@ -94,7 +96,9 @@ void fragment() {
 	else if (part >= 13 && part <= 15 || part == 22) {      // 頭髮：髮根深、髮尾略亮，一道鋸齒狀的光圈
 		float b = fract((u.x + 0.5) / 1.7) * 1.7 - 0.5; float n = hash(vec2(floor((u.x + 0.5) / 1.7), 3.0)); c = hair * mix(0.80, 1.18, u.y); tone = vec3(0.60, 0.50, 0.68);      // b 為髮束橫向 -0.5 到 0.5
 		c *= 1.0 - 0.30 * (line(b - 0.17 - 0.10 * n, 0.012 * (1.0 - u.y)) + line(b + 0.22 - 0.08 * n, 0.010 * (1.0 - u.y))) * smoothstep(0.10, 0.30, u.y);
-		float at = (part == 15 ? 0.22 : 0.40) + 0.04 * (n - 0.5) + 0.22 * b * b; float th = 0.048 * smoothstep(0.52, 0.18, abs(b - 0.06)); float hi = band(u.y, at - th * 0.8, at + th * 1.1) * smoothstep(0.50, 0.44, abs(b)); c = mix(c, min(hair * 1.9 + vec3(0.12, 0.11, 0.14), vec3(1.0)), hi * 0.62); edge = 0.03;
+		// 條狀鋸齒光環：每束切成幾條，各條長短不一、上下錯開
+		float at = part == 15 ? 0.22 : (part == 13 ? 0.50 : 0.40); float q = (b + 0.5) * 6.0; float h1 = hash(vec2(floor(q), n * 40.0)); float h2 = hash(vec2(floor(q) + 9.0, n * 40.0)); float tri = 1.0 - abs(fract(q) * 2.0 - 1.0);
+		float hi = band(u.y, at - 0.030 - 0.060 * h1 * tri, at + 0.035 + 0.075 * h2 * tri) * smoothstep(0.50, 0.42, abs(b)); c = mix(c, min(hair * 1.8 + vec3(0.16, 0.15, 0.18), vec3(1.0)), hi * 0.75); edge = 0.03;
 	}
 	else if (part == 16) { c = mix(vec3(0.90), GOLD, band(u.y, 0.80, 1.1)); }
 	else if (part == 23) { c = mix(silk * 0.52, silk2, 0.0); c = mix(c, GOLD, max(band(u.y, 0.90, 0.955), band(abs(u.x), 0.955, 0.985))); if (!FRONT_FACING) c = silk2 * 0.75; }      // 外套下擺，內裡為副色
