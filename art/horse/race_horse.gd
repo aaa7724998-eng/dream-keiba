@@ -1,0 +1,103 @@
+class_name RaceHorse
+extends Node3D
+## 把玩法端的 RaceEntry 與 HorseMotion.Sample 接到 HorseVisual。介面同 game/view3d/horse_rig.gd：setup()、apply()。
+## 另外呼叫 bind() 後，會自動處理出閘、提前起跳與重播跳時間。
+
+const COATS := {  # 毛色, 末端, 鬃毛, 末端變深
+	bay = [Color(.36,.175,.085), Color(.035,.026,.022), Color(.035,.027,.024), 1.],
+	dark_bay = [Color(.17,.088,.052), Color(.025,.02,.018), Color(.024,.02,.018), 1.],
+	chestnut = [Color(.50,.235,.095), Color(.33,.15,.065), Color(.52,.28,.13), 0.],
+	black = [Color(.075,.052,.043), Color(.02,.017,.016), Color(.02,.017,.016), 1.],
+	grey = [Color(.60,.60,.60), Color(.20,.20,.21), Color(.42,.42,.43), 1.],
+	liver = [Color(.27,.105,.045), Color(.15,.065,.035), Color(.22,.10,.05), 0.],
+	white = [Color(.88,.86,.83), Color(.80,.77,.74), Color(.86,.84,.80), 0.]}
+const FRAMES := [Color(.93,.93,.93), Color(.05,.05,.06), Color(.8,.06,.06), Color(.06,.2,.65), Color(.95,.8,.08), Color(.08,.5,.18), Color(.95,.42,.05), Color(.95,.5,.65)]
+const NOSE := 1.5                 ## 錄製的 s 是馬鼻位置，模型原點在鼻後 1.5 公尺
+const LOOK_AHEAD := 40.0          ## 障礙前幾公尺開始調整步幅
+const DOWN_SECONDS := 9.0         ## 同 race_sim.gd 的倒地時間
+
+var visual: HorseVisual
+var near := true                  ## 相容 HorseRig；韁繩的顯示距離由 HorseVisual 自行處理
+var jockey: Node3D
+var wetness := 0.0                ## 場地濕度，影響蹄後的泥水量
+var spray := 1.0                  ## 草屑與泥水的數量，0 關閉
+var _spray: MeshInstance3D
+var _mat: ShaderMaterial
+var _rec: Object
+var _i := -1
+var _hurdles: Array = []          ## [{t, s}]：何時越過、障礙中心的 s
+var _t := -1.0
+var _s := 0.0
+var _phase := 0.0                 ## 累計步數
+static var _spray_mesh: ArrayMesh
+
+func setup(e: Object, num: int, field := 18) -> void:
+	visual = HorseVisual.new(); add_child(visual); jockey = visual._jockey_root
+	var rng := RandomNumberGenerator.new(); rng.seed = hash([e.name, e.speed, "look"])
+	var c: Array = COATS[["bay", "bay", "bay", "bay", "dark_bay", "dark_bay", "chestnut", "chestnut", "liver", "black", "grey"][rng.randi() % 11]] if rng.randf() > .01 else COATS.white
+	visual.set_horse_look(c[0], c[1], c[2], c[3], rng.randi() % 16 if rng.randf() < .55 else 0, [0,0,1,3,2,1][rng.randi() % 6])
+	var a := Color.from_hsv(rng.randf(), .85, .75); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .8, .85)
+	visual.set_silks(num, Color(.93,.93,.93), a, b, FRAMES[clampi((num - 1) * 8 / maxi(field, 8), 0, 7)], rng.randi() % 7, rng.randf() < .5)
+	visual.fall_kind = rng.randi() % 2 as HorseVisual.Fall; visual.fall_side = -1 if rng.randf() < .5 else 1
+	_phase = rng.randf() * .9; visual._ht.advance(rng.randf() * 3.0)
+	if not _spray_mesh: _spray_mesh = _make_spray()
+	_mat = ShaderMaterial.new(); _mat.shader = load(get_script().resource_path.get_base_dir() + "/hoof_spray.gdshader")
+	_spray = MeshInstance3D.new(); _spray.mesh = _spray_mesh; _spray.material_override = _mat; _spray.custom_aabb = AABB(Vector3(-2, -.1, -9), Vector3(4, 3, 10)); _spray.visibility_range_end = 45.0
+	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_spray)
+
+## rec 為 RaceRecording，i 為馬的索引。提供里程與未來事件。
+func bind(rec: Object, i: int) -> void:
+	_rec = rec; _i = i; _hurdles.clear(); _t = -1.0
+	for e in rec.events:
+		if e.type == "jump_over" and e.a == i and e.b >= 0: _hurdles.append({t = e.t, s = rec.sample(rec.s, e.b, e.t)})
+
+## m 為 HorseMotion.Sample，t 為比賽時間（請直接傳 t，不要加偏移）
+func apply(m: Object, t: float) -> void:
+	var v := visual; var G := HorseVisual.Gait; var dt := t - _t; var cut := _t < 0.0 or dt < -0.001 or dt > 0.6; _t = t
+	var s: float = _rec.sample(_rec.s, _i, t) if _rec else _s + m.speed * maxf(dt, 0.0); var ds := 0.0 if cut else maxf(s - _s, 0.0); _s = s
+	if cut: dt = 0.0
+	v.speed = m.speed; v.lead = HorseVisual.Lead.LEFT if m.lead > 0.0 else HorseVisual.Lead.RIGHT
+	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action
+	v.jockey = [HorseVisual.Jockey.CRUISE, HorseVisual.Jockey.PUSH, HorseVisual.Jockey.WHIP, HorseVisual.Jockey.RESTRAIN, HorseVisual.Jockey.UNSEATED, HorseVisual.Jockey.CELEBRATE][m.jockey]
+	v.action_time = -1.0; if _rec: v.start_distance = s
+	# 步態。HorseMotion.Gait：0 站 1 走 2 慢跑 3 奔跑 4 踉蹌 5 跌倒 6 跳躍
+	var starting: bool = _rec != null and s < HorseVisual.START_LENGTH and m.gait < 4
+	var own: float = clampf(m.stride_length, 6.0, 8.0); v.stride_length = own
+	if m.gait == 5: _fallen(m.gait_time)
+	elif starting: v.gait = G.START if s > 0.01 else G.STAND
+	elif m.gait <= 1: v.gait = G.WALK if m.gait == 1 and m.speed > .3 else G.STAND
+	elif v.gait == G.JUMP and not cut and not v.is_action_done(): v.stride_length = _jump_stride
+	elif m.gait == 4 and v.gait != G.STUMBLE and m.gait_time < .5: v.gait = G.STUMBLE
+	elif v.gait != G.STUMBLE or v.is_action_done() or cut: v.gait = G.GALLOP
+	if v.gait == G.GALLOP: _approach(s, t, own)
+	# 步伐相位依實際里程推進，任何速度變化都不滑步；出閘段由里程直接決定
+	if v.gait == G.START: _phase = HorseVisual.start_phase(s)
+	else: _phase += ds / (v.stride_length if v.gait >= G.CANTER else HorseVisual.WALK_STRIDE)
+	v.stride_phase = fposmod(_phase, 1.0)
+	if cut: v.reset(); jockey.visible = not (m.jockey == 4 and m.jockey_time > 1.0)
+	v.refresh(maxf(dt, 0.0))
+	var on: bool = spray > 0.0 and m.speed > 5.0 and v.gait in [G.GALLOP, G.CANTER, G.STUMBLE, G.START, G.JUMP]; _spray.visible = on
+	if on:
+		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, wetness) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness]]: _mat.set_shader_parameter(q[0], q[1])
+
+var _jump_stride := 7.1
+func _approach(s: float, t: float, own: float) -> void:
+	for h: Dictionary in _hurdles:
+		var d: float = h.s - s
+		if d <= 0.0 or d > LOOK_AHEAD or t > h.t: continue
+		var q := HorseVisual.jump_approach(d, fposmod(_phase, 1.0), own); visual.stride_length = q.stride_length
+		if q.jump: visual.gait = HorseVisual.Gait.JUMP; _jump_stride = q.stride_length
+		return
+func _fallen(gt: float) -> void:
+	var v := visual; var G := HorseVisual.Gait; var up := DOWN_SECONDS - HorseVisual.RISE_TIME; var ft: float = HorseVisual.FALL_TIME[v.fall_kind]
+	if gt < ft: v.gait = G.FALL; v.action_time = gt
+	elif gt < up: v.gait = G.DOWN; v.action_time = gt - ft
+	elif gt < DOWN_SECONDS: v.gait = G.RISE; v.action_time = gt - up
+	else: v.gait = G.STAND
+
+static func _make_spray() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var r := RandomNumberGenerator.new(); r.seed = 9
+	for i in 80:
+		var p := Vector3(r.randf(), r.randf(), r.randf()); var k := Vector2(i % 4, r.randf())
+		for u in [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]: st.set_uv(u); st.set_uv2(k); st.add_vertex(p)
+	return st.commit()

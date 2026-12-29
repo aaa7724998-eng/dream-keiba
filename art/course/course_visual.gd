@@ -1,0 +1,296 @@
+class_name CourseVisual
+extends Node3D
+## 賽場外觀：地面、欄杆、標竿、看台、樹、天空、光線、雨。
+## 路線完全來自玩法端的 Course（lap、home、width、dir、radius_at、slope_at、locate），這裡不改動。
+
+enum Weather { CLEAR, CLOUDY, RAIN, HEAVY_RAIN, FOG, WIND, SNOW }   ## 同 RaceSetup.Weather
+const CHUNKS := 16
+const POST := 3.0                 ## 欄杆柱距
+const KEYS := ["top", "horizon", "lit", "dark", "cover", "glow", "sun", "sun_col", "amb", "amb_e", "fog", "fog_d", "rain", "wind", "lights"]
+const LOOK := {
+	Weather.CLEAR: [Color(.13,.35,.72), Color(.64,.79,.91), Color(1,1,1), Color(.70,.77,.86), .42, 1.0, 1.40, Color(1,.95,.85), Color(.62,.74,.95), .72, Color(.68,.80,.90), .00030, 0.0, .30, 0.0],
+	Weather.CLOUDY: [Color(.56,.62,.69), Color(.76,.80,.83), Color(.88,.90,.92), Color(.60,.65,.70), 1.0, 0.0, .55, Color(.96,.97,1), Color(.80,.86,.94), .92, Color(.74,.78,.81), .0008, 0.0, .40, .3],
+	Weather.RAIN: [Color(.41,.46,.51), Color(.62,.66,.69), Color(.68,.71,.74), Color(.42,.46,.51), 1.0, 0.0, .42, Color(.92,.95,1), Color(.78,.85,.94), .98, Color(.60,.65,.68), .0024, .45, .55, .8],
+	Weather.HEAVY_RAIN: [Color(.28,.32,.37), Color(.46,.50,.53), Color(.48,.51,.55), Color(.28,.32,.36), 1.0, 0.0, .30, Color(.9,.94,1), Color(.72,.80,.90), .98, Color(.47,.52,.55), .0040, 1.0, .90, 1.0],
+	Weather.FOG: [Color(.74,.77,.79), Color(.78,.80,.81), Color(.80,.82,.83), Color(.72,.75,.77), 1.0, 0.0, .35, Color(1,1,1), Color(.85,.88,.92), .95, Color(.78,.80,.81), .016, 0.0, .10, .8],
+	Weather.WIND: [Color(.20,.42,.74), Color(.70,.81,.90), Color(1,1,1), Color(.62,.69,.78), .66, .8, 1.15, Color(1,.96,.88), Color(.66,.77,.94), .76, Color(.70,.80,.88), .0004, 0.0, 1.30, 0.0],
+	Weather.SNOW: [Color(.62,.66,.71), Color(.78,.81,.84), Color(.88,.90,.92), Color(.64,.68,.73), 1.0, 0.0, .40, Color(.95,.97,1), Color(.82,.87,.95), .95, Color(.78,.81,.84), .003, 0.0, .40, .6]}
+
+var course: Object
+var sun: DirectionalLight3D
+var env: Environment
+var gate: StartingGate
+var tree_spots := PackedVector3Array()
+var _look: Array = []
+var _from: Array = []
+var _to: Array = []
+var _wet := Vector3.ZERO          ## 現在、起點、目標
+var _k := 1.0
+var _secs := 0.0
+var _clock := 0.0
+var _cam_prev := Vector3.INF
+var _cam_v := Vector3.ZERO
+var _shift := Vector3.ZERO
+var _mats := {}
+var _rain: MeshInstance3D
+var _splash: MeshInstance3D
+var _climb := PackedVector2Array()   ## (離終點, 高度)
+var _tex: Texture2D
+var _dir := 1.0
+var _w := 20.0
+
+# ---------- 位置 ----------
+## 賽道面的高度。由 slopes 積分；其餘路段平均分攤，使一圈首尾相接。終點為 0。
+func height(rem: float) -> float:
+	var q := fposmod(rem, course.lap)
+	for i in range(1, _climb.size()):
+		if q <= _climb[i].x:
+			return remap(q, _climb[i - 1].x, _climb[i].x, _climb[i - 1].y, _climb[i].y)
+	return 0.0
+## 離終點 rem、離內欄 lat、離地 y 的世界座標
+func point(rem: float, lat: float, y := 0.0) -> Vector3:
+	var p: Vector2 = course.locate(rem, lat)[0]
+	return Vector3(p.x, y + height(rem), -p.y)
+## 馬匹用：含朝向與坡度。yaw 為額外轉向（弧度，正值往左）
+func place(rem: float, lat: float, yaw := 0.0) -> Transform3D:
+	var a: float = course.locate(rem, 0.0)[1]; var g := (height(rem - 1.0) - height(rem + 1.0)) * 0.5
+	return Transform3D(Basis(Vector3.UP, atan2(cos(a), -sin(a)) + yaw) * Basis(Vector3.RIGHT, -atan(g)), point(rem, lat))
+
+func _profile() -> void:
+	var cuts := [0.0, course.lap]
+	for x in course.slopes: cuts.append(x[0]); cuts.append(x[1])
+	cuts.sort(); var total := 0.0; var flat: float = course.lap
+	for x in course.slopes: total += (x[0] - x[1]) * x[2]; flat -= x[0] - x[1]
+	var fill := -total / flat; var y := 0.0; _climb = PackedVector2Array([Vector2.ZERO])
+	for i in range(1, cuts.size()):
+		var a: float = cuts[i - 1]; var b: float = cuts[i]
+		if b - a < 0.01: continue
+		var g: float = course.slope_at((a + b) * 0.5)
+		y -= (g if g != 0.0 else fill) * (b - a)    # rem 增加等於往回走
+		_climb.append(Vector2(b, y))
+
+# ---------- 建立 ----------
+## distance 決定閘門位置；stalls 為出賽頭數
+func build(c: Object, distance := 0.0, stalls := 0) -> void:
+	course = c; _dir = c.dir; _w = c.width; _profile()
+	var here: String = get_script().resource_path.get_base_dir(); _tex = load(here + "/turf.png")
+	for n in ["ground", "structure", "foliage", "sky", "rain", "splash"]:
+		var m := ShaderMaterial.new(); m.shader = load(here + "/%s.gdshader" % n); m.set_shader_parameter("tex", _tex); _mats[n] = m
+	_environment(); _ground(); _rails(); _poles(distance); _stands(); _trees(); _weather_nodes()
+	if stalls > 0:
+		gate = StartingGate.new(); add_child(gate); gate.build(stalls, _dir, _mats.structure); gate.transform = place(distance, 0.0)
+	set_weather(Weather.CLEAR)
+
+func _environment() -> void:
+	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = Sky.new(); env.sky.sky_material = _mats.sky; env.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_white = 1.4
+	env.fog_enabled = true; env.fog_sky_affect = 0.0; env.fog_sun_scatter = 0.0
+	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	sun = DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL; sun.directional_shadow_max_distance = 48.0; add_child(sun)
+	var d := Vector3(0.50, 0.82, 0.48 * _dir).normalized()       # 從直線前方外側照來，照亮面向看台的馬身
+	sun.look_at_from_position(d * 10.0, Vector3.ZERO); _mats.sky.set_shader_parameter("sun_dir", d)
+
+func _ground() -> void:
+	var lats: Array[float] = [-course.radius * 0.99, -70.0, -45.0, -24.0, -16.0, -8.0, -1.0, 0.0, _w * .33, _w * .67, _w, _w + 1.0, _w + 7.0, _w + 20.0, _w + 45.0, _w + 80.0, _w + 150.0, _w + 230.0, _w + 310.0, _w + 390.0, _w + 470.0, _w + 560.0, _w + 660.0, _w + 780.0, _w + 1000.0]
+	var rows := int(course.lap / 8.0); var cols := lats.size(); var noise := FastNoiseLite.new(); noise.frequency = 0.0022; noise.fractal_octaves = 2; noise.seed = 4
+	var V := PackedVector3Array(); var N := PackedVector3Array(); var T := PackedVector2Array(); var I := PackedInt32Array()
+	for r in rows + 1:
+		var rem: float = course.lap * r / rows; var h := height(rem); if r == rows: rem -= 0.001
+		for l in lats:
+			var p: Vector2 = course.locate(rem, l)[0]
+			var y := h * (1.0 - smoothstep(20.0, 60.0, maxf(-l, l - _w)))
+			var out := l - _w
+			if out > 100.0: y += smoothstep(100.0, 1000.0, out) * (95.0 + 110.0 * noise.get_noise_2d(p.x, p.y))
+			V.append(Vector3(p.x, y, -p.y)); T.append(Vector2(course.lap - rem, l))
+	N.resize(V.size())
+	for r in rows:
+		for q in cols - 1:
+			var a := r * cols + q; var b := a + 1; var c := a + cols; var d := c + 1
+			I.append_array([a, b, c, b, d, c] if _dir > 0 else [a, c, b, b, c, d])
+			var n := (V[c] - V[a]).cross(V[b] - V[a]) * _dir
+			if n.length_squared() > 0.0001: n = n.normalized(); N[a] += n; N[b] += n; N[c] += n; N[d] += n
+	for i in N.size(): N[i] = N[i].normalized() if N[i].y > 0.01 else Vector3.UP
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = N; arr[Mesh.ARRAY_TEX_UV] = T; arr[Mesh.ARRAY_INDEX] = I
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var g: ShaderMaterial = _mats.ground; g.set_shader_parameter("width", _w); g.set_shader_parameter("lap", course.lap); g.set_shader_parameter("dirt_track", float(course.surface)); g.set_shader_parameter("apron", Vector2(-_stand_a() - 14.0, -_stand_b() + 14.0))
+	_node(m, g)
+
+func _stand_b() -> float: return -(course.straight - course.home) + 40.0      ## 看台靠衝線後方那端（離終點）
+func _stand_a() -> float: return minf(course.home * 0.62, _stand_b() + 420.0)
+
+func _rails() -> void:
+	var rail: ShaderMaterial = _mats.structure
+	for inner: bool in [true, false]:
+		var lat := 0.0 if inner else _w; var o := -1.0 if inner else 1.0
+		var pb := MeshKit.new()     # 柱：下段斜立在欄外側，上段彎向賽道
+		pb.tube([Vector3(o * .62, -.25, 0), Vector3(o * .55, .55, 0), Vector3(o * .34, .95, 0), Vector3(0, 1.10, 0)], .035, 4, Color(.86,.87,.86))
+		var post := pb.commit()
+		var per := int(ceil(course.lap / CHUNKS / POST))
+		for c in CHUNKS:
+			var pts := []; var xf: Array[Transform3D] = []
+			for i in per + 1:
+				var rem: float = course.lap * (c + float(i) / per) / CHUNKS; pts.append(point(rem - (0.001 if c == CHUNKS - 1 and i == per else 0.0), lat, 1.12))
+				if i < per: var t := place(rem, lat); t.basis = Basis(t.basis.x * -_dir, t.basis.y, t.basis.z); xf.append(t)
+			var b := MeshKit.new(); b.tube(pts, .062, 6, Color(.93,.94,.93)); var n := _node(b.commit(), rail); n.visibility_range_end = 900.0
+			_multi(post, xf, rail, 300.0)
+
+func _poles(distance: float) -> void:
+	var b := MeshKit.new(); var F := Color(.80,.81,.80)
+	for k in range(1, int(course.lap / 200.0) + 1):
+		var rem := k * 200.0; if course.lap - rem < 60.0: continue
+		var t := place(rem, -1.15); b.xf = t; b.tube([Vector3(0, 0, 0), Vector3(0, 3.1, 0)], .085, 8, Color.WHITE, 3)
+		b.box(Vector3(0, 3.5, 0), Vector3(.80, .82, .80), Color(.88,.88,.86))
+		for q in [[PI, Vector3(0, 0, -.41)], [0.0, Vector3(0, 0, .41)], [-PI * .5 * _dir, Vector3(-.41 * _dir, 0, 0)]]:
+			var l := Label3D.new(); l.text = str(k * 2); l.font_size = 96; l.pixel_size = .0062; l.modulate = Color(.72,.05,.06); l.outline_size = 0; l.double_sided = false; l.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+			l.transform = t * Transform3D(Basis(Vector3.UP, q[0]), Vector3(0, 3.5, 0) + q[1]); l.visibility_range_end = 220.0; add_child(l)
+	# 終點標：內側高柱、圓形標誌；外側細柱
+	b.xf = place(0.0, -1.6); b.tube([Vector3(0, 0, 0), Vector3(0, 6.6, 0)], .20, 10, Color.WHITE, 3)
+	b.xf = place(0.0, -1.6, PI * .5)     # 標誌面向看台
+	b.disc(Vector3(0, 7.7, 0), 1.25, .22, Color(.62,.02,.025)); b.disc(Vector3(0, 7.7, 0), .82, .26, Color(.90,.90,.88)); b.disc(Vector3(0, 7.7, 0), .42, .30, Color(.62,.02,.025))
+	b.xf = place(0.0, _w + 1.6); b.tube([Vector3(0, 0, 0), Vector3(0, 4.2, 0)], .10, 8, Color.WHITE, 3)
+	b.xf = Transform3D.IDENTITY; _node(b.commit(), _mats.structure)
+	# 內側矮樹籬：直線段全長，彎道不擋鏡頭
+	var hb := MeshKit.new(); var last := []
+	for i in int((course.home + 30.0) / 6.0):
+		var rem: float = course.home - 10.0 - i * 6.0; if rem < _stand_b() - 20.0: break
+		var row := []
+		for q in [[-3.6, 0.0], [-3.55, .72], [-4.6, .78], [-4.8, 0.0]]: row.append(point(rem, q[0], q[1]))
+		for j in 3 if last.size() else 0: hb.quad(last[j], row[j], row[j + 1], last[j + 1], Color([.050,.085,.050][j], [.135,.205,.135][j], [.035,.050,.035][j], .05))
+		last = row
+	var hn := _node(hb.commit(), _mats.foliage); hn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 轉播大螢幕，面向看台
+	var sb := MeshKit.new(); sb.xf = place(-_stand_a() * 0.0 + 55.0, -40.0); var X := -_dir
+	sb.box(Vector3(X * -.9, 10.0, 0), Vector3(1.6, 11.5, 30), Color(.16,.18,.20)); sb.box(Vector3(X * -.05, 10.0, 0), Vector3(.12, 10.3, 28.8), Color(.010,.030,.060), 4)
+	for z in [-11.0, 11.0]: sb.box(Vector3(X * -1.2, 2.2, z), Vector3(1.0, 4.6, 1.6), Color(.45,.47,.48))
+	_node(sb.commit(), _mats.structure)
+	var sl := Label3D.new(); sl.text = "%s競馬場" % course.name if distance <= 0.0 else "%s競馬場\n%dm" % [course.name, int(distance)]; sl.font_size = 128; sl.pixel_size = .028; sl.outline_size = 0; sl.modulate = Color(.95,.93,.80); sl.double_sided = false
+	sl.transform = sb.xf * Transform3D(Basis(Vector3.UP, PI * .5 * X), Vector3(X * .05, 10.0, 0)); sl.name = "Screen"; add_child(sl)
+
+func _stands() -> void:
+	var z0 := _w + 34.0; var a := _stand_a(); var b := _stand_b(); var main_end := b + (a - b) * 0.64
+	_block(-main_end, -b, z0, true); _block(-a, -main_end - 12.0, z0 + 3.0, false)
+## 沿直線擠出看台剖面。x 為世界座標，z0 為前緣離內欄的距離
+func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
+	var m := MeshKit.new(); var W := Color(.70,.71,.69); var D := Color(.34,.35,.36); var C := Color(.40,.41,.41); var G := Color(1,1,1)
+	var P := func(x: float, z: float, y: float) -> Vector3: return Vector3(x, y, (z0 + z) * _dir)
+	var strip := func(p: Vector2, q: Vector2, col: Color, kind := 0, u := 0.0) -> void:    # p、q = (深度, 高度)
+		var len := p.distance_to(q)
+		m.quad(P.call(x0, p.x, p.y), P.call(x1, p.x, p.y), P.call(x1, q.x, q.y), P.call(x0, q.x, q.y), col, kind, [Vector2(x0, u), Vector2(x1, u), Vector2(x1, u + len), Vector2(x0, u + len)])
+	var V := func(x: float, y: float) -> Vector2: return Vector2(x, y)
+	strip.call(V.call(0, 0), V.call(0, 1.5), W); strip.call(V.call(0, 1.5), V.call(21, 10.6), C, 1)
+	var top := 0.0; var back := 0.0
+	if tall:
+		back = 40.0; top = 33.0
+		strip.call(V.call(21, 10.6), V.call(21, 14.0), G * Color(.8,.8,.8), 2); strip.call(V.call(15, 14.0), V.call(21, 14.0), D * .55)
+		strip.call(V.call(15, 14.0), V.call(14.6, 15.4), W); strip.call(V.call(14.6, 15.4), V.call(33, 26.2), C, 1); strip.call(V.call(33, 26.2), V.call(33, 32.4), G, 2)
+	else:
+		back = 27.0; top = 17.5
+		strip.call(V.call(21, 10.6), V.call(21, 17.0), G, 2)
+	var tip := 7.0 if tall else 4.0; var lift := 3.4 if tall else 2.0
+	strip.call(V.call(back, top), V.call(tip, top + lift), D * .50); strip.call(V.call(tip, top + lift), V.call(tip, top + lift + .9), Color(.05,.30,.24)); strip.call(V.call(tip, top + lift + .9), V.call(back + 1, top + 1.2), Color(.62,.64,.64)); strip.call(V.call(back, 0), V.call(back, top + 1.2), W * .9, 2)
+	# 側牆
+	var side := PackedVector2Array([V.call(0, 0), V.call(0, 1.5), V.call(21, 10.6)]); if tall: side.append_array([V.call(21, 14.0), V.call(15, 14.0), V.call(14.6, 15.4), V.call(33, 26.2)])
+	side.append_array([V.call(33 if tall else 21, top), V.call(back, top), V.call(back, 0)])
+	var tri := Geometry2D.triangulate_polygon(side)
+	for x: float in [x0, x1]:
+		for i in range(0, tri.size(), 3): m.tri(P.call(x, side[tri[i]].x, side[tri[i]].y), P.call(x, side[tri[i + 1]].x, side[tri[i + 1]].y), P.call(x, side[tri[i + 2]].x, side[tri[i + 2]].y), W * .92)
+	# 柱與屋頂肋
+	var n := int((x1 - x0) / 16.0)
+	for i in n + 1:
+		var x := lerpf(x0 + .5, x1 - .5, float(i) / n); var pz := 26.0 if tall else 19.0; var py := 22.0 if tall else 9.6
+		m.tube([P.call(x, pz, py), P.call(x, pz, top + lift * (back - pz) / (back - tip))], .38, 6, Color(.78,.79,.78)); m.tube([P.call(x, back - 1, top + .6), P.call(x, tip + .3, top + lift + .3)], .32, 4, Color(.60,.62,.62))
+	# 前緣欄杆
+	for y in [1.95, 2.35]: m.tube([P.call(x0, .1, y), P.call(x1, .1, y)], .035, 4, Color(.8,.8,.8))
+	var node := _node(m.commit(), _mats.structure); node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _trees() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 11
+	var kinds := [_tree(rng, 0), _tree(rng, 1), _tree(rng, 2)]; var a := _stand_a() + 45.0; var b := _stand_b() - 45.0
+	var lists := {}
+	for ring in 3:
+		var rem := 0.0
+		while rem < course.lap:
+			rem += rng.randf_range(4.0, 11.0) * (1.0 + ring * .35); var q := fposmod(rem, course.lap)
+			if q < a or q > course.lap + b: if ring < 2: continue
+			var lat: float = _w + [24.0, 38.0, 95.0][ring] + rng.randf_range(-5.0, 9.0); var s := rng.randf_range(.75, 1.30) * (1.0 + ring * .12)
+			_plant(lists, rng, q, lat, s, rng.randi() % 3 if rng.randf() < .55 else 0)
+	for i in 60: _plant(lists, rng, rng.randf_range(course.home * .9, course.lap - 120.0), -rng.randf_range(34.0, minf(70.0, course.radius * .7)), rng.randf_range(.45, .8), rng.randi() % 2)
+	for key: Vector2i in lists:
+		var n := _multi(kinds[key.y], lists[key], _mats.foliage, 0.0, true)
+		n.name = "Trees_%d_%d" % [key.x, key.y]
+func _plant(lists: Dictionary, rng: RandomNumberGenerator, rem: float, lat: float, s: float, k: int) -> void:
+	var key := Vector2i(int(rem / course.lap * CHUNKS), k); if not lists.has(key): lists[key] = [] as Array[Transform3D]
+	tree_spots.append(point(rem, lat)); lists[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(.9, 1.15), s)), point(rem, lat) * Vector3(1, 0, 1)))
+## 0 闊葉 1 矮圓 2 針葉
+func _tree(rng: RandomNumberGenerator, kind: int) -> ArrayMesh:
+	var m := MeshKit.new(); var hue := [Color(.105,.205,.045), Color(.140,.235,.050), Color(.052,.135,.058)][kind] as Color; var H: float = [10.5, 6.5, 12.5][kind]
+	m.tube([Vector3(0, -.3, 0), Vector3(0, H * .4, 0)], .24, 5, Color(.10,.075,.05,0))
+	if kind == 2:
+		for i in 4: var y := H * (.16 + .20 * i); m.blob(Vector3(0, y + H * .13, 0), Vector3(2.5 - i * .52, H * .17, 2.5 - i * .52), hue, rng, H * .55, H, .18)
+	else:
+		var n := 6 if kind == 0 else 4
+		for i in n:
+			var ang := TAU * i / (n - 1); var c := Vector3(cos(ang), 0, sin(ang)) * H * .17 * float(i < n - 1); c.y = H * ((.47 + .13 * (i % 2)) if i < n - 1 else .78)
+			m.blob(c, Vector3.ONE * H * .235 * rng.randf_range(.92, 1.15), hue, rng, H * .62, H, .16)
+	return m.commit()
+
+func _weather_nodes() -> void:
+	for q in [["rain", 2200], ["splash", 900]]:
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rng := RandomNumberGenerator.new(); rng.seed = 2
+		for i in int(q[1]):
+			var p := Vector3(rng.randf(), rng.randf(), rng.randf()); var r := Vector2(rng.randf(), rng.randf())
+			for u in [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]: st.set_uv(u); st.set_uv2(r); st.add_vertex(p)
+		var n := _node(st.commit(), _mats[q[0]]); n.custom_aabb = AABB(Vector3(-5000, -500, -5000), Vector3(10000, 1000, 10000)); n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.visible = false
+		if q[0] == "rain": _rain = n
+		else: _splash = n
+
+# ---------- 天氣 ----------
+## kind 同 RaceSetup.weather；intensity 0 到 1；wetness 為場地濕度；wear 為內側損耗；seconds 為漸變時間
+func set_weather(kind: int, intensity := 1.0, wetness := 0.0, wear := 0.0, seconds := 0.0) -> void:
+	var a: Array = LOOK[Weather.CLOUDY]; var b: Array = LOOK[kind]
+	_to = _mix(a, b, lerpf(.4, 1.0, intensity)) if kind in [Weather.RAIN, Weather.HEAVY_RAIN, Weather.FOG, Weather.SNOW] else b.duplicate()
+	_from = _look.duplicate() if _look.size() else _to.duplicate(); _wet.y = _wet.x; _wet.z = wetness; _secs = seconds; _k = 0.0 if seconds > 0.0 else 1.0
+	_mats.ground.set_shader_parameter("wear", wear)
+	_apply(_k)
+func _mix(a: Array, b: Array, k: float) -> Array:
+	var o := []; for i in a.size(): o.append(lerp(a[i], b[i], k))
+	return o
+func _apply(k: float) -> void:
+	_look = _mix(_from, _to, k); _wet.x = lerpf(_wet.y, _wet.z, k); var L := {}
+	for i in KEYS.size(): L[KEYS[i]] = _look[i]
+	for q in [["top", "top"], ["horizon", "horizon"], ["cloud_lit", "lit"], ["cloud_dark", "dark"], ["cover", "cover"], ["sun_glow", "glow"]]: _mats.sky.set_shader_parameter(q[0], L[q[1]])
+	sun.light_energy = L.sun; sun.light_color = L.sun_col; env.ambient_light_color = L.amb; env.ambient_light_energy = L.amb_e; env.fog_light_color = L.fog; env.fog_density = L.fog_d
+	for n in ["ground", "structure"]: _mats[n].set_shader_parameter("sky_color", (L.horizon as Color).lerp(L.lit, .4)); _mats[n].set_shader_parameter("wet", _wet.x)
+	_mats.foliage.set_shader_parameter("wet", _wet.x); _mats.foliage.set_shader_parameter("wind", L.wind); _mats.structure.set_shader_parameter("lights", L.lights)
+	for n in ["rain", "splash"]: _mats[n].set_shader_parameter("amount", L.rain); _mats[n].set_shader_parameter("tint", (L.lit as Color).lerp(Color.WHITE, .35))
+	_rain.visible = L.rain > .01; _splash.visible = L.rain > .01
+func rain_amount() -> float: return _look[KEYS.find("rain")]
+func wetness() -> float: return _wet.x
+
+## 每個畫面呼叫一次。dt 用比賽時間（慢動作時雨也變慢，暫停時停住）；rem 為鏡頭拍攝處離終點的距離
+func update(dt: float, cam: Camera3D, rem := 0.0) -> void:
+	if _k < 1.0: _k = minf(1.0, _k + dt / _secs); _apply(_k)
+	_clock = fposmod(_clock + dt, 3600.0); _mats.foliage.set_shader_parameter("clock", _clock)
+	if not _rain.visible: _cam_prev = cam.global_position; return
+	var pos := cam.global_position
+	if dt > 0.0 and _cam_prev != Vector3.INF:
+		var v := (pos - _cam_prev) / dt
+		if v.length() < 45.0: _cam_v = _cam_v.lerp(v, .3)      # 切鏡時沿用原本的速度
+	_cam_prev = pos
+	var fall := Vector3(_look[KEYS.find("wind")] * 2.4, -9.0, .6); var box := Vector3(26, 15, 26); var c := pos - cam.global_basis.z * 11.0
+	_shift = (_shift + fall * dt / box).posmod(1.0)
+	_mats.rain.set_shader_parameter("center", c); _mats.rain.set_shader_parameter("shift", (_shift - c / box).posmod(1.0)); _mats.rain.set_shader_parameter("rel", fall - _cam_v)
+	# 水花：鏡頭看到的地面附近，賽道面以平面近似
+	var o := point(rem, _w * .3); var f := place(rem, 0.0).basis.z; var g := f.y / maxf(Vector2(f.x, f.z).length_squared(), .01)
+	_mats.splash.set_shader_parameter("center", o); _mats.splash.set_shader_parameter("clock", _clock)
+	_mats.splash.set_shader_parameter("ground", Vector4(o.y - g * (f.x * o.x + f.z * o.z) + .01, g * f.x, g * f.z, 0))
+
+func _node(m: Mesh, mat: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new(); n.mesh = m; n.material_override = mat; add_child(n); return n
+func _multi(mesh: Mesh, xf: Array[Transform3D], mat: Material, far := 0.0, custom := false) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = custom; mm.use_colors = custom; mm.mesh = mesh; mm.instance_count = xf.size()
+	for i in xf.size():
+		mm.set_instance_transform(i, xf[i]); if custom: mm.set_instance_color(i, Color.WHITE); mm.set_instance_custom_data(i, Color(fposmod(i * .618, 1.0), 0, 0))
+	var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = mat; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if far > 0.0: n.visibility_range_end = far
+	add_child(n); return n

@@ -32,9 +32,10 @@ func _race(k: int, kind: String) -> void:
 		if e.type != kind:
 			continue
 		found = true
-		var h := ArtHorse.new()
+		var h := RaceHorse.new()
 		root.add_child(h)
 		h.setup(setup.entries[e.a], 1)
+		h.bind(rec, e.a)
 		await process_frame
 		if kind == "jump_over":
 			_jump(k, rec, m, h, e)
@@ -45,11 +46,11 @@ func _race(k: int, kind: String) -> void:
 		h.queue_free()
 	check(found, "%d 有 %s" % [k, kind])
 
-func _jump(k: int, rec: RaceRecording, m: HorseMotion, h: ArtHorse, e: Dictionary) -> void:
+func _jump(k: int, rec: RaceRecording, m: HorseMotion, h: RaceHorse, e: Dictionary) -> void:
 	var s := HorseMotion.Sample.new()
-	var sk: Skeleton3D = h.vis.horse_skel
+	var sk: Skeleton3D = h.visual.horse_skel
 	var low := 9.0
-	var t: float = e.t - 1.5
+	var t: float = e.t - 6.0
 	while t < e.t + 1.2:
 		m.sample(e.a, t, s)
 		h.apply(s, t)
@@ -63,24 +64,24 @@ func _jump(k: int, rec: RaceRecording, m: HorseMotion, h: ArtHorse, e: Dictionar
 	m.sample(e.b, e.t, s)
 	check(s.gait == HorseMotion.Gait.FALL, "%d %d 號已倒地" % [k, e.b + 1])
 
-func _unseat(k: int, m: HorseMotion, h: ArtHorse, e: Dictionary) -> void:
+func _unseat(k: int, m: HorseMotion, h: RaceHorse, e: Dictionary) -> void:
 	var s := HorseMotion.Sample.new()
-	var t: float = e.t - 1.0
+	var t: float = e.t - 4.0
 	var before := false
 	while t < e.t + 3.0:
 		m.sample(e.a, t, s)
 		h.apply(s, t)
-		before = before or (t < e.t - 0.05 and h.vis.is_unseated())
+		before = before or (t < e.t - 0.05 and h.visual.is_unseated())
 		t += 1.0 / 60.0
-	check(not before and h.vis.is_unseated() and h.vis.gait == HorseVisual.Gait.GALLOP, "%d %d 號騎師落馬後，馬繼續跑" % [k, e.a + 1])
+	check(not before and h.visual.is_unseated() and h.visual.gait == HorseVisual.Gait.GALLOP, "%d %d 號騎師落馬後，馬繼續跑" % [k, e.a + 1])
 
-func _start(k: int, m: HorseMotion, h: ArtHorse, i: int) -> void:
+func _start(k: int, m: HorseMotion, h: RaceHorse, i: int) -> void:
 	var s := HorseMotion.Sample.new()
 	var t := 0.0
 	var seen := false
 	while t < 8.0:
 		m.sample(i, t, s)
 		h.apply(s, t)
-		seen = seen or h.vis.gait == HorseVisual.Gait.START
+		seen = seen or h.visual.gait == HorseVisual.Gait.START
 		t += 1.0 / 60.0
-	check(seen and h.vis.gait == HorseVisual.Gait.GALLOP and not h.vis.is_unseated(), "%d 出閘後接上奔跑，騎師在馬背上" % k)
+	check(seen and h.visual.gait == HorseVisual.Gait.GALLOP and not h.visual.is_unseated(), "%d 出閘後接上奔跑，騎師在馬背上" % k)

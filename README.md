@@ -8,7 +8,7 @@
 ## 目前進度
 
 - **M1 比賽核心**：完成。一萬場統計：跌倒約 185 場一次、連環撞倒約 1000 場一次、踉蹌約 24 場一次。
-- **M2 跑姿與特性外觀**：第一版完成，使用佔位模型，尚未在手機上量測效能。
+- **M2 跑姿與特性外觀**：第一版完成，已接上美術端的馬、騎師與賽場。
 
 用 Godot 4.5.1 開啟並執行即可看立體比賽。點上方號碼可跟拍一匹馬，「跑姿比較」可並排檢查步態。
 俯視除錯工具在 `game/view/race_viewer.tscn`。
@@ -31,6 +31,7 @@
 godot --headless --path . --import                      # 第一次開啟前
 godot --headless --path . -s tests/test_race.gd         # 比賽測試
 godot --headless --path . -s tests/test_motion.gd       # 跑姿測試
+godot --headless --path . -s tests/test_art_link.gd     # 比賽資料與美術銜接測試
 GODOT=/path/to/godot python3 tools/batch.py 1000        # 平衡與事故統計
 ```
 

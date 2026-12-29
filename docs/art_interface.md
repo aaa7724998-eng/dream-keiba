@@ -123,14 +123,18 @@
 
 **替換方式**：正式的馬做好後，只需提供與 `game/view3d/horse_rig.gd` 相同的 `setup()` 和 `apply()`；步幅規則在 `HorseMotion.stride_at()`。`gait_library.gd` 與 `jockey_mesh.gd` 只服務佔位模型，屆時可移除。
 
-## 9. 正式的馬已接入（玩法端現況）
+## 9. 正式的馬與賽場已接入（玩法端現況）
 
-`game/view3d/art_horse.gd` 把 `HorseMotion.Sample` 轉給 `HorseVisual`，比賽畫面預設使用；佔位的 `horse_rig.gd` 保留作對照（`race_3d.gd` 的 `use_art`）。
+`race_3d.gd` 直接使用美術端的 `RaceHorse` 與 `CourseVisual`，用法見 `art/README.md`。佔位的 `horse_rig.gd`、`track_view.gd` 只剩跑姿比較頁使用。
 
-- 出閘、跳躍依 `art/README.md` 的約定：19 公尺出閘；跳躍三步、第 1.45 步在障礙正上方。玩法端在錄製資料裡預先對齊步伐，所以沒有使用 `jump_approach()`。
-- 跌倒：絆到前馬 = `FORWARD`；被擦撞 = `SIDE`，倒向另一側。
-- `lean`、`look` 的正負號由轉接程式換算。
-- `tests/test_art_link.gd` 檢查跳躍離地高度、落馬與出閘的銜接。改動模型或動作後請執行。
+- 鏡頭、馬匹高度都由 `course.point()`、`course.place()` 取得，含坡度。
+- 跌倒方向由 `HorseMotion.fall_side(馬)` 提供：0 為絆到前馬向前跌，-1／1 為被擦撞倒向左／右。玩法端在 `setup()` 後寫入 `visual.fall_kind`、`visual.fall_side`。
+- `tests/test_art_link.gd` 用真實事故檢查跳躍離地高度、落馬與出閘的銜接。
 
-希望美術優先補上：`knee_action`、`effort`、`fatigue` 的效果。沒有它們，各馬跑姿的差異看不出來。
-尚未處理（玩法端）：後方的馬不會閃避落馬的騎師；連環事故中，短時間內經過第二匹倒地的馬時不會再跳一次。
+請美術端補上（依優先順序）：
+1. `knee_action`、`effort`、`fatigue` 的效果。沒有它們，各馬跑姿的差異看不出來。
+2. 星夜賽場的夜間照明，目前看起來是白天。
+3. 雪地外觀，目前顯示為陰天。
+4. 倒地的馬起身後往場外移動時改播步行（`RaceHorse._fallen()` 在 9 秒後維持站立，會平移）。
+
+玩法端待處理：後方的馬不會閃避落馬的騎師；短時間內經過第二匹倒地的馬時不會再跳一次。

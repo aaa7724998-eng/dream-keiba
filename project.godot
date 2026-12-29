@@ -4,6 +4,7 @@ config_version=5
 config/name="夢想賽馬"
 config/version="0.1.0"
 run/main_scene="res://game/view3d/race_3d.tscn"
+config/icon="res://assets/icon.png"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
 [display]

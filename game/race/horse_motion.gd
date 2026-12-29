@@ -3,15 +3,13 @@ extends RefCounted
 ## 把比賽錄製結果轉成動作參數，欄位對應 docs/art_interface.md 第 4 節。
 ## 完全由錄製資料推算，任意時間取值都一致，可重播、倒轉、慢動作。
 
-enum Gait { STAND, WALK, CANTER, GALLOP, STUMBLE, FALL, JUMP, START }
+enum Gait { STAND, WALK, CANTER, GALLOP, STUMBLE, FALL, JUMP }
 enum Jockey { CRUISE, PUSH, WHIP, PULL, OFF, CELEBRATE }
 
 class Sample:
 	var speed := 0.0
 	var gait := Gait.STAND
 	var gait_time := 0.0         ## 一次性動作（踉蹌、跌倒、跳躍）開始後的秒數
-	var distance := 0.0          ## 離開閘門後前進的公尺數
-	var fall_side := 0           ## 0 向前絆倒；-1 向左、1 向右側倒
 	var stride_length := 7.0
 	var stride_phase := 0.0
 	var lead := 1.0              ## 1 左領先腳，-1 右；換腳時連續變化
@@ -27,10 +25,6 @@ class Sample:
 	var jockey_time := 0.0       ## 落馬後的秒數
 
 const MAX_STRIDE_V := 17.0
-## 與美術端約定（art/README.md）：出閘動作涵蓋 19 公尺；跳躍佔三步，第 1.45 步在障礙正上方
-const START_LENGTH := 19.0
-const JUMP_STRIDES := 3.0
-const JUMP_APEX := 1.45
 
 var rec: RaceRecording
 var _phase := PackedFloat32Array()
@@ -49,11 +43,11 @@ func _init(r: RaceRecording) -> void:
 	for e in r.events:
 		match e.type:
 			"stumble": _once[e.a].stumble.append(e.t)
-			"jump_over": _once[e.a].jump.append(_pass_time(e.a, e.b, e.t))
+			"jump_over": _once[e.a].jump.append(e.t)
 			"unseated": _once[e.a].off = e.t
 			"fall":
 				_once[e.a].fall = e.t
-				_once[e.a].side = _fall_side(e)
+				_once[e.a].side = _side_of(e)
 				if _once[e.a].off < 0.0:
 					_once[e.a].off = e.t + 0.25
 	var total := r.frames * n
@@ -63,8 +57,6 @@ func _init(r: RaceRecording) -> void:
 	for i in n:
 		_puller[i] = 1 if r.setup.entries[i].has("puller") else 0
 		_build(i)
-		for x in _once[i].jump:
-			_align_jump(i, x)
 
 ## 奔跑步幅隨速度變化：低速時步幅短，高速時接近每匹馬的個性步幅
 static func stride_at(nominal: float, v: float, fatigue := 0.0) -> float:
@@ -76,18 +68,12 @@ static func stride_at(nominal: float, v: float, fatigue := 0.0) -> float:
 static func nominal_stride(e: RaceEntry) -> float:
 	return 7.1 + e.stride * 0.55
 
-static func start_phase(d: float) -> float:
-	return (sqrt(2.56 + 1.76 * maxf(d, 0.0)) - 1.6) / 0.88
-
-## 馬 i 的身體通過倒地馬 b 正上方的時間
-func _pass_time(i: int, b: int, t: float) -> float:
-	for f in range(int(t / rec.dt), mini(int(t / rec.dt) + 20, rec.frames)):
-		if rec.s[f * rec.n + i] >= rec.s[f * rec.n + b]:
-			return f * rec.dt
-	return t
+## 馬 i 跌倒的方向：0 向前絆倒，-1 向左、1 向右側倒
+func fall_side(i: int) -> int:
+	return _once[i].side
 
 ## 被擦撞而跌倒時倒向另一側；絆到前馬則向前
-func _fall_side(e: Dictionary) -> int:
+func _side_of(e: Dictionary) -> int:
 	for x in rec.events:
 		if x.type == "contact" and absf(x.t - e.t) < 0.06 and (x.a == e.a or x.b == e.a):
 			var o: int = x.b if x.a == e.a else x.a
@@ -95,15 +81,6 @@ func _fall_side(e: Dictionary) -> int:
 			# lat 越大越外側；左回時外側在右
 			return int(-signf(d)) * rec.setup.course.dir
 	return 0
-
-## 在障礙前約 30 公尺微調步伐，讓跳躍頂點落在障礙正上方
-func _align_jump(i: int, x: float) -> void:
-	var f1 := clampi(int(round(x / rec.dt)), 1, rec.frames - 1)
-	var f0 := maxi(f1 - 18, 1)
-	var err := fposmod(JUMP_APEX - _phase[f1 * rec.n + i] + 0.5, 1.0) - 0.5
-	for f in range(f0, rec.frames):
-		var k := f * rec.n + i
-		_phase[k] = fposmod(_phase[k] + err * clampf(float(f - f0) / (f1 - f0), 0.0, 1.0), 1.0)
 
 func _build(i: int) -> void:
 	var e := rec.setup.entries[i]
@@ -125,10 +102,7 @@ func _build(i: int) -> void:
 		var v := rec.v[k]
 		var tired := 1.0 - rec.reserve[k]
 		var rem := D - rec.s[k]
-		if rec.s[k] < START_LENGTH:
-			ph = fmod(start_phase(rec.s[k]), 1.0)
-		else:
-			ph = fmod(ph + v * rec.dt / stride_at(nom, v, tired), 1.0)
+		ph = fmod(ph + v * rec.dt / stride_at(nom, v, tired), 1.0)
 		# 彎道用內側腳；進直線後換回慣用腳，累了會再換一次
 		change += rec.dt
 		var target := want
@@ -184,8 +158,6 @@ func sample(i: int, t: float, out: Sample = null) -> Sample:
 	var fl := rec.flag_at(i, t)
 	var once := _once[i]
 	o.speed = v
-	o.distance = s
-	o.fall_side = once.side
 	o.fatigue = 1.0 - rec.sample(rec.reserve, i, t)
 	o.effort = rec.sample(_effort, i, t)
 	o.ears = rec.sample(_ears, i, t)
@@ -238,18 +210,14 @@ func sample(i: int, t: float, out: Sample = null) -> Sample:
 	# 步態
 	o.gait_time = 0.0
 	o.gait = Gait.STAND if v < 0.25 else (Gait.WALK if v < 2.6 else (Gait.CANTER if v < 10.0 else Gait.GALLOP))
-	if s < START_LENGTH and v > 0.0 and st == RaceSim.State.RUN:
-		o.gait = Gait.START
-		o.stride_length = minf(6.0, 1.6 + 0.88 * start_phase(s))
 	for x in once.stumble:
 		if t >= x and t < x + 1.3:
 			o.gait = Gait.STUMBLE
 			o.gait_time = t - x
 	for x in once.jump:
-		var one := o.stride_length / maxf(v, 8.0)      # 一步的秒數
-		if t >= x - JUMP_APEX * one and t < x + (JUMP_STRIDES - JUMP_APEX) * one:
+		if t >= x and t < x + 0.8:
 			o.gait = Gait.JUMP
-			o.gait_time = t - x + JUMP_APEX * one
+			o.gait_time = t - x
 	if once.fall >= 0.0 and t >= once.fall:
 		o.gait = Gait.FALL
 		o.gait_time = t - once.fall
