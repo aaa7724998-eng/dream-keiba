@@ -44,13 +44,16 @@ func new_race() -> void:
 	var r := RaceSetup.random(rng, course_i); r.distance = 1600.0 if course_i == 0 else r.distance
 	while r.entries.size() < (18 if r.course.width > 20.0 else 16): r.entries.append(RaceEntry.random(rng))
 	r.weather = SKIES[sky][1] as RaceSetup.Weather; r.wetness = SKIES[sky][2]; r.wind = 0.0
+	r.crowd = CROWDS[crowd_i][1]
+	for q in [[2, "star", .3], [6, "nervous", -.1], [10, "", -.9]]:      # 示範用：保證場上有這三種馬
+		var e: RaceEntry = r.entries[q[0]]; e.condition = q[2]; e.traits.clear(); if q[1] != "": e.traits.append(q[1])
 	HorseNames.assign(r, rng); rec = RaceSim.run(r); motion = HorseMotion.new(rec)
 	if course: course.queue_free()
 	course = CourseVisual.new(); add_child(course); course.build(r.course, r.distance, rec.n); course.set_weather(SKIES[sky][1], 1.0, SKIES[sky][2], r.rail_wear)
 	if night >= 0: course.set_night(night == 1)
 	btn.night.text = "夜間" if course._night > 0.0 else "白天"; btn.course.text = "賽場：" + r.course.name; _field(); _fans(); restart()
 func _fans() -> void:
-	course.set_crowd(CROWDS[crowd_i][1]); var o := range(rec.n); o.sort_custom(func(a, b): return rec.setup.entries[a].overall() > rec.setup.entries[b].overall()); fav = o[0]
+	rec.setup.crowd = CROWDS[crowd_i][1]; course.set_crowd(CROWDS[crowd_i][1]); var o := range(rec.n); o.sort_custom(func(a, b): return rec.setup.entries[a].overall() > rec.setup.entries[b].overall()); fav = o[0]
 	var fans := []; var n: int = [0, 1, 5, 9][crowd_i]
 	for k in n: var i: int = o[k]; fans.append({number = i + 1, name = rec.setup.entries[i].name, count = [0, 0, 5, 9][crowd_i], a = horses[i].silk_a, b = horses[i].silk_b})
 	course.set_banners(fans); course.paddock.set_board("%s　%dm\n%s" % [course.course.name, rec.setup.distance, CROWDS[crowd_i][0].split(" ")[0]])
@@ -61,8 +64,12 @@ func _paddock(d: float) -> void:       # 圍場示範：全部的馬牽著走
 	if walkers.is_empty():
 		for i in rec.n: var h := RaceHorse.new(); add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.jockey.visible = false; var v := h.visual; v.reparent(self); h.queue_free(); v.gait = HorseVisual.Gait.WALK; v.speed = 1.45; v.stride_phase = fposmod(i * .37, 1.0); walkers.append(v)
 	walked += 1.45 * d; var us := []
-	for i in walkers.size(): var u := walked + PaddockVisual.LOOP * i / walkers.size(); us.append(u); walkers[i].global_transform = p.place(u, .35); walkers[i].head_height = .3 * sin(walked * .5 + i); walkers[i].look = .8 * sin(walked * .23 + i * 2.0); walkers[i].advance_phase(d); walkers[i].refresh(d); walkers[i]._jockey_root.visible = false
+	for i in walkers.size(): var u := walked + PaddockVisual.LOOP * i / walkers.size(); us.append(u); walkers[i].global_transform = p.place(u, .35); PaddockManner.apply(walkers[i], rec.setup.entries[i], CROWDS[crowd_i][1], walked / 1.45, i); walkers[i].advance_phase(d); walkers[i]._jockey_root.visible = false; walkers[i].refresh(d)
 	p.set_grooms(us, .35, walked); p.crowd.set_mood([0, 1, 1, 1][crowd_i]); p.crowd.update(d, p.global_position)
+const PADS := [[-1, "圍場：全景"], [2, "圍場：大舞台巨星"], [6, "圍場：怕吵"], [10, "圍場：狀態差"]]
+var pad_i := -1
+func _next_pad() -> void:              # 再按一次就換下一匹跟拍
+	pad_i = (pad_i + 1) % PADS.size() if mode == 7 and pre_u < 0.0 and post_u < 0.0 else 0; mode = 7; _cut = -1; pre_u = -1.0; _end_post(); btn.cam.text = "鏡頭：圍場"; btn.pad.text = PADS[pad_i][1]
 func _mood() -> void:                  # 玩法端之後會直接給 crowd_mood，這裡先依比賽進度推算
 	var rem := rec.setup.distance - rec.sample(rec.s, rec.ranking(maxf(t, 0.0))[0], maxf(t, 0.0)); var M := CrowdVisual.Mood; var m := M.CALM
 	if t < 4.0: m = M.EXPECT
@@ -164,7 +171,10 @@ func _camera(dt: float) -> void:
 			var h := horses[i]; var x := h.global_transform * Transform3D(Basis(Vector3.BACK, h.visual.lean * HorseVisual.LEAN_MAX), Vector3.ZERO); pos = x * Vector3(0, 2.45, -.35); look = x * Vector3(0, 1.5, 9.0); fov = 72.0
 		5: pos = P.call(-1.2, la + 7.5, 1.6); look = P.call(-1.4, la, 1.25); fov = 40.0
 		8: pos = P.call(11.0, -1.4, 1.9); look = P.call(-3.0, la + 2.6, 2.9); fov = 56.0
-		9: var q := course.paddock.global_transform; var a := _clockc * .06; pos = q * Vector3(sin(a) * 5.0 - 5.0, 1.9, -1.6); look = q * Vector3(sin(a) * 5.0 + 1.0, 1.75, -10.5); fov = 60.0
+		9:
+			var q := course.paddock.global_transform; var a := _clockc * .06; pos = q * Vector3(sin(a) * 5.0 - 5.0, 1.9, -1.6); look = q * Vector3(sin(a) * 5.0 + 1.0, 1.75, -10.5); fov = 60.0
+			var pk: int = PADS[maxi(pad_i, 0)][0]
+			if pk >= 0 and pk < walkers.size(): var x := walkers[pk].global_transform; pos = x * Vector3(-2.25, 1.75, 3.9); look = x * Vector3(0, 1.30, .45); fov = 60.0
 		10: pos = course.point(-6.0, w + 2.0, 3.2); look = course.point(46.0, w + 42.0, 9.0); fov = 58.0
 		11: pos = course.point(70.0, w + 31.0, 15.0); look = course.point(rem + 2.0, -20.0, 1.0); fov = 50.0
 		6: pos = course.point(-3.0, w + 4.0, 4.4); look = course.point(clampf(rem + 3.0, -6.0, 34.0), 3.0, 1.0); fov = 52.0
@@ -176,7 +186,7 @@ func _camera(dt: float) -> void:
 	_cut = tag; _eye = pos if k == 1.0 else _eye.lerp(pos, k); _aim = look if k == 1.0 else _aim.lerp(look, k); cam.fov = fov; cam.look_at_from_position(_eye, _aim)
 
 # ---------- 跑分 ----------
-const PLAN := [["冠軍繞場", 0, 0, 1.0, 0, .95, 0, 0, 0.5, 1], ["扶帽致意", 0, 0, 1.0, 0, .95, 0, 2, 10.0, 1], ["頒獎合照", 0, 0, 1.0, 0, .95, 0, 1, 19.0, 1], ["夜間合照", 0, 0, 1.0, 0, .95, 1, 3, 19.0, 1], ["入閘", 0, 0, 1.0, 0, .95, 0, 0, 27.0, 0]]      # 第 8 項為賽場，第 9 項為起始秒數，第 10 項 1 為賽後、0 為進場
+const PLAN := [["圍場全景", 0, 0, 1.0, 7, .95, 0, 0], ["怕吵跟拍", 0, 0, 1.0, 7, .95, 1, 3], ["扶帽致意", 0, 0, 1.0, 0, .95, 0, 2, 10.0, 1], ["入閘", 0, 0, 1.0, 0, .95, 0, 1, 27.0, 0], ["最後直線大雨", 3, 0, 1.0, 6, .95, 0, 0]]      # 第 8 項為賽場，第 9 項為起始秒數，第 10 項 1 為賽後、0 為進場
 var _home := 0
 var pre: PreRace                  ## 賽前進場；pre_u < 0 為不播放
 var pre_u := -1.0
@@ -190,7 +200,7 @@ func _bench_step() -> void:
 		bench = -1; panel.visible = true; extra = 0; mode = 0; get_viewport().scaling_3d_scale = 1.0; course_i = _home; new_race(); set_sky(0); course.set_night(night == 1 or night < 0 and course.course.night); _field(); _fans(); restart()
 		results.append("%s　%s" % [OS.get_model_name(), RenderingServer.get_video_adapter_name()]); return
 	var p: Array = PLAN[bench]; bench_t = 0.0; extra = p[2]; if p[7] != course_i or bench == 0: course_i = p[7]; new_race()
-	set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; _fans(); course.set_crowd(p[5])
+	set_sky(p[1]); course.set_night(p[6] == 1); _field(); get_viewport().scaling_3d_scale = p[3]; mode = p[4]; pad_i = 2 if bench == 1 else 0; _fans(); course.set_crowd(p[5])
 	if p.size() > 9 and p[9] == 1: honour(); post_u = p[8]
 	elif p.size() > 8: parade(); pre_u = p[8]
 	else: jump_to(330.0)
@@ -211,7 +221,7 @@ func _ui() -> void:
 	panel = VBoxContainer.new(); panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16); panel.grow_vertical = Control.GROW_DIRECTION_BEGIN; cl.add_child(panel)
 	_row([["bench", "跑分（約 50 秒）", start_bench]])
 	_row([["cam", "鏡頭：自動", func(): mode = (mode + 1) % CAMS.size(); _cut = -1; btn.cam.text = "鏡頭：" + CAMS[mode]], ["sky", "天氣：晴", func(): set_sky((sky + 1) % SKIES.size(), 4.0)], ["rate", "1 倍", func(): rate = {1.0: .25, .25: 2.0, 2.0: 1.0}[rate]; btn.rate.text = "%s 倍" % (str(rate) if rate < 1 else str(int(rate)))], ["play", "暫停", func(): playing = not playing; btn.play.text = "暫停" if playing else "繼續"]])
-	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", func(): mode = 7; _cut = -1; btn.cam.text = "鏡頭：圍場"], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
+	_row([["crowd", "觀眾：G1 滿場", func(): crowd_i = (crowd_i + 1) % 4; btn.crowd.text = "觀眾：" + CROWDS[crowd_i][0]; _fans()], ["pad", "圍場", _next_pad], ["seat", "觀眾席", func(): mode = 8; _cut = -1; btn.cam.text = "鏡頭：觀眾席"; jump_to(300.0)]])
 	_row([["course", "賽場：翠原", func(): course_i = (course_i + 1) % 4; night = -1; new_race()], ["night", "白天", func(): night = int(course._night < .5); course.set_night(night == 1); btn.night.text = "夜間" if night else "白天"]])
 	_row([["p", "進場", parade], ["a", "出閘", restart], ["b", "對面", func(): jump_to(1100.0)], ["c", "直線", func(): jump_to(420.0)], ["w", "賽後", honour], ["d", "換場", func(): race_no += 1; new_race()], ["f", "跑姿", func(): get_tree().change_scene_to_file("res://art/demo/gaits.tscn")], ["e", "單馬", func(): get_tree().change_scene_to_file("res://art/demo/bench.tscn")]])
 func _row(a: Array) -> void:

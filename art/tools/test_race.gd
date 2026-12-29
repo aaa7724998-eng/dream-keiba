@@ -17,6 +17,7 @@ func _init() -> void:
 	if a.is_empty() or "show" in a: _show()
 	if a.is_empty() or "pre" in a: _pre()
 	if a.is_empty() or "post" in a: _post()
+	if a.is_empty() or "manner" in a: _manner()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -199,3 +200,22 @@ func _post() -> void:
 		check(alone and all and slip < .06 and face < 3.0 and back < .01 and hand[0] > .15 and hand[1] > .15 and hand[2] > .15, "%s 賽後：滑動 %.0f mm，面向看台偏差 %.1f 度，揮手高過頭 %.2f / %.2f / %.2f m，倒轉誤差 %.3f m" % [rec.setup.course.name, slip * 1000, face, hand[0], hand[1], hand[2], back])
 		for x in hs: x.free()
 		post.free(); v.free()
+
+## 圍場個性：特性與狀態看得出差別、側步平滑、噴氣白霧會出現也會消失、進入比賽後不殘留
+func _manner() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 7; var v := HorseVisual.new(); root.add_child(v); var N := {}; var F := HorseVisual.Fidget; v.gait = HorseVisual.Gait.WALK; v.speed = 1.45; v.reset()
+	for q in [["平常", "", 0.0, .95], ["巨星", "star", 0.0, .95], ["巨星小賽事", "star", 0.0, .1], ["怕吵", "nervous", 0.0, .95], ["怕吵小賽事", "nervous", 0.0, .1], ["狀態差", "", -1.0, .95], ["狀態好", "", 1.0, .95]]:
+		var e := RaceEntry.random(rng); e.traits.clear(); e.condition = q[2]; if q[1] != "": e.traits.append(q[1])
+		var r := {proud = 0.0, side = 0.0, toss = 0, snort = 0, jerk = 0.0, sweat = 0.0, head = 0.0, puff = 0}; var last := 0.0; var was := 0
+		for k in 60 * 60:
+			PaddockManner.apply(v, e, q[3], k / 60.0, 3); r.jerk = maxf(r.jerk, absf(v.sidle - last)) if k else 0.0; last = v.sidle; r.side = maxf(r.side, absf(v.sidle)); r.proud = maxf(r.proud, v.proud); r.sweat = v.sweat; r.head += v.head_height / 3600.0
+			if v.fidget != was: r.toss += int(v.fidget == F.TOSS); r.snort += int(v.fidget == F.SNORT)
+			was = v.fidget
+			if k < 1800 and k % 6 == 0: v.advance_phase(.1); v.refresh(.1); r.puff += int(v._puff != null and v._puff.visible)
+		N[q[0]] = r; print("       ", q[0], " ", r)
+	check(N["巨星"].proud > .9 and N["巨星小賽事"].proud == 0.0 and N["狀態好"].proud > .5, "巨星在大賽昂首，小賽事提不起勁；狀態好也會昂首")
+	check(N["怕吵"].toss >= 4 and N["怕吵"].side > .9 and N["怕吵"].sweat > .7 and N["怕吵小賽事"].toss == 0 and N["怕吵小賽事"].sweat == 0.0, "怕吵在大賽流汗、甩頭、側步，小賽事正常")
+	check(N["狀態差"].head < N["平常"].head - .8 and N["平常"].toss == 0 and N["平常"].snort > 0, "狀態差會垂頭；平常的馬只偶爾噴氣")
+	check(N["怕吵"].jerk < .03 and N["平常"].puff > 0 and N["平常"].puff < 60, "側步變化平滑，白霧有出現且會消失")
+	v.free(); var rec := race(5, 0); rec.setup.entries[2].traits.assign(["nervous"]); rec.setup.crowd = .95; var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[2], 3, rec.n); h.bind(rec, 2); PaddockManner.apply(h.visual, rec.setup.entries[2], .95, 1.0, 6)
+	var mo := HorseMotion.new(rec); var sm := HorseMotion.Sample.new(); mo.sample(2, 5.0, sm); h.apply(sm, 5.0); check(h.visual.sidle == 0.0 and h.visual.proud == 0.0 and h.visual.fidget == F.NONE and h.visual.sweat > .7, "開賽後側步與小動作清除，汗水保留"); h.free()

@@ -43,8 +43,8 @@ func apply(u: float, dt: float) -> void:
 		course.paddock.set_grooms(us, .35, WALK * .9 * x); course.paddock.crowd.set_mood(CrowdVisual.Mood.EXPECT, cut); course.paddock.crowd.update(dt, course.paddock.global_position)
 	elif cut: course.paddock.set_grooms([])
 	for i in n:
-		var h: Node3D = horses[i]; var v: HorseVisual = h.visual; var a := u * .9 + i * 2.4      # 每匹各自張望、點頭，不同步
-		v.look = .55 * sin(a * .43) * sin(a * .17 + 1.0); v.head_height = .22 * sin(a * .61); v.ears = .5 * sin(a * .37 + i); v.lean = 0.0; v.effort = .2; v.fatigue = 0.0; v.jockey = HorseVisual.Jockey.CRUISE; v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
+		var h: Node3D = horses[i]; var v: HorseVisual = h.visual      # 張望、點頭、甩頭、側步依個性與當日狀態
+		PaddockManner.apply(v, rec.setup.entries[i], rec.setup.crowd, u, i, k == Stage.PADDOCK); v.lean = 0.0; v.effort = .2; v.fatigue = 0.0; v.jockey = HorseVisual.Jockey.CRUISE; v.lead = HorseVisual.Lead.LEFT if rec.setup.course.dir > 0 else HorseVisual.Lead.RIGHT
 		match k:
 			Stage.PADDOCK: var pu := _paddock_u(i, x); h.global_transform = course.paddock.place(pu, .35); h.stroll(V.WALK, pu, WALK * .9, dt, cut)
 			Stage.TROT: h.transform = _file(i, x, TROT); h.stroll(V.TROT, TROT * x + i * 1.3, TROT, dt, cut)

@@ -51,7 +51,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 
 ## rec 為 RaceRecording，i 為馬的索引。提供里程與未來事件。
 func bind(rec: Object, i: int) -> void:
-	_rec = rec; _i = i; _hurdles.clear(); _t = -1.0
+	_rec = rec; _i = i; _hurdles.clear(); _t = -1.0; visual.sweat = PaddockManner.nerves(rec.setup.entries[i], rec.setup.crowd) * .85      # 怕吵的馬賽前就流汗
 	for e in rec.events:
 		if e.type == "jump_over" and e.a == i and e.b >= 0: _hurdles.append({t = e.t, s = rec.sample(rec.s, e.b, e.t)})
 
@@ -61,7 +61,7 @@ func apply(m: Object, t: float) -> void:
 	var s: float = _rec.sample(_rec.s, _i, t) if _rec else _s + m.speed * maxf(dt, 0.0); var ds := 0.0 if cut else maxf(s - _s, 0.0); _s = s
 	if cut: dt = 0.0
 	v.speed = m.speed; v.lead = HorseVisual.Lead.LEFT if m.lead > 0.0 else HorseVisual.Lead.RIGHT
-	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action
+	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action; v.proud = 0.0; v.sidle = 0.0; v.fidget = HorseVisual.Fidget.NONE
 	v.jockey = [HorseVisual.Jockey.CRUISE, HorseVisual.Jockey.PUSH, HorseVisual.Jockey.WHIP, HorseVisual.Jockey.RESTRAIN, HorseVisual.Jockey.UNSEATED, HorseVisual.Jockey.CELEBRATE][m.jockey]
 	v.action_time = -1.0; if _rec: v.start_distance = s
 	# 步態。HorseMotion.Gait：0 站 1 走 2 慢跑 3 奔跑 4 踉蹌 5 跌倒 6 跳躍
