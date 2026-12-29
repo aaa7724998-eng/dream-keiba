@@ -20,6 +20,7 @@ func _init() -> void:
 	if a.is_empty() or "manner" in a: _manner()
 	if a.is_empty() or "sky" in a: _sky()
 	if a.is_empty() or "face" in a: _face()
+	if a.is_empty() or "stable" in a: _stable()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -249,6 +250,15 @@ func _sky() -> void:
 	cam.free()
 
 ## 近看細節：面數、臉部零件齊全、長相隨種子固定且各不相同、護目鏡依場合
+## 馬房：卸鞍、吃草、時段
+func _stable() -> void:
+	var s := StableScene.new(); root.add_child(s); s.build(); var e: float = s.lamp.light_energy; s.set_hour(21.0); check(s.lamp.light_energy > e * 2.0 and s.find_children("*", "WorldEnvironment", true, false).size() == 1 and s.find_children("*", "Camera3D", true, false).is_empty(), "馬房自帶燈光與環境、不含相機，夜間點燈")
+	var h := HorseVisual.new(); h.bare = true; root.add_child(h); h.refresh(.02); var off: bool = not h._jockey_root.visible and not h._reins[0].visible and h.horse_mat.get_shader_parameter("bare")
+	var muzzle := func() -> float: return (h.horse_skel.get_bone_global_pose(h.horse_skel.find_bone("Head")) * Vector3(0, -.42, .39)).y
+	var y0: float = muzzle.call(); h.graze = 1.0; h.refresh(.02); var y1: float = muzzle.call(); h.graze = 0.0; h.refresh(.02); var y2: float = muzzle.call()
+	check(y0 > 1.2 and y1 > -.02 and y1 < .30 and absf(y2 - y0) < .02, "低頭吃草時口鼻離地 %.2f m，抬頭後回到 %.2f m" % [y1, y2])
+	h.bare = false; h.refresh(.02); check(off and h._jockey_root.visible and h._reins[0].visible, "卸鞍可切換")
+	s.queue_free(); h.queue_free()
 func _tris(sk: Node) -> int:
 	var t := 0
 	for mi: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false):

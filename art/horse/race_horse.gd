@@ -81,7 +81,7 @@ func apply(m: Object, t: float) -> void:
 	if v.gait == G.START: _phase = HorseVisual.start_phase(s)
 	else: _phase += ds / HorseVisual.stride_of(v.gait, v.stride_length)
 	v.stride_phase = fposmod(_phase, 1.0)
-	if cut: v.reset(); jockey.visible = not (m.jockey == 4 and m.jockey_time > 1.0)
+	if cut: v.reset(); jockey.visible = not v.bare and not (m.jockey == 4 and m.jockey_time > 1.0)
 	v.refresh(maxf(dt, 0.0))
 	var on: bool = spray > 0.0 and m.speed > 5.0 and v.gait in [G.GALLOP, G.CANTER, G.STUMBLE, G.START, G.JUMP]; _spray.visible = on
 	if on:
@@ -91,7 +91,7 @@ func apply(m: Object, t: float) -> void:
 func stroll(gait: int, moved: float, speed: float, dt: float, cut := false) -> void:
 	var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)
 	if gait != HorseVisual.Gait.STAND: v.stride_phase = fposmod(_phase, 1.0)
-	if cut: v.reset(); jockey.visible = true
+	if cut: v.reset(); jockey.visible = not v.bare
 	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = false
 var _jump_stride := 7.1
 var _side_prev := -1.0

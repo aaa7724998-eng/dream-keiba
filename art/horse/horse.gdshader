@@ -20,9 +20,11 @@ uniform int number = 1;
 uniform sampler2D number_tex : source_color, filter_linear_mipmap, repeat_disable;
 const vec3 LIGHT_GLINT = vec3(0.9, 0.92, 0.95);
 varying flat int part; varying float v_ao; varying float v_gloss;
+uniform bool bare = false;         // 卸下馬鞍、號碼布、肚帶與銜鐵，只留籠頭
 
 void vertex() {
 	part = int(COLOR.r * 25.5 + 0.5);
+	if (bare && (part == 4 || part == 6 || part == 8 || part == 5 && COLOR.b < 0.5)) VERTEX = vec3(0.0, 1.0, 0.0);
 	if (part == 0) {   // UV 為靜止姿勢的 (z, y)
 		vec2 b = (UV - vec2(-0.12, 1.16)) / vec2(0.62, 0.36);
 		VERTEX += NORMAL * 0.022 * breath * max(1.0 - dot(b, b), 0.0) * smoothstep(0.05, 0.2, abs(UV2.x));
