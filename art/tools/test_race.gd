@@ -264,7 +264,7 @@ func _stable() -> void:
 func _training() -> void:
 	var rec := race(5, 0); var hs := []; var t := TrainingScene.new(); root.add_child(t)
 	for i in 2: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1); hs.append(h)
-	for k in 4:
+	for k in [0, 1, 2, 4, 5, 3]:
 		t.setup(k, hs); var low := INF; var slip := 0.0; var cam := INF; var dt := 1.0 / 120; var last := {}; var used := 2 if k == TrainingScene.Kind.PAIR else 1
 		for f in int(TrainingScene.LENGTH / dt) + 1:
 			var u := f * dt; t.apply(u, dt); var c: Array = t.camera(u); var o: Vector3 = c[0].origin; cam = minf(cam, o.y - t.height(o.x, o.z))
@@ -273,8 +273,8 @@ func _training() -> void:
 				for b in FEET:
 					var w: Vector3 = sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)) * SOLE; var y := w.y - t.height(w.x, w.z); low = minf(low, y); var id := "%d%s" % [i, b]
 					if y > .006: last.erase(id)
-					elif not last.has(id): last[id] = w.z
-					elif f > 20: slip = maxf(slip, absf(w.z - last[id]))
+					elif not last.has(id): last[id] = Vector2(w.x, w.z)
+					elif f > 20: slip = maxf(slip, Vector2(w.x, w.z).distance_to(last[id]))
 		check(low > -.03 and cam > .5 and slip < .10, "訓練 %d：蹄底最低 %.0f mm、著地期間位移最多 %.0f mm、鏡頭離地至少 %.1f m" % [k, low * 1000, slip * 1000, cam])
 		t.apply(2.5, dt); var a: Transform3D = hs[0].global_transform; var ph: float = hs[0].visual.stride_phase; t.apply(.3, dt); t.apply(2.5, dt); check(a.is_equal_approx(hs[0].global_transform) and is_equal_approx(ph, hs[0].visual.stride_phase), "訓練 %d：跳時間結果相同" % k)
 	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
