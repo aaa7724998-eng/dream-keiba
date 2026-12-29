@@ -169,7 +169,7 @@ func _replays(win: int) -> void:
 	var last := -99.0
 	for e in rec.events:
 		# 事故必定重播；衝線前後的嚴重干擾實況拍不到，也用重播補上
-		if (e.type in CRASH or (e.type == "interference" and e.t > 3.0 and not covers(e))) and seen < 2 and e.t < live_end - 1.0 and e.t - last > 2.0:
+		if (e.type in CRASH or (e.type == "interference" and e.t > 3.0 and not covers(e))) and seen < 3 and e.t < live_end - 1.0 and (e.t - last > 2.0 or e.type == "interference"):
 			_replay(maxf(e.t - 1.6, 0.0), e.t + 1.9, 0.4, "incident", e.a, e.type)
 			last = e.t
 			seen += 1

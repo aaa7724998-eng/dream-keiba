@@ -179,6 +179,8 @@ func _straight(d: Director) -> void:
 			_say(t, 69, 1.8, [["close1", {"a": c}], ["close2" if rec.sample(rec.lat, c, t) > rec.sample(rec.lat, o[0], t) + 2.0 else "close3", {"a": c}], ["close4", {"a": c}]], heat)
 		else:
 			_say(t, 66, 1.8, [["hold1", x], ["hold2", x], ["hold3", x]], heat)
+		# 大勢已定時容易重複說過的話，改報前三名
+		_say(t + 0.1, 50, 1.8, [["bend1", {"a": o[0], "b": o[1], "c": o[2]}], ["bend2", {"a": o[0], "b": o[1], "c": o[2]}], ["bend3", {"a": o[0], "b": o[1], "c": o[2]}], ["run2", {"a": o[0], "b": o[1], "c": o[2], "gap": gap_i(g)}]], heat)
 		if _up(mine, t) and mine != o[0] and o.find(mine) < 6 and fmod(t - _home, 7.0) < 2.4:
 			_say(t + 0.3, 72, 1.6, [["mine_go1", {"a": mine, "p": o.find(mine) + 1}], ["mine_go2", {"a": mine}]], heat)
 		t += 2.3

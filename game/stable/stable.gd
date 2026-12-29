@@ -391,7 +391,7 @@ func refuse(h: Horse, r: Dictionary) -> String:
 
 ## 高等級比賽的對手會逐年變強
 func rival_up(cls: int) -> float:
-	return minf(year - 1, 14) * (0.6 if cls >= RaceCalendar.Cls.GRADED else 0.1)
+	return clampf(year - 2, 0, 14) * (0.35 if cls >= RaceCalendar.Cls.GRADED else 0.1)
 
 # ---------- 比賽 ----------
 ## 組出這場比賽。騎師與戰術之後由 run() 填入，自己的馬在 setup 的位置見 me(setup)

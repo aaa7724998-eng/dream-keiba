@@ -1,7 +1,7 @@
 extends SceneTree
 ## 導播、播報、觀眾的檢查。godot --headless --path . -s res://tests/test_broadcast.gd [-- 起始種子 場數]
 ## 事故很少見，所以另外指定幾個必有事故的種子。
-const ACCIDENTS := [4622, 5370, 6060, 6091, 4226, 4234]
+const ACCIDENTS := [4339, 4336, 4830, 5134, 4226, 4807]
 var bad := 0
 
 func check(ok: bool, what: String) -> void:

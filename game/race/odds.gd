@@ -12,6 +12,17 @@ var by_rank: Array[int] = []       ## 依人氣排列的馬
 static func grade(r: RaceSetup) -> int:
 	return 0 if r.crowd < 0.2 else (1 if r.crowd < 0.5 else (2 if r.crowd < 0.8 else 3))
 
+## 依距離估計的實力。係數由大量模擬比賽的名次迴歸而來，race_sim 的公式改動後要重算
+const SHORT := {"speed": 0.050, "accel": 0.042, "stamina": 0.006, "power": 0.010, "agility": 0.008, "spirit": 0.012, "obedience": 0.017, "gate": 0.005}
+const LONG := {"speed": 0.022, "accel": 0.008, "stamina": 0.062, "power": 0.022, "agility": 0.016, "spirit": 0.012, "obedience": 0.013, "gate": 0.002}
+const STYLE := [[1.0, 0.7, 0.6, 0.0], [-0.7, -0.2, -0.15, 0.0]]
+static func rating(e: RaceEntry, dist: float) -> float:
+	var far := clampf((dist - 1000.0) / 1600.0, 0.0, 1.2)
+	var x := lerpf(STYLE[0][e.style], STYLE[1][e.style], far)
+	for k in SHORT:
+		x += (e.get(k) - 50.0) * lerpf(SHORT[k], LONG[k], far)
+	return x
+
 func _init(r: RaceSetup) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([r.race_seed, "odds"])
@@ -19,7 +30,7 @@ func _init(r: RaceSetup) -> void:
 	var w := PackedFloat32Array()
 	var sum := 0.0
 	for e in r.entries:
-		var x := exp((e.overall() + rng.randfn(0.0, 2.0) - 50.0) * 0.17)
+		var x := exp(rating(e, r.distance) * 0.72 + rng.randfn(0.0, 0.22))
 		w.append(x)
 		sum += x
 	odds.resize(n)

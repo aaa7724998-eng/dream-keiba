@@ -92,6 +92,7 @@ func _prepare(r: RaceSetup) -> void:
 	rec.times.resize(n)
 	rec.times.fill(-1.0)
 	var dirt := c.surface == Course.Surface.DIRT
+	var far := clampf((D - 1000.0) / 1600.0, 0.0, 1.2)
 	for i in n:
 		var e := r.entries[i]
 		var q := {}
@@ -106,9 +107,12 @@ func _prepare(r: RaceSetup) -> void:
 		var sta := (e.stamina - 50.0) / 10.0
 		var pw := (e.power - 50.0) / 10.0
 		var form := e.condition * 0.07 + rng.randfn(0.0, 0.075)
-		cs[i] = BASE_CS + (sp + sta) * 0.043 + form
-		vmax[i] = BASE_VMAX + sp * 0.16 + e.stride * 0.10 + form + (e.j_push - 50.0) * 0.004
-		w0[i] = BASE_W * (1.0 + sta * 0.045 + (e.j_judge - 50.0) * 0.0008)
+		var ac := (e.accel - 50.0) / 10.0
+		var ob := (e.obedience - 50.0) / 10.0
+		# 短途靠速度與爆發，長途靠耐力與服從
+		cs[i] = BASE_CS + sp * lerpf(0.056, 0.030, far) + sta * lerpf(0.006, 0.040, far) + ac * lerpf(0.034, 0.008, far) + ob * lerpf(0.004, 0.012, far) + pw * 0.008 + form
+		vmax[i] = BASE_VMAX + sp * 0.17 + ac * 0.05 + (e.spirit - 50.0) * 0.009 + e.stride * 0.10 + form + (e.j_push - 50.0) * 0.004
+		w0[i] = BASE_W * (1.0 + sta * lerpf(0.012, 0.038, far) + (e.j_judge - 50.0) * 0.0008)
 		if e.position != RaceEntry.Position.DEFAULT:      # 位置違反個性會不自在，越聽話影響越小
 			w0[i] *= 1.0 - absi(rs[i] - e.style) * (0.016 - e.obedience * 0.00014)
 		acc[i] = (0.62 + (e.accel - 50.0) * 0.006) * (1.0 - e.stride * 0.12)
@@ -122,7 +126,7 @@ func _prepare(r: RaceSetup) -> void:
 		cs[i] -= wet * (0.10 if dirt else 0.45)
 		vmax[i] -= wet * (0.15 if dirt else 0.65)
 		if dirt:
-			cs[i] += pw * 0.02 - 0.22
+			cs[i] += pw * 0.03 - 0.22
 			vmax[i] += pw * 0.02 - 0.25
 		if q.has("dirt_tank"):
 			cs[i] += 0.12 if dirt else -0.03
@@ -308,7 +312,7 @@ func _wish(i: int) -> float:
 			target -= 0.35
 			_trait(i, "timid")
 	# 力竭
-	var cap := lerpf(cs[i] * 0.945, top + 0.6, smoothstep(0.0, 0.10, frac))
+	var cap := lerpf(cs[i] * (0.935 + e.spirit * 0.0002), top + 0.6, smoothstep(0.0, 0.10, frac))
 	return minf(target, cap)
 
 ## 領先的馬不是逃馬，而後面有更想領放的馬時，讓出位置
@@ -383,6 +387,8 @@ func _drive(i: int, x: int, target: float, tick: int) -> void:
 		want = minf(want, vmax[i] * (1.0 - bend_k[i] * 120.0 / R) + 0.1)
 	# 出閘時各馬差距小，加速能力主要用在變速
 	var a := (acc[i] if s[i] > 250.0 else lerpf(acc[i], 0.64, 0.65)) * (6.5 * (1.0 - v[i] / 18.5) + 0.35)
+	if s[i] < 150.0:
+		a *= 1.0 + (setup.entries[i].gate - 50.0) * 0.002
 	if burst[i] > 0.0:
 		a *= 1.6
 	if tr[i].has("rocket") and s[i] < 150.0:
@@ -401,21 +407,24 @@ func _drive(i: int, x: int, target: float, tick: int) -> void:
 		v[i] = maxf(want, v[i] - (2.8 if want == lim else 0.7) * DT)
 	# 體力
 	if st[i] <= State.STUMBLE:
-		var ve := v[i] + c.slope_at(rem) * (26.0 - setup.entries[i].power * 0.12)
+		var short := clampf(1700.0 / D, 0.6, 1.5)      # 長途時各種跑法的省力差距不會越滾越大
+		var ve := v[i] + c.slope_at(rem) * (29.0 - setup.entries[i].power * 0.18)
 		if R > 0.0:
 			ve += bend_k[i] * 900.0 / R
 		if fighting[i] == 1:
 			ve -= 0.12
 		if i == leader and kick[i] == 0 and rs[i] == 0:
-			ve -= 0.13      # 自己掌握節奏的逃馬跑得輕鬆
+			ve -= 0.13 * short      # 自己掌握節奏的逃馬跑得輕鬆
 		elif kick[i] == 0 and rs[i] >= 2:
-			ve -= 0.07 if rs[i] == 2 else 0.36      # 後方的馬遠離競爭，跑得放鬆
+			ve -= (0.07 if rs[i] == 2 else 0.36) * short      # 後方的馬遠離競爭，跑得放鬆
 		if cover:
 			ve -= DRAFT
 		if setup.wind != 0.0 and R == 0.0:
 			var home := fposmod(rem, c.lap) < c.home
 			ve -= setup.wind * 0.025 * (1.0 if home else -1.0) * (0.6 if cover else 1.0)
 		ve += setup.rail_wear * 0.20 * smoothstep(5.0, 1.5, lat[i])
+		if kick[i] == 1 and rem < 400.0:      # 最後靠鬥志撐住
+			ve -= (setup.entries[i].spirit - 50.0) * 0.012
 		if v[i] > 12.0:
 			w[i] = clampf(w[i] - _drain(i, ve) * DT, 0.0, w0[i])
 		var tired := 1.0 - w[i] / w0[i]
