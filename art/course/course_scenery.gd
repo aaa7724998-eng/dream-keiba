@@ -8,8 +8,6 @@ const THEME := {
 	"翠原": {seat = [Color("5aada3"), Color("e7ebe7")], wall = Color(.70,.71,.69), roof = Color(.62,.64,.64), trim = Color(.05,.30,.24), land = "hills", trees = [], hue = [], pond = true},
 	"港灣": {seat = [Color("3f7fc4"), Color("f1f4f6")], wall = Color(.80,.82,.83), roof = Color(.80,.83,.85), trim = Color(.03,.16,.42), land = "sea", trees = [4, 4, 4, 1], hue = [], pond = true},
 	"嶺山": {seat = [Color("a5503c"), Color("ead9b8")], wall = Color(.42,.29,.18), roof = Color(.20,.10,.075), trim = Color(.30,.15,.06), land = "alps", trees = [2, 2, 0, 5, 6], hue = [Color(.36,.10,.030), Color(.46,.25,.035)], pond = true},
-	"砂丘": {seat = [Color("d98a3d"), Color("f3ead6")], wall = Color(.78,.72,.62), roof = Color(.72,.64,.52), trim = Color(.45,.20,.05), land = "sea", trees = [4, 4, 1], hue = [], pond = false},
-	"北原": {seat = [Color("4c78a8"), Color("eef2f5")], wall = Color(.66,.70,.74), roof = Color(.36,.42,.48), trim = Color(.10,.20,.34), land = "hills", trees = [2, 2, 2, 5], hue = [], pond = true},
 	"星夜": {seat = [Color("6a4fb0"), Color("d9b45a")], wall = Color(.30,.31,.36), roof = Color(.13,.13,.17), trim = Color(.62,.42,.10), land = "city", trees = [0, 1, 0], hue = [], pond = false},
 	"砂丘": {seat = [Color("e08a4a"), Color("f6ead0")], wall = Color(.74,.66,.52), roof = Color(.80,.74,.62), trim = Color(.04,.34,.40), land = "dunes", trees = [1, 5, 5], hue = [Color(.100,.150,.060)], pond = true},
 	"北原": {seat = [Color("4e86a8"), Color("eef2f4")], wall = Color(.60,.63,.66), roof = Color(.16,.27,.34), trim = Color(.50,.08,.06), land = "plain", trees = [2, 2, 2, 5], hue = [Color(.185,.245,.060)], pond = true},

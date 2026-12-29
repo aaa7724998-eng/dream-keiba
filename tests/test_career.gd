@@ -30,7 +30,7 @@ func tap(t: String) -> bool:
 	return true
 
 func _init() -> void:
-	Stable.path = "user://career_test.save"
+	Stable.path = "user://career_test_%d.save" % OS.get_process_id()
 	for x in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(Stable.path + x)
 	change_scene_to_file("res://game/stable/stable.tscn")

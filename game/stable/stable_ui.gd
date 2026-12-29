@@ -1,5 +1,5 @@
 extends Node3D
-## 養馬畫面。規則都在 Stable；這裡只負責顯示與按鈕。美術端完成馬房場景後，替換 _world()。
+## 養馬畫面。規則都在 Stable；這裡只負責顯示與按鈕。馬房與訓練短片的畫面由美術端的 StableScene、TrainingScene 提供。
 
 const RACE := "res://game/view3d/race_3d.tscn"
 const GOLD := Color("ffd84a")
@@ -9,6 +9,10 @@ const GREEN := Color("8fe39a")
 var s: Stable
 var rig: RaceHorse
 var cam: Camera3D
+var stage: StableScene
+var clip: TrainingScene
+var clip_t := -1.0              ## 短片播到幾秒，負數代表沒在播
+var mate: RaceHorse             ## 並走短片的另一匹馬
 var clock := 0.0
 var page: Control               ## 目前的整頁
 var scroll: ScrollContainer
@@ -36,55 +40,71 @@ func _ready() -> void:
 		route()
 
 func _world() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var m := ProceduralSkyMaterial.new()
-	m.sky_top_color = Color("4f86b8")
-	m.sky_horizon_color = Color("cfe0e6")
-	m.ground_horizon_color = Color("cfe0e6")
-	m.ground_bottom_color = Color("5d7f4e")
-	sky.sky_material = m
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.8
-	env.environment = e
-	add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, -38, 0)
-	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 20.0
-	add_child(sun)
-	_box(Vector3(0, -0.05, 0), Vector3(120, 0.1, 120), Color("3f5c2e"))
-	_box(Vector3(0, 0.0, 0), Vector3(7, 0.04, 40), Color("7d684a"))
-	for k in 9:      # 牧場圍欄
-		_box(Vector3(-7, 0.65, -20 + k * 5.0), Vector3(0.12, 1.3, 0.12), Color("f2efe6"))
-	for y: float in [0.55, 1.1]:
-		_box(Vector3(-7, y, 0), Vector3(0.06, 0.12, 40), Color("f2efe6"))
-	_box(Vector3(-24, 2.0, 6), Vector3(9, 4, 26), Color("b5523f"))
-	_box(Vector3(-24, 4.4, 6), Vector3(10.4, 0.9, 27.4), Color("4d4a4a"))
-	for k in 5:
-		_box(Vector3(-19.45, 1.4, -3 + k * 4.6), Vector3(0.1, 2.6, 2.2), Color("efe6d2"))
+	stage = StableScene.new()
+	add_child(stage)
+	stage.build()
 	cam = Camera3D.new()
 	cam.fov = 42.0
 	add_child(cam)
 	cam.make_current()
 
-func _box(p: Vector3, z: Vector3, c: Color) -> void:
-	var n := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = z
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.95
-	b.material = m
-	n.mesh = b
-	n.position = p
-	add_child(n)
+# ---------- 訓練短片 ----------
+const CLIP := {"speed": TrainingScene.Kind.PAIR, "pair": TrainingScene.Kind.PAIR, "corner": TrainingScene.Kind.PAIR, "stamina": TrainingScene.Kind.HILL,
+	"hill": TrainingScene.Kind.HILL, "gate": TrainingScene.Kind.GATE, "rest": TrainingScene.Kind.REST}
+## 馬房和訓練場各有自己的天空與燈光，同時只能有一個在場景樹裡
+func _play_clip(kind: String) -> void:
+	if rig == null:
+		return
+	if clip == null:
+		clip = TrainingScene.new()
+	remove_child(stage)
+	add_child(clip)
+	var all := [rig]
+	if CLIP[kind] == TrainingScene.Kind.PAIR:
+		if mate == null:
+			mate = RaceHorse.new()
+			add_child(mate)
+			mate.setup(Horse.create(RandomNumberGenerator.new(), 50.0, 20.0).entry(), 2)
+		all.append(mate)
+	clip.setup(CLIP[kind], all)
+	clip_t = 0.0
+	_clip_step(0.0)
+
+func _clip_step(dt: float) -> void:
+	clip_t += dt
+	clip.apply(minf(clip_t, TrainingScene.LENGTH), dt)
+	var c := clip.camera(minf(clip_t, TrainingScene.LENGTH))
+	cam.global_transform = c[0]
+	cam.rotate_object_local(Vector3.RIGHT, -0.10)      # 下方有文字，讓馬往上移
+	cam.fov = c[1]
+
+func _end_clip() -> void:
+	if clip_t < 0.0:
+		return
+	clip_t = -1.0
+	clip.finish()
+	remove_child(clip)
+	add_child(stage)
+	if mate:
+		mate.visible = false
+	_place()
+	clock = 0.0
+	cam.fov = 42.0
+
+func _exit_tree() -> void:      # 不在場景樹裡的那一個要自己釋放
+	for n: Node in [stage, clip]:
+		if n and not n.is_inside_tree():
+			n.queue_free()
+
+func _place() -> void:
+	rig.visible = true
+	rig.transform = Transform3D(Basis(Vector3.UP, -0.35), Vector3.ZERO)
+	rig.visual.bare = true
+	rig.stroll(HorseVisual.Gait.STAND, 0.0, 0.0, 0.0, true)
 
 func _show_horse(h: Horse) -> void:
+	if stage and s:      # 每週的時段輪流
+		stage.set_hour([8.5, 13.0, 17.3, 20.0][s.week % 4])
 	if _shown == h:
 		return
 	_shown = h
@@ -96,12 +116,15 @@ func _show_horse(h: Horse) -> void:
 	rig = RaceHorse.new()
 	add_child(rig)
 	rig.setup(h.entry(), 1)
-	rig.rotation.y = -0.35
-	rig.stroll(HorseVisual.Gait.STAND, 0.0, 0.0, 0.0, true)
-	rig.jockey.visible = false
+	_place()
 
 func _process(dt: float) -> void:
 	clock += dt
+	if clip_t >= 0.0:
+		_clip_step(minf(dt, 0.1))
+		if clip_t > TrainingScene.LENGTH + 0.6:
+			_end_clip()
+		return
 	var want := Vector3(6.6, 1.9, 4.2) if not close_up else Vector3(3.4, 1.9, 3.6)
 	cam.position = cam.position.lerp(want, 1.0 if clock < 0.1 else 1.0 - exp(-dt * 4.0))
 	cam.look_at(Vector3(0.0, -0.55 if not close_up else 0.55, 0.2 if not close_up else 0.7))
@@ -167,6 +190,7 @@ static func _theme() -> Theme:
 func _page(cover: float, back := Callable()) -> void:
 	if page:
 		page.queue_free()
+	_end_clip()
 	_back_to = back
 	close_up = false
 	page = Control.new()
@@ -536,9 +560,13 @@ func train() -> void:
 func _do_train(kind: String) -> void:
 	var h := s.horse
 	var week := s.week + s.year * 100
+	var hurt := h.hurt
 	var o := s.train(kind, level)
 	s.save()
-	_page(0.55, route)
+	_show_horse(h)
+	_page(0.66, route)
+	if hurt == 0:
+		_play_clip(kind)
 	_text(body, "%s　%s" % [h.name, o.title], 32, GOLD)
 	for a in o.gains:
 		var g: float = o.gains[a]

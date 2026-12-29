@@ -4,7 +4,7 @@ extends RefCounted
 
 const VERSION := 2
 const PATH := "user://stable.save"
-const START_MONEY := 1700
+const START_MONEY := 2000
 const UPKEEP := 15          ## 每匹現役馬每週開銷（萬）
 const STUD_UPKEEP := 3      ## 每匹種馬、繁殖牝馬每週開銷
 const RIVALS := 40

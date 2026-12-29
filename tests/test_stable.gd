@@ -195,7 +195,7 @@ func _systems() -> void:
 	check(s.studs.has(h) and s.horses.size() == 1, "引退後留在牧場")
 	s.breed(s.sires()[0], h)
 	check(s.foals.size() == 1 and s.money < before and s.refuse_breed(s.sires()[0], h) != "", "配種，一年一次")
-	Stable.path = "user://sys_test.save"
+	Stable.path = "user://sys_test_%d.save" % OS.get_process_id()
 	s.save()
 	var u := Stable.load_file()
 	check(u.foals.size() == 1 and u.studs.size() == 1 and u.horses.size() == 1 and u.level_of.barn == 1 and u.foals[0].horse.cap == s.foals[0].horse.cap, "牧場資料存檔一致")

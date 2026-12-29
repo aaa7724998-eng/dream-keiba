@@ -5,7 +5,7 @@ extends RefCounted
 enum Cls { MAIDEN, ONE, TWO, OPEN, GRADED, G1 }
 const WEEKS := 48
 const NAMES := ["未勝利賽", "一勝級", "二勝級", "公開賽", "重賞", "G1"]
-const LEVEL := [41.0, 46.0, 50.5, 55.0, 60.0, 66.0]      ## 對手的平均實力
+const LEVEL := [40.0, 43.5, 47.5, 52.5, 58.0, 63.5]      ## 對手的平均實力
 const PURSE := [500, 800, 1200, 2000, 4000, 12000]       ## 第一名獎金（萬）
 const FEE := [0, 0, 5, 10, 40, 150]
 const CROWD := [0.1, 0.25, 0.35, 0.45, 0.65, 0.95]
