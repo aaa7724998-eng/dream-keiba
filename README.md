@@ -9,7 +9,7 @@
 
 - **M1 比賽核心**：完成。一萬場統計：跌倒約 185 場一次、連環撞倒約 1000 場一次、踉蹌約 24 場一次。
 - **M2 跑姿與特性外觀**：第一版完成，已接上美術端的馬、騎師與賽場。
-- **M3 轉播**：第一版完成。自動導播與慢動作重播、播報與解說（日語配音四級語氣，中文字幕）、人氣賠率、依賽事大小變化的觀眾、現場音效。觀眾外觀與音效為佔位素材。
+- **M3 轉播**：第一版完成。自動導播與慢動作重播、播報與解說（日語配音四級語氣，中文字幕）、人氣賠率、依賽事大小變化的觀眾、現場音效。賽前進場、賽後頒獎、四座賽場、時段與天氣使用美術端的成果；音效仍為佔位素材。
 
 用 Godot 4.5.1 開啟並執行即可看立體比賽。點上方號碼可跟拍一匹馬，「跑姿比較」可並排檢查步態。
 俯視除錯工具在 `game/view/race_viewer.tscn`。
@@ -40,7 +40,7 @@ godot --headless --path . -s tests/test_voice.gd        # 日語錄音與台詞�
 GODOT=/path/to/godot python3 tools/batch.py 1000        # 平衡與事故統計
 ```
 
-播報語音為 VOICEVOX:青山龍星，解說語音為 VOICEVOX:玄野武宏（[VOICEVOX](https://voicevox.hiroshiba.jp/)），發布時必須保留此標示。
-台詞在 `game/broadcast/talk_book.gd`，改了日文或馬名後照 `tools/voice/make_voice.py` 開頭的說明重錄。
+日語播報以 [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base)（Apache-2.0）產生，聲音為自行設計，不是真人。
+台詞在 `game/broadcast/talk_book.gd`，改了日文或馬名後照 [tools/voice/README.md](tools/voice/README.md) 重錄。
 
 字型 Noto Sans TC 採用 OFL 授權，見 `assets/NotoSansTC_OFL.txt`。

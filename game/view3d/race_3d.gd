@@ -3,6 +3,7 @@ extends Node3D
 
 ## [名稱, RaceCamera 的 kind]；第一個由導播決定
 const CAMS := [["導播", ""], ["側面", "side"], ["前方", "front"], ["空拍", "aerial"], ["騎師", "rider"], ["近拍", "close"], ["看台", "tv"]]
+const HOURS := [["時段：自動", -1.0], ["清晨", 6.5], ["白天", 13.0], ["黃昏", 17.3], ["夜間", 20.0]]
 const CROWDS := [0.1, 0.3, 0.65, 0.95]
 var rec: RaceRecording
 var motion: HorseMotion
@@ -13,6 +14,7 @@ var crowd: Crowd
 var rng := RandomNumberGenerator.new()
 var course_i := 0
 var weather := 0
+var hour_i := 0               ## 0 為依賽程
 var grade := 2
 var t := 0.0                  ## 比賽時間；負值為開賽前
 var air := 0.0                ## 轉播時間：實況時等於 t，重播期間繼續前進，供播報使用
@@ -25,7 +27,10 @@ var rank: Array = []
 var world: Node3D
 var rigs: Array[RaceHorse] = []
 var course: CourseVisual
-var stands: CrowdView
+var stands: CrowdShow
+var pre: PreRace              ## 賽前進場（美術端）
+var post: PostRace            ## 賽後頒獎（美術端）
+var _scene := ""              ## 目前由誰擺放馬匹：pre、post 或空白（比賽資料）
 var tags: Array[Label3D] = []
 var cam: Camera3D
 var eye: RaceCamera
@@ -76,6 +81,12 @@ func _ui() -> void:
 	l_replay = _label(top, 34)
 	l_replay.add_theme_color_override("font_color", Color("ffd84a"))
 	l_card = _label(top, 28)
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.03, 0.05, 0.08, 0.55)
+	back.set_corner_radius_all(8)
+	back.set_content_margin_all(10)
+	l_card.add_theme_stylebox_override("normal", back)
+	l_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var bot := VBoxContainer.new()
 	root.add_child(bot)
 	bot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16)
@@ -90,7 +101,7 @@ func _ui() -> void:
 	more.add_theme_constant_override("separation", 8)
 	more.visible = false
 	bot.add_child(more)
-	_row(more, [["course", "", _next_course], ["weather", "", _next_weather], ["grade", "", _next_grade], ["new", "新比賽", new_race]])
+	_row(more, [["course", "", _next_course], ["weather", "", _next_weather], ["hour", "", _next_hour], ["grade", "", _next_grade], ["new", "新比賽", new_race]])
 	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["lab", "跑姿比較", _open.bind("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
 	_row(bot, [["cam", "鏡頭：導播", _next_cam], ["rate", "1 倍", _next_rate], ["play", "暫停", _toggle], ["again", "跳過", _skip], ["more", "選單", func(): more.visible = not more.visible]])
 	l_perf = _label(more, 16)
@@ -149,6 +160,9 @@ func _next_course() -> void:
 func _next_weather() -> void:
 	weather = (weather + 1) % RaceSetup.WEATHER_NAMES.size()
 	new_race()
+func _next_hour() -> void:
+	hour_i = (hour_i + 1) % HOURS.size()
+	new_race()
 func _next_grade() -> void:
 	grade = (grade + 1) % 4
 	new_race()
@@ -171,6 +185,8 @@ func new_race() -> void:
 	var r := RaceSetup.random(rng, course_i)
 	r.set_weather(weather, rng)
 	r.crowd = CROWDS[grade]
+	if hour_i > 0:
+		r.hour = HOURS[hour_i][1]
 	HorseNames.assign(r, rng)
 	show_race(r)
 
@@ -180,6 +196,7 @@ func show_race(r: RaceSetup) -> void:
 	odds = Odds.new(r)
 	mine = -1
 	b.course.text = r.course.name
+	b.hour.text = HOURS[hour_i][0]
 	b.weather.text = RaceSetup.WEATHER_NAMES[r.weather]
 	b.grade.text = Odds.GRADES[Odds.grade(r)]
 	if world:
@@ -190,6 +207,8 @@ func show_race(r: RaceSetup) -> void:
 	world.add_child(course)
 	course.build(r.course, r.distance, rec.n)
 	course.set_weather(r.weather, 1.0, r.wetness, r.rail_wear)
+	course.set_wind(r.wind)
+	course.set_time(r.hour)
 	cam = Camera3D.new()
 	cam.far = 2600.0
 	cam.near = 0.1
@@ -231,12 +250,21 @@ func show_race(r: RaceSetup) -> void:
 		chips.append(q)
 	eye = RaceCamera.new(rec, course, rigs)
 	_plan()
-	stands = CrowdView.new()
+	stands = CrowdShow.new()
 	world.add_child(stands)
 	var colors := {}
+	var second := {}
 	for f in crowd.fans:
-		colors[f.horse] = rigs[f.horse].visual.jockey_mat.get_shader_parameter("silk")
-	stands.build(crowd, course, colors)
+		colors[f.horse] = rigs[f.horse].silk_a
+		second[f.horse] = rigs[f.horse].silk_b
+	stands.build(crowd, course, colors, second)
+	pre = PreRace.new()
+	world.add_child(pre)
+	pre.setup(course, rec, rigs)
+	post = PostRace.new()
+	world.add_child(post)
+	post.setup(course, rec, rigs)
+	_scene = ""
 	restart()
 
 func _plan() -> void:
@@ -316,11 +344,17 @@ func refresh(step: float, dt: float) -> void:
 	var c := rec.setup.course
 	var D := rec.setup.distance
 	var p := director.program[seg]
-	var kind: String = p.kind if cam_mode == 0 else CAMS[cam_mode][1]
+	var kind: String = p.kind if cam_mode == 0 or p.kind in ["pre", "post"] else CAMS[cam_mode][1]
 	var who: int = p.focus if cam_mode == 0 else mine
 	var target: int = who if who >= 0 else rank[0]
 	var t0 := Time.get_ticks_usec()
-	for i in rec.n:
+	var scene: String = kind if kind in ["pre", "post"] else ""
+	if scene != _scene:
+		_leave_scene()
+		_scene = scene
+	if scene != "":
+		_stage(pre if scene == "pre" else post, p.u + t - p.t0, step)
+	for i in (0 if scene != "" else rec.n):
 		var s := rec.sample(rec.s, i, now)
 		var la := rec.sample(rec.lat, i, now)
 		var h := rigs[i]
@@ -345,8 +379,9 @@ func refresh(step: float, dt: float) -> void:
 	if hide >= 0:
 		rigs[hide].jockey.visible = false
 	ms = lerpf(ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.05)
-	course.gate.set_race_time(t)
-	eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut)
+	if scene == "":
+		course.gate.set_race_time(t)
+		eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut)
 	_cut = false
 	course.update(step, cam, clampf(D - rec.sample(rec.s, target, now), -200.0, D))
 	stands.update(step, t)
@@ -382,9 +417,10 @@ func _hud() -> void:
 	l_replay.text = "重播"
 	b.again.text = "跳過" if t < -2.5 or p.replay else "重看"
 	var last := seg == director.program.size() - 1
-	l_card.visible = t < -2.5 or last
+	var photo: bool = last and t - p.t0 > 18.0 and t < p.t1      # 頒獎合照有自己的看板
+	l_card.visible = (t > -16.5 and t < -2.5) or (last and not photo)       # 看台與圍場時不擋畫面
 	if t < -2.5:
-		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [["晴", "陰", "小雨", "大雨", "霧", "強風", "雪"][r.weather], "夜賽" if r.course.night else "日間", rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
+		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [["晴", "陰", "小雨", "大雨", "霧", "強風", "雪"][r.weather], course.time_name(), rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
 	elif last:
 		var w := rec.times[rec.order[0]]
 		var rows := []
@@ -396,4 +432,22 @@ func _hud() -> void:
 		l_card.text = "比賽結果\n" + "\n".join(rows)
 	if more.visible:
 		b.voice.text = "語音：" + ("開" if voice.on else "關")
-		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s\n播報聲音 VOICEVOX:青山龍星　解說聲音 VOICEVOX:玄野武宏" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
+		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
+
+## 賽前、賽後的演出由美術端擺放馬匹並建議鏡頭
+func _stage(x: Node3D, u: float, dt: float) -> void:
+	x.apply(u, dt)
+	for l in tags:
+		l.visible = false
+	var c: Array = x.camera(u)
+	cam.fov = c[2]
+	cam.look_at_from_position(c[0], c[1])
+
+func _leave_scene() -> void:
+	if _scene == "post":
+		post.finish()
+	elif _scene == "pre":
+		course.paddock.set_grooms([])
+	course.gate.visible = true
+	for i in rec.n:
+		rigs[i].visual.reset()

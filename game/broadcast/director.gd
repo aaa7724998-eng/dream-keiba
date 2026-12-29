@@ -2,8 +2,9 @@ class_name Director
 extends RefCounted
 ## 導播：比賽已經算完，所以能預先排好整場的鏡頭，事件發生前就切過去。
 ## 輸出 program：[{t0, t1, rate, kind, focus, replay, tag}]，依序播放。kind 的取景在 RaceCamera。
+## kind 為 pre、post 時由美術端的 PreRace、PostRace 演出，u 是該段從第幾秒開始
 
-const INTRO := 12.0
+const INTRO := 26.0
 const STEP := 0.1
 const MIN_SHOT := 1.4
 ## 事件：[優先度, 提前秒數, 停留秒數]
@@ -18,6 +19,7 @@ var odds: Odds
 var mine := -1
 var program: Array[Dictionary] = []
 var live_end := 0.0               ## 實況結束、開始重播的時間
+var post_air := 0.0               ## 賽後演出開始時的轉播時間
 var _shots: Array[Dictionary] = []
 var _paint := PackedInt32Array()
 
@@ -42,19 +44,21 @@ func time_at(rem: float) -> float:
 				return f * rec.dt
 	return rec.length()
 
-func _shot(a: float, b: float, kind: String, focus: int, tag := "") -> void:
-	_shots.append({"kind": kind, "focus": focus, "tag": tag})
+func _shot(a: float, b: float, kind: String, focus: int, tag := "", u := 0.0) -> void:
+	_shots.append({"kind": kind, "focus": focus, "tag": tag, "u": u})
 	for k in range(maxi(0, int(round((a + INTRO) / STEP))), mini(_paint.size(), int(round((b + INTRO) / STEP)))):
 		_paint[k] = _shots.size() - 1
 
 func _base(win: int) -> void:
 	var c := rec.setup.course
 	var fav := odds.by_rank[0]
-	var second := mine if mine >= 0 and mine != fav else odds.by_rank[1]
+	var star := mine if mine >= 0 else fav
 	_shot(-INTRO, live_end + 1.0, "front", -1)
-	_shot(-INTRO, -8.5, "crowd", -1)
-	_shot(-8.5, -5.5, "gate_face", fav, "fav")
-	_shot(-5.5, -2.5, "gate_face", second, "mine" if second == mine else "")
+	_shot(-INTRO, -22.5, "crowd", -1)
+	_shot(-22.5, -16.5, "pre", -1, "", 1.0)      # 圍場
+	_shot(-16.5, -10.5, "pre", -1, "", 17.6)     # 看台前慢跑
+	_shot(-10.5, -5.0, "pre", -1, "", 37.0)      # 最後幾匹入閘
+	_shot(-5.0, -2.5, "gate_face", star, "mine" if star == mine else "fav")
 	_shot(-2.5, 4.2, "gate", -1)
 	var turn := time_at(c.home + 130.0)
 	var home := time_at(c.home - 40.0)
@@ -62,7 +66,9 @@ func _base(win: int) -> void:
 	var line := time_at(45.0)
 	var t := 4.2
 	var k := 0
-	var cycle := ["side", "front", "close", "aerial", "rear", "side", "close", "rider"]
+	# 霧天看不到遠處，只用近的鏡頭
+	var fog := rec.setup.weather == RaceSetup.Weather.FOG
+	var cycle := ["side", "front", "close", "side", "front", "side", "close", "rider"] if fog else ["side", "front", "close", "aerial", "rear", "side", "close", "rider"]
 	while t < turn - 2.0:
 		var kind: String = cycle[k % cycle.size()]
 		var span := 4.0 if kind in ["close", "rider", "rear"] else 6.0
@@ -78,7 +84,7 @@ func _base(win: int) -> void:
 		t += span
 		k += 1
 	_shot(turn, home, "front", -1)
-	_shot(home, r200, "tv", -1)
+	_shot(home, r200, "front" if fog else "tv", -1)
 	# 自己的馬還有機會時，直線多給一個特寫
 	if mine >= 0 and r200 - home > 6.0:
 		var m := (home + r200) * 0.5
@@ -155,7 +161,7 @@ func _collect() -> void:
 			out.append(x)
 	for x in out:
 		var s := _shots[x[2]]
-		program.append({"t0": x[0] * STEP - INTRO, "t1": x[1] * STEP - INTRO, "rate": 1.0, "kind": s.kind, "focus": s.focus, "replay": false, "tag": s.tag})
+		program.append({"t0": x[0] * STEP - INTRO, "t1": x[1] * STEP - INTRO, "rate": 1.0, "kind": s.kind, "focus": s.focus, "replay": false, "tag": s.tag, "u": s.u})
 	program[-1].t1 = live_end
 
 func _replays(win: int) -> void:
@@ -170,10 +176,14 @@ func _replays(win: int) -> void:
 	var third: int = rec.finish_order[mini(2, rec.finish_order.size() - 1)]
 	var w := rec.times[win]
 	_replay(w - 2.0, clampf(rec.times[third] + 0.3, w + 0.5, w + 1.6), 0.3, "line", -1, "finish")
-	program.append({"t0": live_end, "t1": rec.length() - 0.02, "rate": 1.0, "kind": "close", "focus": win, "replay": false, "tag": "winner"})
+	post_air = live_end
+	for p in program:
+		if p.replay:
+			post_air += (p.t1 - p.t0) / p.rate
+	program.append({"t0": live_end, "t1": live_end + PostRace.LENGTH, "rate": 1.0, "kind": "post", "focus": win, "replay": false, "tag": "winner", "u": 0.0})
 
 func _replay(a: float, b: float, rate: float, kind: String, focus: int, tag: String) -> void:
-	program.append({"t0": a, "t1": b, "rate": rate, "kind": kind, "focus": focus, "replay": true, "tag": tag})
+	program.append({"t0": a, "t1": b, "rate": rate, "kind": kind, "focus": focus, "replay": true, "tag": tag, "u": 0.0})
 
 ## 事件發生的瞬間，實況或重播是否有鏡頭拍著這匹馬
 func covers(e: Dictionary) -> bool:

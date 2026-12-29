@@ -26,7 +26,7 @@ func _init(r: RaceRecording, o: Odds, d: Director) -> void:
 	_events(d)
 	_running(d)
 	_straight(d)
-	_after()
+	_after(d)
 	_schedule(d.live_end)
 
 ## 指定的馬還在正常跑
@@ -51,16 +51,21 @@ func _say(t: float, p: float, ttl: float, opts: Array, heat := 0.3) -> void:
 func _before() -> void:
 	var r := rec.setup
 	var g := Odds.grade(r)
-	_say(-11.8, 90, 3, [["open", {"course": Course.LIST.find_custom(func(c): return c.name == r.course.name), "surf": int(r.course.surface), "dist": int(r.distance), "grade": g, "n": rec.n}]], 0.3 + g * 0.1)
+	_say(-25.6, 90, 3, [["open", {"course": Course.LIST.find_custom(func(c): return c.name == r.course.name), "surf": int(r.course.surface), "dist": int(r.distance), "grade": g, "n": rec.n}]], 0.3 + g * 0.1)
 	var f := odds.by_rank[0]
 	var x := {"a": f, "o": clampi(int(odds.odds[f]), 1, 30), "odds": "%.1f" % odds.odds[f]}
-	_say(-7.0, 85, 3, [["fav1", x], ["fav2", x]], 0.35)
+	_say(-21.6, 84, 3, [["paddock", {}]], 0.2)
+	_say(-18.8, 85, 3, [["fav1", x], ["fav2", x]], 0.35)
 	if mine >= 0 and mine != f:
-		_say(-4.6, 86, 1.5, [["mine_fav", {"a": mine, "p": odds.rank[mine]}]], 0.35)
-	elif r.wetness > 0.3:
-		_say(-4.6, 80, 1.0, [["wet", {}]], 0.2)
+		_say(-13.2, 86, 2, [["mine_fav", {"a": mine, "p": odds.rank[mine]}]], 0.35)
 	else:
-		_say(-4.6, 80, 1.5, [["fav_2nd", {"a": odds.by_rank[1]}]], 0.3)
+		_say(-13.2, 80, 2, [["fav_2nd", {"a": odds.by_rank[1]}]], 0.3)
+	_say(-16.0, 83, 2, [["canter", {}]], 0.45)
+	_say(-10.4, 82, 2, [["loading", {}]], 0.3)
+	var W := RaceSetup.Weather
+	var note := "fog" if r.weather == W.FOG else ("snow" if r.weather == W.SNOW else ("wet" if r.wetness > 0.3 else ("head_wind" if r.wind < -4.0 else ("tail_wind" if r.wind > 4.0 else ""))))
+	if note != "":
+		_say(-7.8, 81, 1.5, [[note, {}]], 0.2)
 	_say(-2.3, 88, 1.0, [["loaded", {}]], 0.4)
 	_say(0.15, 95, 1.5, [["start1", {}], ["start2", {}]], 0.7)
 
@@ -190,7 +195,7 @@ func _closer(t: float, o: Array) -> int:
 			best = o[k]
 	return best
 
-func _after() -> void:
+func _after(d: Director) -> void:
 	var f := rec.finish_order
 	var w := f[0]
 	var t := rec.times[w]
@@ -215,6 +220,8 @@ func _after() -> void:
 	var fav := odds.by_rank[0]
 	if fav != w and (f.find(fav) > 2 or f.find(fav) < 0):
 		_say(t + 7.2, 68, 90, [[why_lost(fav), {"a": fav}]], 0.25)
+	_say(d.post_air + 0.6, 97, 6, [["lap", {"a": w}]], 0.6)
+	_say(d.post_air + 18.6, 97, 8, [["award", {}]], 0.6)
 	for e in rec.events:
 		if e.type == "demoted":
 			_say(t + 7.0, 96, 90, [["demoted", {"a": e.a, "b": e.b}]], 0.4)

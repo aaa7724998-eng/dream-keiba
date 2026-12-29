@@ -10,6 +10,7 @@ var distance := 1600.0
 var race_seed := 1
 var entries: Array[RaceEntry] = []
 var weather := Weather.CLEAR
+var hour := 14.0         ## 開賽時刻 0 到 24，只影響光線
 var wetness := 0.0       ## 場地濕度 0 到 1
 var rail_wear := 0.0     ## 內側損耗 0 到 1
 var crowd := 0.3         ## 觀眾密度 0 到 1
@@ -20,6 +21,7 @@ static func random(rng: RandomNumberGenerator, course_i := -1) -> RaceSetup:
 	r.course = Course.load_index(course_i if course_i >= 0 else rng.randi() % Course.LIST.size())
 	r.distance = r.course.dists[rng.randi() % r.course.dists.size()]
 	r.race_seed = rng.randi()
+	r.hour = r.course.pick_hour(r.race_seed)
 	r.set_weather([0, 0, 0, 1, 1, 2, 3, 4, 5, 6][rng.randi() % 10], rng)
 	r.rail_wear = rng.randf()
 	r.crowd = [0.1, 0.3, 0.3, 0.65, 0.95][rng.randi() % 5]

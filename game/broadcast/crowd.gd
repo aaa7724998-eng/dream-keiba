@@ -1,6 +1,6 @@
 class_name Crowd
 extends RefCounted
-## 觀眾：人數、隨賽況變化的情緒、應援哪些馬。外觀由 CrowdView（之後由美術端）負責。
+## 觀眾：人數、隨賽況變化的情緒、應援哪些馬。外觀由美術端的 CrowdShow 負責。
 
 enum Mood { CALM, EXPECT, TENSE, CHEER, STUNNED, GASP }
 const MOOD_NAMES := ["平靜", "期待", "緊張", "歡呼", "錯愕", "驚呼"]
