@@ -95,7 +95,7 @@ var _head := -1
 var _hands: Array[int] = []
 var goggles := false              ## 護目鏡：true 戴上（雨雪、泥地），false 推到帽上
 var smile := 0.0                  ## 騎師的笑容 0 到 1
-var _goggles := false; var _smile := 0.0; var _tail := false
+var _goggles := false; var _smile := 0.0; var _tail := false; var _blink_t := 0.0; var _look := Vector4.ZERO
 var outline_mat: ShaderMaterial; var horse_outline: ShaderMaterial
 var _dirt := -1.0
 static var _rein_mesh: BoxMesh
@@ -109,7 +109,7 @@ func _ready() -> void:
 	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader")
 	outline_mat = ShaderMaterial.new(); outline_mat.shader = load(dir + "/jockey_outline.gdshader"); jockey_mat.next_pass = outline_mat
 	var h := _part(dir + "/horse.glb", horse_mat); var j := _part(dir + "/jockey.glb", jockey_mat)
-	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]
+	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]; set_hair(0, 2, 0)
 	var wa: Animation = j[1].get_animation("ride_wave"); _arm_tracks.clear()
 	for i in wa.get_track_count():
 		var tp := str(wa.track_get_path(i)); if tp.get_slice(":", 1) in ["UpperArm.R", "ForeArm.R", "Hand.R"] and not _arm_tracks.has(tp): _arm_tracks.append(tp)
@@ -131,17 +131,34 @@ func set_silks(number: int, cloth: Color, a: Color, b: Color, cap: Color, patter
 	horse_mat.set_shader_parameter("number", number); horse_mat.set_shader_parameter("cloth", cloth)
 	for p in [["silk", a], ["silk2", b], ["cap", cap], ["pattern", pattern], ["sleeve_stripe", sleeve_stripe]]: _jm(p[0], p[1])
 
-const HAIR := [Color(.050,.042,.065), Color(.17,.085,.050), Color(.36,.20,.10), Color(.86,.62,.30), Color(.74,.76,.86), Color(.46,.075,.060), Color(.10,.16,.40), Color(.80,.45,.52), Color(.20,.42,.44), Color(.34,.24,.52)]
-const IRIS := [Color(.52,.24,.08), Color(.10,.36,.80), Color(.12,.55,.34), Color(.80,.48,.08), Color(.46,.22,.72), Color(.78,.13,.16), Color(.14,.55,.62)]
-## 騎師長相由種子決定（二次元畫風）：性別、膚色、髮色、瞳色、眉毛、髮型。female 可指定 0 男、1 女，-1 由種子決定
+## 髮色與瞳色各有主色和第二色（髮尾、虹膜下半），主色壓低彩度，讓騎手服當畫面最鮮豔的顏色
+const HAIR := [[Color(.13,.12,.18), Color(.27,.30,.47)], [Color(.29,.19,.17), Color(.52,.34,.28)], [Color(.47,.30,.22), Color(.74,.50,.34)], [Color(.86,.72,.49), Color(.96,.88,.72)], [Color(.76,.78,.85), Color(.54,.62,.80)], [Color(.47,.17,.20), Color(.78,.37,.35)], [Color(.17,.23,.39), Color(.38,.55,.76)], [Color(.84,.61,.65), Color(.96,.82,.80)], [Color(.23,.40,.45), Color(.52,.73,.71)], [Color(.49,.43,.64), Color(.75,.67,.86)]]
+const IRIS := [[Color(.62,.30,.10), Color(.98,.76,.36)], [Color(.12,.32,.78), Color(.46,.84,.96)], [Color(.07,.42,.36), Color(.64,.88,.46)], [Color(.72,.40,.08), Color(1.0,.86,.42)], [Color(.38,.20,.68), Color(.90,.62,.90)], [Color(.62,.10,.18), Color(1.0,.58,.44)], [Color(.10,.44,.56), Color(.56,.92,.84)], [Color(.44,.20,.46), Color(.98,.70,.46)]]
+## 騎師長相由種子決定（二次元畫風）：性別、臉型、眼型、膚色、髮色、瞳色、眉毛、髮型。female 可指定 0 男、1 女，-1 由種子決定
 func set_face(seed_: int, female := -1) -> void:
 	var r := RandomNumberGenerator.new(); r.seed = seed_; var f: bool = r.randf() < .5; if female >= 0: f = female == 1
-	var hair: Color = HAIR[r.randi() % HAIR.size()] if r.randf() < .75 else HAIR[r.randi() % 4]; _tail = f and r.randf() < .8
-	for p in [["female", float(f)], ["skin", Color(1.0, .90, .84).lerp(Color(.92, .70, .57), pow(r.randf(), 3.0))], ["hair", hair], ["iris", IRIS[r.randi() % IRIS.size()]], ["brow", r.randf()], ["long_hair", _tail], ["side_hair", f or r.randf() < .2], ["side_part", r.randf() < .5]]: _jm(p[0], p[1])
+	var hair: Array = HAIR[r.randi() % HAIR.size()] if r.randf() < .75 else HAIR[r.randi() % 4]; var eye: Array = IRIS[r.randi() % IRIS.size()]
+	# 男生短髮為主、偶有束髮；女生一半綁起來、一半放下
+	var tail := 0; var back := 1
+	if f: tail = [0, 0, 0, 1, 1, 2, 3][r.randi() % 7]; back = 1 if tail else 2 + r.randi() % 2
+	elif r.randf() < .15: tail = 1
+	_blink_t = r.randf() * 4.0
+	for p in [["female", float(f)], ["skin", Color(1.0, .90, .84).lerp(Color(.92, .70, .57), pow(r.randf(), 3.0))], ["hair", hair[0]], ["hair2", hair[1]], ["iris", eye[0]], ["iris2", eye[1]], ["brow", r.randf()], ["jaw", r.randf() * .30 if f else .60 + r.randf() * .40], ["tilt", r.randf_range(-1.0, .7) if f else r.randf_range(-.2, 1.0)], ["side_hair", f]]: _jm(p[0], p[1])
+	set_hair(r.randi() % 4, back, tail)
+## 髮型：bangs 0 中央一束 1 旁分 2 中分 3 交錯；back 1 短髮 2 及肩 3 鮑伯；tail 0 無 1 馬尾 2 雙馬尾 3 辮子（綁髮請配 back 1）
+func set_hair(bangs: int, back: int, tail: int) -> void:
+	_tail = tail > 0
+	for m: MeshInstance3D in jockey_skel.find_children("*", "MeshInstance3D", true, false): m.visible = m.name in ["Body", "Bangs%d" % bangs, "Back%d" % back, "Tail%d" % tail]
+## 表情：眉、眼、口分開控制再疊加。拚搏時壓眉瞇眼，力竭時張口喘氣冒汗，平時每幾秒眨一次眼。只在近到有描邊時更新
+func _express(delta: float) -> void:
+	_blink_t = fposmod(_blink_t + delta, 4.0); var tired := smoothstep(.55, .95, fatigue)
+	var e := Vector4(smoothstep(.30, .85, effort) * (1.0 - .6 * tired) * (1.0 - smile), tired * (1.0 - smile), smoothstep(.45, .90, fatigue) * (1.0 - .5 * smile), 1.0 - minf(absf(_blink_t - .10) / .09, 1.0))
+	for k in 4:
+		if absf(e[k] - _look[k]) > .02: _look[k] = e[k]; jockey_mat.set_shader_parameter(["grit", "pant", "sweat", "blink"][k], e[k])
 ## 本體與描邊共用的參數
 func _jm(n: String, v: Variant) -> void:
 	jockey_mat.set_shader_parameter(n, v)
-	if n in ["skin", "hair", "silk", "cap", "goggles", "long_hair", "side_hair", "side_part", "sway"]: outline_mat.set_shader_parameter(n, v)
+	if n in ["skin", "hair", "silk", "cap", "goggles", "side_hair", "sway", "female", "jaw"]: outline_mat.set_shader_parameter(n, v)
 
 ## 位移由玩法端控制；若玩法端只給速度，可用這個推進相位。
 func advance_phase(delta: float) -> void:
@@ -274,6 +291,7 @@ func refresh(delta: float) -> void:
 	if goggles != _goggles: _goggles = goggles; _jm("goggles", goggles)
 	if _tail: _jm("sway", sin((stride_phase - .2) * TAU) * _w.j_walk * lerpf(.35, 1.0, _w.j_canter))
 	if absf(smile - _smile) > .01: _smile = smile; jockey_mat.set_shader_parameter("smile", smile)
+	if _line: _express(delta)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "trot", "canter", "gallop"]:      # 上層完全蓋住時不必更新下層
 		if _w[s] > 0.0 and (s == "gallop" or _w.gallop < 1.0): _ht["parameters/seek_%s/seek_request" % s] = t

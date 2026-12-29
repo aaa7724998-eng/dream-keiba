@@ -249,11 +249,24 @@ func _sky() -> void:
 	cam.free()
 
 ## 近看細節：面數、臉部零件齊全、長相隨種子固定且各不相同、護目鏡依場合
+func _tris(sk: Node) -> int:
+	var t := 0
+	for mi: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false):
+		if mi.visible: t += mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3
+	return t
 func _face() -> void:
 	var v := HorseVisual.new(); root.add_child(v); var n := {}; var parts := {}
 	for k in [["馬", v.horse_skel], ["騎師", v.jockey_skel]]:
-		var m: Mesh = (k[1].find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh; var a := m.surface_get_arrays(0); n[k[0]] = a[Mesh.ARRAY_INDEX].size() / 3; parts[k[0]] = {}
-		for c: Color in a[Mesh.ARRAY_COLOR]: parts[k[0]][int(c.r * 25.5 + .5)] = true
+		n[k[0]] = 0; parts[k[0]] = {}
+		for mi: MeshInstance3D in k[1].find_children("*", "MeshInstance3D", true, false):
+			var a := mi.mesh.surface_get_arrays(0)
+			for c: Color in a[Mesh.ARRAY_COLOR]: parts[k[0]][int(c.r * 25.5 + .5)] = true
+	# 每一種髮型組合：畫得出來、面數在預算內、只開一款瀏海與一款側後髮
+	n["馬"] = _tris(v.horse_skel); var neat := true
+	for b in 4:
+		for bt in [[1, 0], [2, 0], [3, 0], [1, 1], [1, 2], [1, 3]]:
+			v.set_hair(b, bt[0], bt[1]); n["騎師"] = maxi(n["騎師"], _tris(v.jockey_skel)); var on := v.jockey_skel.find_children("*", "MeshInstance3D", true, false).filter(func(x): return x.visible).size(); neat = neat and on == (4 if bt[1] else 3)
+	check(neat, "24 種髮型組合各只開需要的網格")
 	check(n["馬"] <= 8500 and n["騎師"] <= 14000, "近看面數：馬 %d、騎師 %d" % [n["馬"], n["騎師"]])
 	check(parts["馬"].keys().all(func(x): return x <= 8) and parts["馬"].has(8) and parts["馬"].has(3) and (range(0, 26)).all(func(x): return parts["騎師"].has(x)), "眼、銜鐵、臉、瀏海、頭髮、馬尾、護目鏡、衣飾都在")
 	var cam := Camera3D.new(); root.add_child(cam); cam.current = true; cam.position = Vector3(0, 1.5, 6); v.refresh(.02); var near_on := v.jockey_mat.next_pass != null and v.horse_mat.next_pass != null; cam.position.z = 80; v.refresh(.02); check(near_on and v.jockey_mat.next_pass == null and v.horse_mat.next_pass == null, "描邊只在近處畫"); cam.free()
