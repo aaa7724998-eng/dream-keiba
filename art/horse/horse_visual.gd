@@ -6,7 +6,7 @@ extends Node3D
 enum Gait { STAND, WALK, TROT, CANTER, GALLOP, STUMBLE, FALL, DOWN, RISE, JUMP, START }
 enum Lead { LEFT, RIGHT }
 enum Fall { FORWARD, SIDE }
-enum Jockey { CRUISE, PUSH, WHIP, RESTRAIN, UNSEATED, CELEBRATE }
+enum Jockey { CRUISE, PUSH, WHIP, RESTRAIN, UNSEATED, CELEBRATE, WAVE, SALUTE }      ## WAVE 揮手、SALUTE 扶帽致意：任何步態都可用
 
 const WALK_STRIDE := 1.75
 const TROT_STRIDE := 2.9          ## 快步約 3 到 5 m/s
@@ -54,7 +54,9 @@ var horse_skel: Skeleton3D
 var jockey_skel: Skeleton3D
 var _ht: AnimationTree
 var _jt: AnimationTree
-var _w := {walk = 0.0, trot = 0.0, canter = 0.0, gallop = 0.0, j_trot = 0.0, j_canter = 0.0, lead = 0.0, j_walk = 0.0, cruise = 0.0, push = 0.0, whip = 0.0, restrain = 0.0, celebrate = 0.0}
+var _w := {walk = 0.0, trot = 0.0, canter = 0.0, gallop = 0.0, j_trot = 0.0, j_canter = 0.0, lead = 0.0, j_walk = 0.0, cruise = 0.0, push = 0.0, whip = 0.0, restrain = 0.0, celebrate = 0.0, tall = 0.0, wave = 0.0, tip = 0.0}
+var _wave_t := 0.0
+var _whip_on := true
 var _style := 0.0                 ## 個性與狀態的疊加量；特殊動作期間淡出
 var _sweat := -1.0
 var _breath := 0.0
@@ -72,6 +74,7 @@ var _un_t := 0.0
 var _un_xf := Transform3D.IDENTITY
 var _un_speed := 0.0
 var _jockey_root: Node3D
+var _arm_tracks: Array[String] = []
 var _reins: Array[MeshInstance3D] = []
 var _head := -1
 var _hands: Array[int] = []
@@ -86,6 +89,9 @@ func _ready() -> void:
 	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader")
 	var h := _part(dir + "/horse.glb", horse_mat); var j := _part(dir + "/jockey.glb", jockey_mat)
 	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]
+	var wa: Animation = j[1].get_animation("ride_wave"); _arm_tracks.clear()
+	for i in wa.get_track_count():
+		var tp := str(wa.track_get_path(i)); if tp.get_slice(":", 1) in ["UpperArm.R", "ForeArm.R", "Hand.R"] and not _arm_tracks.has(tp): _arm_tracks.append(tp)
 	_ht = _tree(h[1], _horse_graph()); _jt = _tree(j[1], _jockey_graph())
 	_head = horse_skel.find_bone("Head"); _hands = [jockey_skel.find_bone("Hand.L"), jockey_skel.find_bone("Hand.R")]
 	if not _rein_mesh:
@@ -129,7 +135,7 @@ static func jump_approach(distance: float, phase: float, stride: float) -> Dicti
 
 ## 騎師回到馬背、清除進行中的動作。換場或把重播往回拉時呼叫。
 func reset() -> void:
-	_unseated = false; jockey_mat.set_shader_parameter("whip", true); _jockey_root.top_level = false; _jockey_root.transform = Transform3D.IDENTITY
+	_unseated = false; _whip_on = true; jockey_mat.set_shader_parameter("whip", true); _jockey_root.top_level = false; _jockey_root.transform = Transform3D.IDENTITY
 	_lock = 99.0; _start_d = 0.0; _act_t = 0.0; _gait_prev = gait; _phase_prev = stride_phase
 	for n in _run: _run[n] = 0.0
 	_snap()
@@ -218,6 +224,10 @@ func refresh(delta: float) -> void:
 	var tr := gait == Gait.TROT or gait == Gait.CANTER or run; var ca := gait == Gait.CANTER or run; _to("walk", moving, k); _to("trot", tr, k); _to("canter", ca, k); _to("gallop", run, k); _to("j_trot", tr, k); _to("j_canter", ca, k); _to("j_walk", moving, k); _to("cruise", run, k)
 	_to("push", jockey == Jockey.PUSH, k); _to("whip", jockey == Jockey.WHIP, k); _to("restrain", jockey == Jockey.RESTRAIN, k)
 	_to("celebrate", jockey == Jockey.CELEBRATE, k)
+	var wv := jockey == Jockey.WAVE or jockey == Jockey.SALUTE; _to("wave", wv, k); _to("tip", jockey == Jockey.SALUTE, k); _w.tall = _w.wave * _w.j_canter
+	if wv: _wave_t = fposmod(_wave_t + delta, CLIP)
+	elif _w.wave == 0.0: _wave_t = 0.0
+	if not _unseated and _whip_on == wv: _whip_on = not wv; jockey_mat.set_shader_parameter("whip", _whip_on)
 	_change_lead(run or gait == Gait.CANTER)
 	var t := fposmod(stride_phase, 1.0) * CLIP
 	for s in ["walk", "trot", "canter", "gallop"]:      # 上層完全蓋住時不必更新下層
@@ -235,6 +245,11 @@ func refresh(delta: float) -> void:
 		for s in ["walk", "trot", "canter"]: _jt["parameters/seek_%s/seek_request" % s] = t
 	_jt["parameters/seek_ride/seek_request"] = t
 	for n in ["j_walk", "j_trot", "j_canter", "cruise", "push", "whip", "restrain", "celebrate"]: _jt["parameters/%s/blend_amount" % n] = _w[n]
+	_jt["parameters/tall/blend_amount"] = _w.tall; _jt["parameters/wave/blend_amount"] = _w.wave
+	if _w.tall > 0.0: _jt["parameters/seek_tall/seek_request"] = t
+	if _w.wave > 0.0:
+		_jt["parameters/tip/blend_amount"] = _w.tip
+		for s in ["wave", "tip"]: _jt["parameters/seek_%s/seek_request" % s] = _wave_t
 	_jt.advance(delta)
 	var r := Vector3(0, 0, lean * LEAN_MAX * free + tired * .032 * sin((stride_phase - .15) * TAU))
 	horse_skel.rotation = r; jockey_skel.rotation = Vector3.ZERO if _unseated else r
@@ -277,8 +292,8 @@ func _update_reins() -> void:
 	for i in 2:
 		var a := hd * (BIT * Vector3(1 - 2 * i, 1, 1)); var hp := jockey_skel.transform * jockey_skel.get_bone_global_pose(_hands[i])
 		var b := hp * Vector3(0, -0.045, 0.0)
-		if i == 1 and _w.whip + _w.celebrate > 0.0:   # 揮鞭或舉手慶祝時，兩條韁繩都交到左手
-			var lh := jockey_skel.transform * jockey_skel.get_bone_global_pose(_hands[0]); b = b.lerp(lh * Vector3(-0.03, -0.045, 0.0), minf((_w.whip + _w.celebrate) * 2.0, 1.0))
+		if i == 1 and _w.whip + _w.celebrate + _w.wave > 0.0:   # 揮鞭或舉手慶祝時，兩條韁繩都交到左手
+			var lh := jockey_skel.transform * jockey_skel.get_bone_global_pose(_hands[0]); b = b.lerp(lh * Vector3(-0.03, -0.045, 0.0), minf((_w.whip + _w.celebrate + _w.wave) * 2.0, 1.0))
 		var d := b - a
 		_reins[i].transform = Transform3D(Basis.looking_at(d, Vector3.UP) * Basis.from_scale(Vector3(1, 1, d.length())), (a + b) * 0.5)
 
@@ -333,7 +348,12 @@ func _jockey_graph() -> AnimationNodeBlendTree:
 	for n in ["cruise", "push", "whip", "restrain", "celebrate"]: g.add_node("c_" + n, _anim("ride_" + n))
 	_chain(g, [["c_cruise"], ["push", "c_push"], ["whip", "c_whip"], ["restrain", "c_restrain"], ["celebrate", "c_celebrate"]])
 	_un_node = _anim("unseat_L"); g.add_node("c_unseat", _un_node); 
-	for n in ["stumble", "jump", "start"]: g.add_node("c_" + n, _anim("ride_" + n))
-	for q in [["seek_walk", "c_walk"], ["seek_trot", "c_trot"], ["seek_canter", "c_canter"], ["seek_ride", "celebrate"], ["seek_stumble", "c_stumble"], ["seek_jump", "c_jump"], ["seek_start", "c_start"], ["seek_unseat", "c_unseat"]]: g.add_node(q[0], AnimationNodeTimeSeek.new()); g.connect_node(q[0], 0, q[1])
-	_chain(g, [["idle"], ["j_walk", "seek_walk"], ["j_trot", "seek_trot"], ["j_canter", "seek_canter"], ["cruise", "seek_ride"], ["j_stumble", "seek_stumble"], ["j_jump", "seek_jump"], ["j_start", "seek_start"], ["unseat", "seek_unseat"]])
-	g.connect_node("output", 0, "unseat"); return g
+	for n in ["stumble", "jump", "start", "tall", "wave", "tip"]: g.add_node("c_" + n, _anim("ride_" + n))
+	for q in [["seek_walk", "c_walk"], ["seek_trot", "c_trot"], ["seek_canter", "c_canter"], ["seek_ride", "celebrate"], ["seek_stumble", "c_stumble"], ["seek_jump", "c_jump"], ["seek_start", "c_start"], ["seek_unseat", "c_unseat"], ["seek_tall", "c_tall"], ["seek_wave", "c_wave"], ["seek_tip", "c_tip"]]: g.add_node(q[0], AnimationNodeTimeSeek.new()); g.connect_node(q[0], 0, q[1])
+	_chain(g, [["idle"], ["j_walk", "seek_walk"], ["j_trot", "seek_trot"], ["j_canter", "seek_canter"], ["tall", "seek_tall"], ["cruise", "seek_ride"], ["j_stumble", "seek_stumble"], ["j_jump", "seek_jump"], ["j_start", "seek_start"], ["unseat", "seek_unseat"]])
+	# 揮手與致意只換右手臂，身體仍跟著原本的步態
+	g.add_node("tip", AnimationNodeBlend2.new()); g.connect_node("tip", 0, "seek_wave"); g.connect_node("tip", 1, "seek_tip")
+	var w := AnimationNodeBlend2.new(); w.filter_enabled = true
+	for a: String in _arm_tracks: w.set_filter_path(NodePath(a), true)
+	g.add_node("wave", w); g.connect_node("wave", 0, "unseat"); g.connect_node("wave", 1, "tip")
+	g.connect_node("output", 0, "wave"); return g

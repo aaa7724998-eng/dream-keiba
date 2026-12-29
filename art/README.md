@@ -147,6 +147,21 @@ var c := pre.camera(u)        # 建議鏡頭 [位置, 注視點, 視角]，也�
 
 - 閘後繞圈時蹄子最多滑 15 cm，直走小於 1 cm；停進閘位收腿時會滑約 40 cm，被隔板擋住。閘門只在入閘段顯示，因為有些距離的閘門就在看台前。
 
+## 賽後
+
+`PostRace`（`course/post_race.gd`）演出 30 秒：冠軍在看台前慢跑揮手 9 秒 → 走向看台扶帽致意 9 秒 → 頒獎合照 12 秒。冠軍取自 `rec.finish_order[0]`，看板上的馬名、賽場、距離與時間都來自同一份錄製。
+
+```gdscript
+var post := PostRace.new(); add_child(post); post.setup(course, rec, horses)   # 換場時重新 setup
+post.apply(u, dt)            # u 從 0 到 PostRace.LENGTH，可任意跳轉；這段期間不要呼叫 RaceHorse.apply()
+var c := post.camera(u)      # [位置, 注視點, 視角]
+post.finish()                # 離開時呼叫，其他馬會重新出現
+```
+
+- 新騎師姿勢：`jockey = WAVE`（揮手）與 `SALUTE`（扶帽再外揮）。只換右手臂，所有步態都能用，馬鞭會自動收起。
+- 致意段停步收腿時蹄子會滑約 40 cm，建議鏡頭在那一刻切到騎師近景；自己拍的話請避開馬腳。
+- 合照的觀眾布條與歡呼照舊由 `CrowdShow` 或 `set_mood(CHEER)` 控制。
+
 ## 四座賽場的外觀
 
 - 由 `course_scenery.gd` 依 `Course.name` 自動套用，玩法端不需改程式：翠原（丘陵與湖）、港灣（海、貨櫃碼頭、大橋、椰子樹、帆布屋頂）、嶺山（雪峰、紅葉、纜車、木造屋頂）、星夜（高樓、摩天輪、電波塔、高架車流、霓虹屋簷）。

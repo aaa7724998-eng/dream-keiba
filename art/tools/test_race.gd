@@ -16,6 +16,7 @@ func _init() -> void:
 	if a.is_empty() or "leave" in a: _leave()
 	if a.is_empty() or "show" in a: _show()
 	if a.is_empty() or "pre" in a: _pre()
+	if a.is_empty() or "post" in a: _post()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -173,3 +174,28 @@ func _pre() -> void:
 		check(gap > .85 and slip < .17 and off < .02 and not through and back < .01, "%s 進場 %d 匹：馬身中線最近 %.2f m（%.1f 秒），轉彎入閘滑動 %.0f mm，終點誤差 %.3f m，倒轉誤差 %.3f m" % [rec.setup.course.name, rec.n, gap, at, slip * 1000, off, back])
 		for h in hs: h.free()
 		pre.free(); v.free()
+
+## 賽後：只留冠軍、面向看台、揮手高過頭、不滑步、可倒轉、離開後其他馬回來
+func _post() -> void:
+	for ci in 4:
+		var rec := race(ci + 3, ci); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var hs := []
+		for i in rec.n: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); hs.append(h)
+		var post := PostRace.new(); root.add_child(post); post.setup(v, rec, hs); var h: RaceHorse = hs[post.win]; var sk := h.visual.horse_skel; var js := h.visual.jockey_skel; var run := {}; var slip := 0.0; var hand := {}; var mid := Vector3.ZERO; var face := 0.0; var u := 0.0; var k := 0; var alone := true; var ped: float = PostRace.TIMES[0]
+		while u < PostRace.LENGTH:
+			post.apply(u, 1.0 / 60); var st: int = PostRace.stage_at(u)[0]
+			for i in rec.n: alone = alone and hs[i].visible == (i == post.win)
+			if PostRace.stage_at(u)[1] < .03 or (st == 1 and u > ped + PostRace.STOP - .25 and u < ped + PostRace.STOP + .8): run.clear()      # 停步收腿時鏡頭只拍上半身
+			else:
+				for b in FEET:
+					var w: Vector3 = h.global_transform * (sk.get_bone_global_pose(sk.find_bone(b)) * SOLE)
+					if w.y - h.position.y > .006: run.erase(b)
+					elif not run.has(b): run[b] = w
+					else: slip = maxf(slip, Vector2(w.x - run[b].x, w.z - run[b].z).length())
+			hand[st] = maxf(hand.get(st, -INF), js.get_bone_global_pose(js.find_bone("Hand.R")).origin.y - js.get_bone_global_pose(js.find_bone("Head")).origin.y)
+			if k == 780: mid = h.global_position; face = rad_to_deg(h.global_basis.z.angle_to((v.point(38, 6.0) - v.point(38, 5.0)) * Vector3(1, 0, 1)))
+			u += 1.0 / 60; k += 1
+		post.apply(13.0, .01); var back := h.global_position.distance_to(mid); post.finish(); var all := true
+		for x in hs: all = all and x.visible
+		check(alone and all and slip < .06 and face < 3.0 and back < .01 and hand[0] > .15 and hand[1] > .15 and hand[2] > .15, "%s 賽後：滑動 %.0f mm，面向看台偏差 %.1f 度，揮手高過頭 %.2f / %.2f / %.2f m，倒轉誤差 %.3f m" % [rec.setup.course.name, slip * 1000, face, hand[0], hand[1], hand[2], back])
+		for x in hs: x.free()
+		post.free(); v.free()

@@ -122,6 +122,10 @@ def clips():
         k = np.exp(-((p - .55 + .5) % 1 - .5) ** 2 / .012); up = sh + [-.16, .16, -.02]; dn = sh + [-.20, -.22, -.30]; return up * (1 - k) + dn * k
     def cheer(p, sh, h):  # 右手高舉鞭子，隨步伐上下揮
         return sh + [-.14, .40 + .05 * np.cos(H.TAU * (p - .1)), .10 + .06 * np.cos(H.TAU * (p - .3))]
+    def wave(p, sh, h):   # 舉手向看台揮動，一段兩次
+        return sh + [-.17 - .13 * np.sin(2 * H.TAU * p), .42 - .03 * np.cos(4 * H.TAU * p), .05]
+    def tip(p, sh, h):    # 手扶帽緣致意，再往外一揮
+        e = np.clip(np.interp(p, [0, .16, .52, .68, .84, 1.], [0, 1, 1, .25, 0, 0]), 0, 1); o = np.exp(-((p - .72) / .10) ** 2); return (sh + [-.10, -.10, .30]) * (1 - e) + (sh + [.085, .235, .17]) * e + np.array([-.10, .22, .06]) * o
     H.cycles(2); D = H.STRIDES['std']; b = lambda *a: H.bump(*a)
     st = ride(H.stumble(*D), (1.765, -.21), 1.36 + .16 * b(.62, .35, .4) - .42 * b(1.08, .4, .8), (1.545, .74), calm=H.gallop(*D)); H.cycles(1)
     H.cycles(3); b = H.bump
@@ -134,6 +138,7 @@ def clips():
     return {'ride_stumble': st, 'ride_jump': jp, 'ride_start': go, 'unseat_L': fl, 'unseat_R': mirror(fl, JOINTS), 'ride_cruise-loop': ride(g, (1.765, -.21), 1.36, (1.545, .74)), 'ride_push-loop': ride(g, (1.735, -.19), 1.42, (1.54, .82), 1.),
         'ride_whip-loop': ride(g, (1.74, -.19), 1.38, (1.54, .80), .7, whip=strike), 'ride_restrain-loop': ride(g, (1.76, -.32), .80, (1.60, .68), 0, .16),
         'ride_celebrate-loop': ride(g, (1.80, -.20), .42, (1.60, .52), 0, .04, whip=cheer),
-        'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_trot-loop': ride(H.trot(), (1.68, -.08), .26, (1.60, .58), damp=.7, low=0, post=.11), 'ride_canter-loop': ride(H.canter(), (1.745, -.20), .92, (1.575, .64), damp=.55, low=.8), 'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
+        'ride_walk-loop': ride(wk, (1.66, -.06), .14, (1.57, .56), damp=.9, low=0), 'ride_trot-loop': ride(H.trot(), (1.68, -.08), .26, (1.60, .58), damp=.7, low=0, post=.11), 'ride_canter-loop': ride(H.canter(), (1.745, -.20), .92, (1.575, .64), damp=.55, low=.8), 'ride_tall-loop': ride(H.canter(), (1.715, -.12), .22, (1.575, .58), damp=.6, low=.25), 'ride_wave-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0, whip=wave), 'ride_tip-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0, whip=tip),
+        'ride_idle-loop': ride(idl, (1.66, -.06), .10, (1.57, .56), damp=1., low=0)}
 if __name__ == '__main__':
     M = MESH = build(); print('騎師：頂點', len(M['V']), '三角面', len(M['F']), '骨骼', len(J)); write(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../horse/jockey.glb'), 'Jockey', JOINTS, M, clips())

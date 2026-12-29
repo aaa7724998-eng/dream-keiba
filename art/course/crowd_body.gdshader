@@ -14,10 +14,11 @@ void vertex() {
 		vec3 j = vec3(0.20 * s, 1.36, 0.0); float a = -0.10; float o2 = 0.10;
 		a = mix(a, -2.75 + 0.25 * p.sway, p.arm); o2 = mix(o2, 0.30, p.arm); a = mix(a, -1.55, p.phone); o2 = mix(o2, -0.35, p.phone); a = mix(a, -2.55, p.shock); o2 = mix(o2, -0.35, p.shock);
 		if (guided > 0.5) { a = s > 0.0 ? -1.15 : -0.35 * sin(clock); o2 = s > 0.0 ? 0.35 : 0.08; }
+		if (guided > 1.5) { a = -0.08 - (s > 0.0 ? c.b : c.a) * (2.75 + 0.12 * sin(clock * 3.0 + c.r * 30.0)); o2 = 0.09 + 0.12 * c.b; }      // 合照：b、a 為左右手舉起的程度
 		mat3 m = rz(o2 * s) * rx(a); bool hand = v.y < 0.84; v = m * (v - j) + j; n = m * n; col = hand ? skin_of(c.g) : col * 0.88;
 	} else if (k == 1) { }
 	else if (k == 4) { col = mix(vec3(0.03, 0.04, 0.07), vec3(0.22, 0.20, 0.17), step(0.7, fract(c.g * 9.0))); if (walk > 0.0) { float a = 0.5 * s * sin(clock) * walk; vec3 j = vec3(v.x, 0.86, 0.0); v = rx(a) * (v - j) + j; } }
-	else if (k == 5) { hide = fract(c.g * 13.0) + 0.001 > rain * 0.8 || c.a > 0.5 || guided > 0.5; col = brolly_of(c.r) * (0.9 + 0.1 * COLOR.r); }
+	else if (k == 5) { hide = fract(c.g * 13.0) + 0.001 > rain * 0.8 || (c.a > 0.5 && guided < 1.5) || guided > 0.5; col = brolly_of(c.r) * (0.9 + 0.1 * COLOR.r); }
 	else if (k == 6) { hide = p.phone < 0.5; col = vec3(0.02); }
 	v.y += p.hop; if (hide) v = vec3(0.0);
 	if (guided < 0.5) { vec2 f = normalize(focus.xz - o.xz + vec2(0.001)); mat3 r = mat3(vec3(f.y, 0.0, -f.x), vec3(0, 1, 0), vec3(f.x, 0.0, f.y)); v = r * v; n = r * n; }
