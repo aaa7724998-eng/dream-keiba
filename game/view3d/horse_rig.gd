@@ -234,7 +234,7 @@ func apply(m: HorseMotion.Sample, time: float) -> void:
 			_mix(lib.canter_l if lw >= 0.5 else lib.canter_r, m.stride_phase, 1.0 - g)
 			_mix(other, m.stride_phase, minf(lw, 1.0 - lw))
 			if m.gait == HorseMotion.Gait.JUMP:
-				var j := m.gait_time / 0.8
+				var j := minf(1.0, m.gait_time / 1.25)
 				_mix(lib.jump, lerpf(0.15, 0.75, j), smoothstep(0.0, 0.15, j) * smoothstep(1.0, 0.8, j))
 				sink = 0.45 * sin(PI * j)
 			elif m.gait == HorseMotion.Gait.STUMBLE:

@@ -14,7 +14,8 @@ var cam_mode := 0
 var focus := -1
 var rank: Array = []
 var world: Node3D
-var rigs: Array[HorseRig] = []
+var rigs: Array[Node3D] = []       ## ArtHorse，或佔位用的 HorseRig
+var use_art := true
 var tags: Array[Label3D] = []
 var cam: Camera3D
 var next_event := 0
@@ -136,7 +137,7 @@ func show_race(r: RaceSetup) -> void:
 	for c in strip.get_children():
 		c.queue_free()
 	for i in rec.n:
-		var h := HorseRig.new()
+		var h: Node3D = ArtHorse.new() if use_art else HorseRig.new()
 		world.add_child(h)
 		h.setup(r.entries[i], i + 1, rec.n)
 		rigs.append(h)
@@ -264,9 +265,9 @@ func _camera(dt: float) -> void:
 			fov = 48.0
 		4:
 			var h := rigs[i]
-			var beat := h.jockey.position.y * 0.5
-			pos = h.global_transform * Vector3(0.0, 1.72 + beat, 0.42)
-			look = h.global_transform * Vector3(0, 1.0 + beat, 9.0)
+			var beat: float = h.jockey.position.y * 0.5
+			pos = h.global_transform * Vector3(0.0, 2.12 + beat, 0.30)
+			look = h.global_transform * Vector3(0, 1.1 + beat, 9.0)
 			fov = 72.0
 		5:
 			pos = TrackView.to_world(c, D - s - 1.5, la + 7.5, 1.5)
