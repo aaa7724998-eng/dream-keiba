@@ -396,6 +396,7 @@ func time_name() -> String: return "夜間" if _night > .5 else (("黃昏" if ho
 func set_wind(mps: float) -> void: _wind_mps = mps; _apply(_k)
 func _blow(L: Dictionary) -> void:
 	wind = Vector2(_wind_mps, absf(_wind_mps) * .22 * _dir) * .1 if absf(_wind_mps) > .1 else Vector2(.8, .6 * _dir) * L.wind * .24
+	HorseVisual.air = Vector3(wind.x, 0, wind.y) * 10.0
 	if _flag: _flag.set_shader_parameter("wind_v", wind)
 	_mats.ground.set_shader_parameter("gust", smoothstep(.18, .8, wind.length()) * (1.0 - L.snow)); _mats.ground.set_shader_parameter("wind_v", wind)
 	for m in _cloth: _cloth_wind(m)

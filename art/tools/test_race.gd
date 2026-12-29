@@ -22,6 +22,7 @@ func _init() -> void:
 	if a.is_empty() or "face" in a: _face()
 	if a.is_empty() or "stable" in a: _stable()
 	if a.is_empty() or "training" in a: _training()
+	if a.is_empty() or "flow" in a: await _flow()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -279,6 +280,19 @@ func _training() -> void:
 		t.apply(2.5, dt); var a: Transform3D = hs[0].global_transform; var ph: float = hs[0].visual.stride_phase; t.apply(.3, dt); t.apply(2.5, dt); check(a.is_equal_approx(hs[0].global_transform) and is_equal_approx(ph, hs[0].visual.stride_phase), "訓練 %d：跳時間結果相同" % k)
 	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
 	t.free(); for h in hs: h.free()
+## 頭髮與衣襬：靜止時回到原位、奔跑時往後飄、低幀率不發散、換位置不甩動
+func _flow() -> void:
+	var v := HorseVisual.new(); root.add_child(v); v._line = true; HorseVisual.air = Vector3.ZERO
+	var run := func(sp: float, fps: float, sec: float) -> float:
+		var top := 0.0; v.gait = HorseVisual.Gait.GALLOP if sp > 0.0 else HorseVisual.Gait.STAND
+		for k in int(sec * fps): v.position.z += sp / fps; v.speed = sp; v.advance_phase(1.0 / fps); v.refresh(1.0 / fps); for d in v._fl_d: top = maxf(top, d.length())
+		return top
+	run.call(0.0, 60.0, 3.0); check(v._fl_d[1].length() < .25, "站立時長髮回到原本位置，偏移 %.2f" % v._fl_d[1].length())
+	run.call(16.0, 60.0, 2.0); check(v._fl_d[1].z < -.5, "奔跑時長髮往後飄 %.2f" % v._fl_d[1].z); v.position.z += 500.0; v.refresh(1.0 / 60); check(v._fl_vel.length() < 20.0, "瞬間換位置不甩動")
+	for fps in [12.0, 30.0, 60.0, 120.0]: var top: float = run.call(16.0, fps, 2.0); check(is_finite(top) and top < 1.5, "%d fps 最大偏移 %.2f" % [fps, top])
+	var keep := v._fl_d[1]; for k in 5: v.refresh(0.0)
+	check(keep == v._fl_d[1], "暫停時停住"); var t0 := Time.get_ticks_usec(); for k in 2000: v._flow(1.0 / 60)
+	print("  每匹近處的馬每畫面 %.0f 微秒（這台電腦）" % ((Time.get_ticks_usec() - t0) / 2000.0)); v.free()
 func _tris(sk: Node) -> int:
 	var t := 0
 	for mi: MeshInstance3D in sk.find_children("*", "MeshInstance3D", true, false):

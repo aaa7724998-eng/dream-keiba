@@ -114,7 +114,7 @@ func _sky() -> void:
 		[Color(.20,.30,.58), Color(1.05,.66,.38), Color(1.10,.74,.50), Color(.62,.50,.62), .50, 1.5, 1.14, Color(1,.84,.66), Color(.78,.72,.90), .84, Color(.92,.70,.54), .0022, Vector3(.72,.36,.50)]][kind]
 	var s: ShaderMaterial = _mats.sky; var d: Vector3 = L[12].normalized(); var i := 0
 	for n in ["top", "horizon", "cloud_lit", "cloud_dark", "cover", "sun_glow"]: s.set_shader_parameter(n, L[i]); i += 1
-	s.set_shader_parameter("sun_dir", d); s.set_shader_parameter("sun_tint", L[7]); _mats.structure.set_shader_parameter("sky_color", L[1]); _mats.foliage.set_shader_parameter("wind", .5)
+	s.set_shader_parameter("sun_dir", d); s.set_shader_parameter("sun_tint", L[7]); _mats.structure.set_shader_parameter("sky_color", L[1]); _mats.foliage.set_shader_parameter("wind", .5); HorseVisual.air = Vector3(1.0, 0, .4)
 	var e := Environment.new(); e.background_mode = Environment.BG_SKY; e.sky = Sky.new(); e.sky.sky_material = s; e.sky.radiance_size = Sky.RADIANCE_SIZE_64; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = L[8]; e.ambient_light_energy = L[9]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC; e.tonemap_white = 1.4; e.fog_enabled = true; e.fog_sky_affect = 0.0; e.fog_sun_scatter = 0.0; e.fog_light_color = L[10]; e.fog_density = L[11]
 	var w := WorldEnvironment.new(); w.environment = e; _set.add_child(w)
