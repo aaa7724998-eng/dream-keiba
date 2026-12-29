@@ -1,0 +1,25 @@
+extends SceneTree
+## 量測著地蹄在世界座標中的滑動。godot --headless -s res://art/tools/test_slip.gd
+const SOLE := {"HoofF.L": Vector3(0, -.075, .03), "HoofF.R": Vector3(0, -.075, .03), "HoofH.L": Vector3(0, -.075, .03), "HoofH.R": Vector3(0, -.075, .03)}
+func _init() -> void:
+	await process_frame
+	var h: Node3D = load("res://art/horse/horse_visual.gd").new(); root.add_child(h); await process_frame
+	var bad := 0
+	for c in [[4, 0, 6.5, 0.], [4, 1, 6.5, 0.], [4, 0, 6.8, 0.], [4, 0, 7.1, 0.], [4, 1, 7.1, 0.], [4, 0, 7.35, 0.], [4, 1, 7.6, 0.], [4, 0, 7.1, 1.], [4, 0, 6.0, 0.], [4, 0, 8.0, 0.], [1, 0, 1.75, 0.]]:
+		h.gait = c[0]; h.lead = c[1]; h.stride_length = c[2]; h.head_height = c[3]
+		for i in 30: h.refresh(.1)
+		var n := 240; var out := []; var worst := 0.; var low := 0.; var res := {}
+		for b in SOLE:
+			var i: int = h.horse_skel.find_bone(b); var run := []; var best := 0.; var len := 0
+			for f in n + 1:
+				h.stride_phase = float(f) / n; h.refresh(0.0)
+				var p: Vector3 = h.horse_skel.get_bone_global_pose(i) * SOLE[b]; low = minf(low, p.y)
+				if p.y < .012: run.append(p.z + c[2] * f / n)
+				else:
+					if run.size() > 8: best = maxf(best, run.max() - run.min()); len = maxi(len, run.size())
+					run = []
+			if run.size() > 8: best = maxf(best, run.max() - run.min())
+			res[b] = "%.0f" % (best * 1000); worst = maxf(worst, best)
+		if worst > .06: bad += 1
+		print("步態 %d 領先 %d 步幅 %.2f 頭 %.0f：滑動 mm %s，最低點 %.0f mm" % [c[0], c[1], c[2], c[3], res, low * 1000])
+	print("超過 6 cm 的組合：", bad); quit(1 if bad else 0)
