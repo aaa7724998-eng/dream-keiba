@@ -49,7 +49,7 @@ func _world() -> void:
 	cam.make_current()
 
 # ---------- 訓練短片 ----------
-const CLIP := {"speed": TrainingScene.Kind.PAIR, "pair": TrainingScene.Kind.PAIR, "corner": TrainingScene.Kind.PAIR, "stamina": TrainingScene.Kind.HILL,
+const CLIP := {"speed": TrainingScene.Kind.PAIR, "pair": TrainingScene.Kind.PAIR, "corner": TrainingScene.Kind.BEND, "stamina": TrainingScene.Kind.LONG,
 	"hill": TrainingScene.Kind.HILL, "gate": TrainingScene.Kind.GATE, "rest": TrainingScene.Kind.REST}
 ## 馬房和訓練場各有自己的天空與燈光，同時只能有一個在場景樹裡
 func _play_clip(kind: String) -> void:

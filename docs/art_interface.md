@@ -154,7 +154,7 @@
 2. `PostRace` 致意段的背景是賽場看板的大字，會與左上的成績重疊；若能換個角度讓背景是看台更好。
 3. 現場音效。`assets/sfx/` 的六個檔案是合成的佔位音：murmur、roar、rain、hooves、gasp、gate，檔名不變即可替換。
 
-馬房、訓練短片與新賽場已由美術端完成並接上（`game/stable/stable_ui.gd` 的 `_world()`、`_play_clip()`）。過彎訓練目前借用並走的畫面，耐力訓練借用坡道的畫面。
+馬房、訓練短片與新賽場已由美術端完成並接上（`game/stable/stable_ui.gd` 的 `_world()`、`_play_clip()`）。七種訓練中，速度與並走共用一段，其餘各有專用畫面。
 
 玩法端在 `art/horse/race_horse.gd` 有兩處修改，合併時請保留：
 - 外觀種子優先使用 `RaceEntry.look`，能力成長時毛色與彩衣才不會變。
