@@ -359,4 +359,11 @@ func _face() -> void:
 	var seen := {}; var same := true; var women := 0
 	for i in 200: v.set_face(i); women += int(v.jockey_mat.get_shader_parameter("female")); var c: Color = v.jockey_mat.get_shader_parameter("skin"); seen[c.to_html()] = true; v.set_face(i); same = same and c == v.jockey_mat.get_shader_parameter("skin")
 	v.set_face(3, 1); var w1: float = v.jockey_mat.get_shader_parameter("female"); v.set_face(3, 0); var w0: float = v.jockey_mat.get_shader_parameter("female"); check(seen.size() > 60 and same and women > 70 and women < 130 and w1 == 1.0 and w0 == 0.0, "200 個種子：女騎師 %d 位、膚色 %d 種，同種子長相固定，可指定性別" % [women, seen.size()])
+	# 臉的影形靠頭骨朝向選圖：動作中要跟上；影形圖左右兩側的明暗順序要合理
+	v.gait = HorseVisual.Gait.GALLOP; var eye := Camera3D.new(); root.add_child(eye); eye.position = Vector3(0, 1.5, 4); eye.current = true; var off := 0.0
+	for i in 30: v.stride_phase = i / 30.0; v.refresh(.02); off = maxf(off, rad_to_deg((v.jockey_mat.get_shader_parameter("head_rot") as Basis).z.angle_to(v.jockey_skel.get_bone_global_pose(v.jockey_skel.find_bone("Head")).basis.z)))
+	var im: Image = load("res://art/horse/face_shade.png").get_image(); if im.is_compressed(): im.decompress()
+	var at := func(x: float, y: float) -> float: return im.get_pixel(int((x + 8.5) / 17.0 * 256.0), int((8.0 - y) / 17.0 * 256.0)).r * 180.0
+	check(off < 1.0 and at.call(-6.5, -3.0) < at.call(-1.0, -5.0) and at.call(-1.0, -5.0) < at.call(6.5, -1.0) and at.call(-3.4, -2.0) > at.call(-.8, -2.0) + 20.0, "臉的影形：頭骨朝向誤差 %.2f 度，遠側先暗、鼻影早於臉頰的三角" % off); eye.free()
+	v.gait = HorseVisual.Gait.STAND
 	v.goggles = true; v.refresh(.02); v.goggles = false; v.smile = 1.0; v.refresh(.02); var up: bool = v.jockey_mat.get_shader_parameter("goggles") == false and v.jockey_mat.get_shader_parameter("smile") == 1.0; v.goggles = true; v.refresh(.02); check(up and v.jockey_mat.get_shader_parameter("goggles"), "護目鏡可推高、可戴上"); v.free()

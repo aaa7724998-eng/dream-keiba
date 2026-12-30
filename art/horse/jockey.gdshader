@@ -23,14 +23,20 @@ uniform bool sleeve_stripe = false;
 uniform bool whip = true;          // 落馬時鞭子脫手
 #include "mud.gdshaderinc"
 varying flat int part; varying vec3 tone; varying float edge; varying float recv; varying float gloss; varying float under; varying float fair;
+uniform sampler2D shade_tex : filter_linear_mipmap, repeat_disable;      // 臉的影形，見 tools/make_face_shade.py
+uniform mat3 head_rot = mat3(1.0);      // 頭骨的朝向，由 HorseVisual._flow() 更新
+varying vec3 head_x; varying vec3 head_y; varying vec3 head_z;      // 頭部的左右、上下、前方（視空間）
 const vec3 GOLD = vec3(0.72, 0.46, 0.13); const vec3 INK = vec3(0.030, 0.026, 0.036);
-void vertex() { part = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, part, UV, NORMAL, TANGENT, BINORMAL, COLOR.g, COLOR.b); }
+void vertex() {
+	part = int(COLOR.r * 25.5 + 0.5);
+	if (part == 9) { mat3 m = mat3(MODELVIEW_MATRIX) * head_rot; head_x = m[0]; head_y = m[1]; head_z = m[2]; }
+	VERTEX = place(VERTEX, part, UV, NORMAL, TANGENT, BINORMAL, COLOR.g, COLOR.b);
+}
 float line(float x, float half_w) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(half_w + w, half_w - w, abs(x)); }
 float band(float x, float a, float b) { float w = fwidth(x) * 0.8 + 0.0001; return smoothstep(a - w, a + w, x) * smoothstep(b + w, b - w, x); }
 // 臉：p 單位公尺，x 為左右、y = 0 在鼻樑下緣
 vec3 face(vec2 p, vec2 look) {      // look 為視線在臉上的偏移，讓虹膜有深度
 	float ax = abs(p.x); float f = female; float w = 0.00022 + fwidth(p.y) * 0.75; vec3 c = skin; vec3 shade = skin * vec3(0.88, 0.62, 0.60);
-	c = mix(c, shade, 0.75 * smoothstep(0.0440, 0.0465, p.y + 0.004 * sin(p.x * 190.0)));                                                       // 瀏海落在額頭的影子
 	c = mix(c, skin * vec3(1.02, 0.66, 0.64), (0.16 + 0.22 * f) * smoothstep(1.0, 0.15, length((vec2(ax, p.y) - vec2(0.0465, -0.0125)) / vec2(0.0150, 0.0075))));                 // 腮紅
 	c = mix(c, shade * vec3(0.90, 0.88, 0.88), 0.80 * smoothstep(1.0, 0.35, length((p - vec2(-0.0004, -0.0238)) / vec2(0.0030 + w, 0.0011 + w))));      // 鼻底一道短影
 	c = mix(c, min(skin * 1.12, vec3(1.0)), 0.8 * smoothstep(1.0, 0.5, length((p - vec2(0.0008, -0.0170)) / vec2(0.0013 + w, 0.0022 + w))));      // 鼻尖的亮點
@@ -128,10 +134,23 @@ void fragment() {
 	tone *= part == 9 ? 1.0 : mix(0.80, 1.0, smoothstep(0.25, 0.6, COLOR.a));      // 深縫處再暗一階
 	EMISSION = c * glow;
 }
+// 臉的明暗不看法線，依光線相對頭部的方向取手繪影形。回傳 0 影 1 光
+float face_light(vec2 p, vec3 l) {
+	vec3 d = vec3(dot(l, normalize(head_x)), dot(l, normalize(head_y)), dot(l, normalize(head_z))); float flat_l = length(d.xz); float a = atan(abs(d.x), d.z) / PI * smoothstep(0.10, 0.45, flat_l);      // 光在頭頂正上方時左右不明確，視為正面光
+	float lod = clamp(log2(max(fwidth(p.y), 0.00001) * 256.0 / 0.17), 0.0, 4.0); float w = 0.007 + 0.006 * exp2(lod);
+	vec2 q = vec2(0.085 + p.x * (d.x < 0.0 ? -1.0 : 1.0), 0.080 - p.y) / 0.17; float k = smoothstep(-w, w, textureLod(shade_tex, q, lod).r - a);
+	vec2 e = vec2(0.085 + p.x + 0.0035 * d.x, 0.080 - p.y) / 0.17; k *= smoothstep(-w, w, textureLod(shade_tex, e, lod).g - max(d.y, 0.0) / 1.2);
+	float fringe = 0.0500 - 0.0085 * max(d.y, 0.0) + 0.0035 * sin((p.x + 0.012 * d.x) * 190.0); return k * (1.0 - 0.85 * smoothstep(-0.0010, 0.0010, p.y - fringe));      // 瀏海落在額頭的影子，光越高越長
+}
 void light() {
 	float h = dot(NORMAL, LIGHT) * 0.5 + 0.5; float m = max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), max(LIGHT_COLOR.b, 0.001)); vec3 hue = mix(LIGHT_COLOR / m, vec3(1.0), 0.55 * fair); float level = clamp(0.66 + 0.30 * m, 0.0, 1.05) * (1.0 + 0.06 * fair);      // 膚色少受光色影響，才不會發黃
 	float k = smoothstep(0.50 - edge, 0.50 + edge, h) * mix(1.0, smoothstep(0.35, 0.65, ATTENUATION), recv) * (1.0 - under);
-	DIFFUSE_LIGHT += mix(tone * mix(vec3(1.0), hue, 0.5), hue, k) * level;
+	vec3 dark = tone;
+	if (part == 9) {
+		vec2 p = UV * 0.1; k = face_light(p, LIGHT); float eye = smoothstep(1.05, 0.90, length((vec2(abs(p.x), p.y) - vec2(0.0428, 0.0108)) / vec2(0.0215, 0.0150)));
+		dark = mix(tone, vec3(0.95, 0.90, 0.96), eye * 0.65); dark = mix(dark, vec3(1.0, 0.80, 0.74), 4.0 * k * (1.0 - k) * 0.6);      // 眼睛在影子裡仍清亮；明暗交界帶一點暖色
+	}
+	DIFFUSE_LIGHT += mix(dark * mix(vec3(1.0), hue, 0.5), hue, k) * level;
 	vec3 hv = normalize(LIGHT + VIEW); float s = smoothstep(0.955, 0.975, dot(NORMAL, hv)) * gloss * k; DIFFUSE_LIGHT += hue * s * 0.9;      // 硬邊高光
 	float rim = smoothstep(0.62, 0.70, 1.0 - dot(NORMAL, VIEW)) * smoothstep(0.45, 0.65, h) * (part == 9 ? 0.0 : 1.0); DIFFUSE_LIGHT += hue * rim * 0.28;
 }

@@ -110,7 +110,7 @@ func _ready() -> void:
 	horse_mat = ShaderMaterial.new(); horse_mat.shader = load(dir + "/horse.gdshader")
 	horse_outline = ShaderMaterial.new(); horse_outline.shader = load(dir + "/horse_outline.gdshader"); horse_mat.next_pass = horse_outline
 	horse_mat.set_shader_parameter("number_tex", load(dir + "/numbers.png")); horse_mat.set_shader_parameter("mud_tex", load(dir + "/mud.png"))
-	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader"); jockey_mat.set_shader_parameter("mud_tex", load(dir + "/mud.png"))
+	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader"); jockey_mat.set_shader_parameter("mud_tex", load(dir + "/mud.png")); jockey_mat.set_shader_parameter("shade_tex", load(dir + "/face_shade.png"))
 	outline_mat = ShaderMaterial.new(); outline_mat.shader = load(dir + "/jockey_outline.gdshader"); jockey_mat.next_pass = outline_mat
 	var h := _part(dir + "/horse.glb", horse_mat); var j := _part(dir + "/jockey.glb", jockey_mat)
 	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]; set_hair(0, 2, 0)
@@ -177,6 +177,7 @@ func _flow(delta: float) -> void:
 		_fl_far = 0.0
 	if _fl_bones.is_empty(): for n in ["Head", "Hips", "Chest"]: _fl_bones.append(jockey_skel.find_bone(n))
 	var xf := jockey_skel.global_transform; var P: Array[Transform3D] = []; for b in _fl_bones: P.append(jockey_skel.get_bone_global_pose(b))
+	jockey_mat.set_shader_parameter("head_rot", P[0].basis.orthonormalized())
 	var at: Vector3 = xf * P[0].origin; var jump := at.distance_to(_fl_at); var snap := not _line or jump > maxf(1.0, delta * 45.0)
 	if delta <= 0.0 and not snap: return
 	if snap: _fl_vel = global_basis.z.normalized() * speed * float(not _unseated); _fl_acc = Vector3.ZERO

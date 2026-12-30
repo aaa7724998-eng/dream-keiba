@@ -221,6 +221,7 @@ t.finish()                                               # 還原馬具與姿勢
 - `RaceHorse.setup()` 會依馬名決定騎師長相。若要讓同一位騎師在不同馬上長相一致，請在 setup 後呼叫 `visual.set_face(hash(騎師名), 性別)`，性別 0 男、1 女、-1 由種子決定；`RaceEntry` 若有 `jockey` 物件且含 `name`，會自動使用該名字。
 - `visual.goggles`：平時推到帽上露出臉，濕地或雪地比賽才戴上。`visual.smile` 為 0 到 1，勝利慶祝與賽後會張嘴笑。
 - 臉、頸與頭髮不沾泥，臉也不接收投影。
+- 臉的明暗取自 `horse/face_shade.png`（`tools/make_face_shade.py` 產生，改影形就改裡面的 `KEYS`）。頭部朝向由 `HorseVisual` 每幀傳入 `head_rot`：相容渲染器蒙皮後的切線有誤差，不能用來還原朝向。
 - 泥漬由 `horse/mud.png`（`tools/make_mud.py` 產生）與 `horse/mud.gdshaderinc` 畫出，馬與騎師共用。`dirt` 是門檻：增加時泥塊一塊一塊冒出來。腿、胸前與腹部較多，騎師正面比背面多，小腿另有一層薄泥。
 - 泥與蹄後揚土的顏色由 `RaceHorse` 依 `surface`（`bind()` 後取自賽場）、`wetness` 與 `snow` 自動設定。沒有 `bind()` 的馬要自己設 `surface`。不用 `RaceHorse` 時呼叫 `HorseVisual.set_mud()`。
 - 蹄後揚起四種東西：土塊、草葉（草地）、塵團（乾燥的沙地最多）、水滴（濕地）。
