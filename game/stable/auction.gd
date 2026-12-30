@@ -35,6 +35,7 @@ static func lots(s: Stable) -> Array:
 	if sale.is_empty():
 		return o
 	var pool := sires()
+	var mine := StudBook.crops(s)
 	for k in LOTS:
 		var g := RandomNumberGenerator.new()
 		g.seed = hash([s.sd, s.year, s.week, k, "lot"])
@@ -43,21 +44,28 @@ static func lots(s: Stable) -> Array:
 		var h := Horse.create(g, now, cap - now)
 		var i: int = pool[g.randi() % pool.size()]
 		var x: Array = Legends.LIST[i]
-		for a in x[9]:
+		var dad := {"name": x[0], "good": x[9], "traits": x[10], "style": x[4], "coat": x[3], "fame": x[8]}
+		if not mine.is_empty() and g.randf() < 0.3:      # 自家種馬的孩子也會上拍賣
+			var n: String = mine[g.randi() % mine.size()].name
+			var dna: Dictionary = s.book[n].dna
+			var good := Horse.ABILITIES.duplicate()
+			good.sort_custom(func(p, q): return dna.cap[p] > dna.cap[q])
+			dad = {"name": n, "good": good.slice(0, 3), "traits": dna.traits, "style": dna.style, "coat": dna.coat, "fame": StudBook.blood(dna.cap)}
+		for a in dad.good:
 			h.cap[a] = minf(97.0, h.cap[a] + 3.0)
-		if g.randf() < 0.35:
-			var t: String = x[10][g.randi() % x[10].size()]
+		if g.randf() < 0.35 and not dad.traits.is_empty():
+			var t: String = dad.traits[g.randi() % dad.traits.size()]
 			if not Traits.clashes(h.traits, t):
 				h.traits.append(t)
 		if g.randf() < 0.5:
-			h.style = x[4]
+			h.style = dad.style
 		if g.randf() < 0.3:
-			h.coat = x[3]
+			h.coat = dad.coat
 		h.age = 2
-		h.sire = x[0]
+		h.sire = dad.name
 		h.dam = "%sの牝" % ["サクラ", "ミヤビ", "ハナ", "ルビー", "ツキ", "アオイ", "シズク", "ノゾミ"][g.randi() % 8]
 		# 買家的行情：看得到血統與體格，看不準真正的潛力
-		var seen: float = potential(h) + g.randfn(0.0, 3.5) + (x[8] - 80.0) * 0.35
+		var seen: float = potential(h) + g.randfn(0.0, 3.5) + (dad.fame - 80.0) * 0.35
 		var worth := _round(price_of(seen) * (0.85 if sale[1] == 1 else 1.0))
 		o.append({"horse": h, "worth": worth, "reserve": _round(worth * g.randf_range(0.5, 0.85)), "start": _round(maxf(50.0, worth * 0.4)),
 			"time": 23.6 - (h.now.speed + h.now.accel - 76.0) * 0.045 + g.randfn(0.0, 0.12)})

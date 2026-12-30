@@ -170,6 +170,7 @@ func _saves() -> void:
 	_japan()
 	_plans()
 	_auctions()
+	_studs()
 	_legends()
 	_odds()
 
@@ -320,6 +321,76 @@ func _plans() -> void:
 		var was := [h.fatigue, h.mood, h.sharp]
 		Training.apply(h, k, 2, RandomNumberGenerator.new())
 		check(h.hurt > 0 or (is_equal_approx(h.fatigue, was[0] - d.power) and is_equal_approx(h.mood, was[1] + d.mood) and is_equal_approx(h.sharp, was[2] + d.sharp)), "按鈕上的預告和實際相同")
+
+## 種馬系統：現役也能留後代、外面的收入、孩子成為對手、血統限制
+func _studs() -> void:
+	var s := Stable.fresh(51)
+	s.money = 100000
+	s.buy(1)
+	s.set_name("銀河旅人")
+	var h := s.horses[0]
+	h.female = false
+	h.age = 4
+	check(not s.sires().has(h), "成績不夠的現役馬不能配種")
+	for k in 2:
+		h.record.append({"year": 1, "week": 3, "name": "有馬記念", "cls": RaceCalendar.Cls.G1, "place": 1, "n": 16, "prize": 0})
+	check(s.sires().has(h) and StudBook.fee(s, h) == 300, "贏過 G1 的現役馬可以配種，身價 %d 萬" % StudBook.fee(s, h))
+	var mum: Horse = s.dams()[-1]
+	var tired := h.fatigue
+	s.breed(h, mum)
+	check(s.foals.size() == 1 and s.foals[0].horse.sire == "銀河旅人" and h.fatigue > tired and s.horses.has(h), "現役配種後留在馬房，稍微變累")
+	h.at_stud = true
+	h.auto = true
+	s.week = 5
+	var paid := 0
+	for k in 16:
+		h.fatigue = 0.0
+		s.next_week()
+	paid = s.book[h.name].income
+	var n: int = s.book[h.name].crop.get(s.year, 0)
+	check(n >= 4 and n <= 14 and paid == n * 300, "一季接了 %d 匹，收入 %d 萬" % [n, paid])
+	var got := s.book[h.name].income as int
+	s.next_week()
+	check(s.book[h.name].income == got, "季節過了就沒有人來配")
+	s.save()
+	var t := Stable.load_file()
+	check(t.book == s.book and t.horses[0].at_stud, "種馬資料能存檔")
+	s.week = 48
+	s.next_week()
+	var heirs := s.rivals.filter(func(r): return r.get("sire", "") == h.name)
+	check(heirs.size() >= 1 and s.book[h.name].runners == heirs.size(), "隔年有 %d 匹孩子成為對手" % heirs.size())
+	var fee := StudBook.fee(s, h)
+	Rivals.note(s, {"name": "天皇賞・春", "cls": RaceCalendar.Cls.G1}, [heirs[0].name], [heirs[0].name])
+	check(StudBook.fee(s, h) > fee and s.proud.size() == 1 and Rivals.line(s, heirs[0].name).contains("父 銀河旅人"), "孩子贏 G1，身價從 %d 變 %d 萬" % [fee, StudBook.fee(s, h)])
+	s.week = 26
+	var sold := 0
+	for y in 12:
+		s.sd = 1000 + y
+		sold += Auction.lots(s).filter(func(q): return q.horse.sire == h.name).size()
+	check(sold > 5, "拍賣會看得到自家種馬的孩子（%d 匹）" % sold)
+	var kid: Horse = s.horses.filter(func(q): return q.sire == h.name)[0]
+	kid.name = "女兒"
+	kid.female = true
+	check(s.refuse_breed(h, kid) == "血緣太近，不能配種", "父女不能配種")
+	var far := Horse.create(s.rng, 45.0, 30.0)
+	far.name = "外孫"
+	far.tree = ["銀河旅人", "", "", ""]
+	check(not StudBook.too_close(far, kid) and StudBook.crossed(far, kid) == "銀河旅人", "祖父母輩重複會有加成")
+	h.hurt = 3
+	check(s.refuse_breed(h, mum) != "", "養傷時不能配種")
+	h.hurt = 0
+	h.at_stud = false
+	got = s.book[h.name].income
+	s.week = 8
+	s.next_week()
+	check(s.book[h.name].income == got, "關掉就不接外面的牝馬")
+	Training.retire(h, "測試")
+	s.cur = s.horses.find(h)
+	s.keep_as_stud(h)
+	h.age = StudBook.OLD
+	s.week = 48
+	s.next_week()
+	check(not s.studs.has(h) and s.past.any(func(p): return p.name == h.name), "年老後離開牧場安享晚年")
 
 ## 拍賣會：重開一樣、能買能放棄、流標不收錢、1 歲馬隔年入廄
 func _auctions() -> void:
@@ -605,6 +676,17 @@ func _extras() -> void:
 	for k in 30 * 12:
 		q.watch(1.0 / 30 if k != 5 else 0.6)
 	check(Smooth.auto >= 1 and root.scaling_3d_scale < 0.9, "跑不動時會降低解析度")
+	Smooth.auto = 0
+	check(Smooth.target(120.0) == 120 and Smooth.target(60.0) == 60, "螢幕支援就用 120 幀")
+	Engine.max_fps = 120
+	q._rest = 0.0
+	for k in 120 * 8:
+		q.watch(1.0 / 118)
+	check(not Smooth.slow, "120 幀跑得順就維持")
+	for k in 80 * 8:
+		q.watch(1.0 / 80)
+	check(Smooth.slow and Engine.max_fps == 60 and Smooth.auto == 0, "跟不上 120 幀先退回 60 幀，不降畫質")
+	Smooth.slow = false
 	Prefs.put_num("auto_level", 0)
 	Smooth.auto = -1
 	q.free()

@@ -412,6 +412,14 @@ func options(back: Callable, told := "") -> void:
 				n.apply()
 		again.call())
 	_text(body, "自動：手機跑不動時會降低 3D 畫面的細緻度，文字不受影響。", 20, SOFT)
+	_text(body, "流暢度", 23, SOFT)
+	_choice(body, ["最順（120 幀）", "一般（60 幀，較省電）"], Prefs.num("fps", 0), func(k):
+		Prefs.put_num("fps", k)
+		Smooth.slow = false
+		for n in get_children():
+			if n is Smooth:
+				n.apply()
+		again.call())
 	if s:
 		_button(body, "重新顯示新手提示", func(): s.taught = []; s.save(); options(back, "好，接下來會再出現提示。"))
 	_text(body, "存檔備份", 32, GOLD)
@@ -467,7 +475,7 @@ func help(back: Callable) -> void:
 		["報告", "輸了先看騎師的感想和建議，再調整戰術或訓練。"],
 		["開銷", "每匹馬每週 %d 萬。資金低於 %d 萬就得賣馬。" % [Stable.UPKEEP, Stable.SOLD_OUT]],
 		["助手", "馬多的時候，可以在「馬匹資料」把訓練交給助手。比賽還是由你決定。"],
-		["配種", "引退的馬可以留在牧場。配種後，幼駒隔年 2 歲加入，6 月開始可以跑 2 歲的比賽。"],
+		["配種", "引退的馬可以留在牧場。現役馬贏過 G1 或 3 場重賞，也能留後代。幼駒隔年 2 歲加入。"],
 		["備份", "在「設定」可以複製備份碼。移除遊戲或換手機前一定要先備份，不然進度會不見。"],
 		["馬券", "每週最多下注 %d 萬。長期一定會虧，當作看比賽的樂趣就好。" % Betting.WEEK_LIMIT]]:
 		var v := _card(body)
@@ -767,7 +775,7 @@ func home() -> void:
 		var goal := _card(body)
 		_text(goal, note, 24, HOT_TEXT if note.begins_with("目標") else GOLD)
 	for x in s.log_lines:
-		_text(body, "助手　" + x, 20, SOFT)
+		_text(body, ("助手　" if x.contains("：") else "消息　") + x, 20, SOFT if x.contains("：") else GREEN)
 	for x in s.news:
 		_text(body, "新聞　" + x, 20, SOFT)
 	if h.done:
@@ -1178,6 +1186,8 @@ func year_end() -> void:
 	var y := s.summary
 	_page(0.45)
 	_text(body, "第 %d 年結束" % y.year, 36, GOLD)
+	for x in s.log_lines.filter(func(q): return q.contains("的孩子") or q.contains("安享晚年")):
+		_text(body, x, 23, GREEN)
 	_text(body, "出賽 %d 場，贏 %d 場" % [y.starts, y.wins], 27)
 	_text(body, "收入 %s 萬，支出 %s 萬" % [_num(y.earned), _num(y.spent)], 27)
 	if y.get("bet", 0) > 0:
@@ -1201,7 +1211,9 @@ func farewell() -> void:
 	_text(body, "%s引退" % h.name, 36, GOLD)
 	_text(body, h.why_retired, 25)
 	_text(body, "%d 戰 %d 勝，總獎金 %s 萬。" % [h.record.size(), h.wins(), _num(h.earned)], 27)
-	_text(body, "留在自己的牧場可以配種，每週開銷 %d 萬；也可以用 %s 萬讓給別的牧場。" % [Stable.STUD_UPKEEP, _num(h.value())], 24, SOFT)
+	_text(body, "留在自己的牧場可以配種，每週開銷 %d 萬；也可以用 %s 萬讓給別的牧場。" % [Stable.STUD_UPKEEP, _num(s.worth(h))], 24, SOFT)
+	if not h.female and StudBook.fee(s, h) > 0:
+		_text(body, "當種馬一次可收 %s 萬，每年大約有 %d 匹牝馬來配種。" % [_num(StudBook.fee(s, h)), roundi(StudBook.demand(s, h))], 24, GREEN)
 	var b := _button(foot, "留在牧場", func(): s.keep_as_stud(h); s.save(); route(), true)
 	if s.studs.size() >= Stable.STUD_MAX:
 		b.disabled = true
@@ -1376,6 +1388,9 @@ func ranking() -> void:
 func farm() -> void:
 	_page(0.05, office)
 	_text(body, "牧場", 32, GOLD)
+	_text(body, "引退的馬都能配種。現役馬贏過 G1，或贏過 3 場重賞，也能留後代。", 21, SOFT)
+	if not s.studs.is_empty() or not s.sires().filter(func(h): return not s.public_studs.has(h)).is_empty():
+		_button(body, "種馬事業　接別的牧場的牝馬、看孩子的成績", stud_page, true)
 	for o in s.foals:
 		_text(body, "第 %d 年加入：%s × %s 的幼駒" % [o.year, o.horse.sire, o.horse.dam], 22, GREEN)
 	for h: Horse in s.nursery:
@@ -1394,7 +1409,7 @@ func farm() -> void:
 			var top := Horse.ABILITIES.duplicate()
 			top.sort_custom(func(a, b): return h.cap[a] > h.cap[b])
 			var fee := s.stud_fee(h)
-			var b := _button(v, "%s　%s\n擅長%s、%s、%s　素質 %s" % [h.name, "費用 %s 萬" % _num(fee) if fee > 0 else "%d 勝　重賞 %d 勝" % [h.wins(), h.wins(RaceCalendar.Cls.GRADED)], Horse.LABELS[top[0]], Horse.LABELS[top[1]], Horse.LABELS[top[2]], Horse.letter(_blood(h))], side[3].bind(k))
+			var b := _button(v, "%s　%s\n擅長%s、%s、%s　素質 %s" % [h.name, ("現役　代理孕母 %s 萬" if s.horses.has(h) else "費用 %s 萬") % _num(fee) if fee > 0 else "%s%d 勝　重賞 %d 勝" % ["現役　" if s.horses.has(h) else "", h.wins(), h.wins(RaceCalendar.Cls.GRADED)], Horse.LABELS[top[0]], Horse.LABELS[top[1]], Horse.LABELS[top[2]], Horse.letter(_blood(h))], side[3].bind(k))
 			b.add_theme_font_size_override("font_size", 21)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			if k == side[2]:
@@ -1403,7 +1418,9 @@ func farm() -> void:
 	var dad: Horse = ds[dad_i]
 	var mum: Horse = ms[mum_i]
 	var no := s.refuse_breed(dad, mum)
-	_text(foot, no if no != "" else "幼駒會繼承雙親的能力上限、特性和跑法，也可能青出於藍。", 21, RED if no != "" else SOFT)
+	_text(foot, no if no != "" else "\n".join(StudBook.preview(s, dad, mum)), 21, RED if no != "" else GREEN)
+	if no == "" and (s.horses.has(dad) or s.horses.has(mum)):
+		_text(foot, "現役馬配種會累一點、狀態稍微下降。", 20, SOFT)
 	var go := _button(foot, "配種（%s 萬）" % _num(s.stud_fee(dad) + s.stud_fee(mum) + 100), func(): s.breed(dad, mum); s.save(); _keep_scroll(farm), true)
 	go.disabled = no != ""
 	if not s.studs.is_empty():
@@ -1415,10 +1432,41 @@ static func _blood(h: Horse) -> float:
 		x += h.cap[k] / 8.0
 	return x
 
+## 種馬事業：每匹自家種馬的身價、本年收入、孩子的成績
+func stud_page() -> void:
+	_page(0.05, farm)
+	_text(body, "種馬事業", 32, GOLD)
+	_text(body, "每年 2 到 5 月，別的牧場會付錢帶牝馬來配種。孩子隔年出道，跑得越好，種馬的身價越高。", 21, SOFT)
+	for h: Horse in StudBook.mine(s, false) + StudBook.mine(s, true):
+		var v := _card(body)
+		var b: Dictionary = s.book.get(h.name, {})
+		var now := s.horses.has(h)
+		_text(v, "%s　%s%s" % [h.name, "現役　" if now else "", h.age_name()], 26, GOLD)
+		if not h.female:
+			var fee := StudBook.fee(s, h)
+			var no := StudBook.refuse(s, h)
+			if fee <= 0:
+				_text(v, "還沒有重賞勝利，別的牧場沒興趣。自家的牝馬仍然可以配。", 21, SOFT)
+			else:
+				_text(v, "一次 %s 萬　預估一年 %d 匹　累計 %d 匹 %s 萬" % [_num(fee), roundi(StudBook.demand(s, h)), b.get("mares", 0), _num(b.get("income", 0))], 22)
+				if no != "":
+					_text(v, no, 21, RED)
+				_choice(v, ["不接外面的牝馬", "開放配種"], int(h.at_stud), func(k): h.at_stud = k == 1; s.save(); _keep_scroll(stud_page))
+				if now:
+					_text(v, "現役馬每接一匹會累一點、狀態下降，比賽期間可以先關掉。", 20, SOFT)
+		if not b.is_empty():
+			_text(v, "孩子　贏 %d 場　重賞 %d 勝　G1 %d 勝" % [b.wins, b.big, b.g1], 22)
+			if b.best != "":
+				_text(v, "代表作　" + b.best, 22, GREEN)
+			var kids := s.rivals.filter(func(q): return q.get("sire", "") == h.name).map(func(q): return q.name)
+			kids += (s.horses + s.studs).filter(func(q): return h.name in [q.sire, q.dam] and q.name != "").map(func(q): return q.name + "（自己的）")
+			if not kids.is_empty():
+				_text(v, "現在的孩子　" + "、".join(kids), 21, SOFT)
+
 func studs() -> void:
 	_page(0.05, farm)
 	_text(body, "牧場的馬", 32, GOLD)
 	for h: Horse in s.studs:
 		var v := _card(body)
 		_text(v, "%s　%s　%d 戰 %d 勝" % [h.name, h.age_name(), h.record.size(), h.wins()], 23)
-		_button(v, "讓給別的牧場（%s 萬）" % _num(h.value()), func(): s.part(h, h.why_retired); s.save(); studs())
+		_button(v, "讓給別的牧場（%s 萬）" % _num(s.worth(h)), func(): s.part(h, h.why_retired); s.save(); studs())

@@ -38,12 +38,14 @@ var done := false          ## 本週已行動
 var auto := false          ## 交給助手安排訓練
 var sire := ""             ## 父
 var dam := ""              ## 母
+var tree: Array = []       ## 祖父母 [父父, 父母, 母父, 母母]
+var at_stud := false       ## 開放別的牧場來配種
 var mated := 0             ## 最近一次配種的年份
 var mentors := {}          ## 同場過的傳說名馬 -> 次數
 var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
 
 const SAVED := ["name", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "sharp", "fat", "weight",
-	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated", "mentors"]
+	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated", "mentors", "tree", "at_stud"]
 
 static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
 	var e := RaceEntry.random(rng, level)
@@ -85,6 +87,9 @@ static func foal(rng: RandomNumberGenerator, dad: Horse, mum: Horse, bonus: floa
 	h.age = 2
 	h.sire = dad.name
 	h.dam = mum.name
+	h.tree = [dad.sire, dad.dam, mum.sire, mum.dam]
+	if StudBook.crossed(dad, mum) != "":
+		StudBook.cross(h)
 	return h
 
 func to_dict() -> Dictionary:

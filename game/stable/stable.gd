@@ -55,6 +55,8 @@ var log_lines: Array = []    ## 上週發生的事（助手訓練等）
 var year_log := {}
 var summary := {}            ## 上一年的總結，看過後清空
 var sale := {}               ## 這場拍賣的進度 {at: [年, 週], done: [編號], checked: [編號]}
+var proud: Array = []        ## 本週自家種馬的孩子在別的馬房贏得重賞
+var book := {}               ## 自家種馬與繁殖牝馬的後代成績，見 StudBook
 var taught: Array = []       ## 看過的新手提示，見 Coach
 var rng := RandomNumberGenerator.new()
 
@@ -80,7 +82,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught", "legends", "sale"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught", "legends", "sale", "book", "proud"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -136,6 +138,8 @@ static func _read(p: String) -> Stable:
 	for k in HERDS:
 		for q in d.get(k, []):
 			s.get(k).append(Horse.from_dict(q))
+			if k == "studs" and not q.has("at_stud"):      # 種馬系統之前的存檔
+				s.studs[-1].at_stud = true
 	if d.has("horse") and not d.horse.is_empty():      # 第 1 版只有一匹馬
 		s.horses.append(Horse.from_dict(d.horse))
 	for o in d.offers:
@@ -272,9 +276,13 @@ func _drop(h: Horse) -> void:
 	_fill()
 	_advance()
 
+## 賣價。牡馬加上種馬的身價
+func worth(h: Horse) -> int:
+	return h.value() + (StudBook.fee(self, h) * 30 if not h.female and h.age <= StudBook.OLD else 0)
+
 ## 馬離開，回傳收入
 func part(h: Horse, why: String) -> int:
-	var v := h.value()
+	var v := worth(h)
 	money += v
 	year_log.earned += v
 	if h.name != "":
@@ -285,6 +293,8 @@ func part(h: Horse, why: String) -> int:
 ## 引退後留在牧場
 func keep_as_stud(h: Horse) -> void:
 	studs.append(h)
+	h.at_stud = true
+	StudBook.entry(self, h)
 	horses.erase(h)
 	h.hurt = 0
 	cur = clampi(cur, 0, maxi(0, horses.size() - 1))
@@ -319,24 +329,49 @@ func upkeep() -> int: return UPKEEP * horses.size() + STUD_UPKEEP * studs.size()
 const STUD_FEE := [400, 1500, 5000]
 func make_public_studs() -> void:
 	public_studs.clear()
-	for female in [false, true]:
-		for k in 3:
-			var h := Horse.create(rng, 45.0, [24.0, 31.0, 38.0][k])
-			h.female = female
-			h.age = 6
-			h.name = "%s牧場的%s" % [["青葉", "白樺", "皇家"][k], "牝馬" if female else "種馬"]
-			public_studs.append(h)
+	# 種馬是傳說名馬，費用依實力分三級；每年輪替
+	var pool := Auction.sires()
+	pool.sort_custom(func(a, b): return Legends.LIST[a][8] < Legends.LIST[b][8])
+	for k in 3:
+		var part := pool.slice(pool.size() * k / 3, pool.size() * (k + 1) / 3)
+		public_studs.append(_legend_stud(part[rng.randi() % part.size()], k))
+	for k in 3:
+		var h := Horse.create(rng, 45.0, [24.0, 31.0, 38.0][k])
+		h.female = true
+		h.age = 6
+		h.name = "%s牧場的牝馬" % ["青葉", "白樺", "皇家"][k]
+		public_studs.append(h)
+
+func _legend_stud(i: int, k: int) -> Horse:
+	var x: Array = Legends.LIST[i]
+	var h := Horse.create(rng, 45.0, [24.0, 30.0, 36.0][k])
+	h.name = x[0]
+	h.female = false
+	h.age = 10
+	h.coat = x[3]
+	h.style = x[4]
+	h.stride = x[5]
+	for a in x[9]:
+		h.cap[a] = minf(97.0, h.cap[a] + 5.0)
+	h.traits.assign(x[10])
+	h.known.assign(x[10])
+	return h
 
 func stud_fee(h: Horse) -> int:
 	var k := public_studs.find(h)
-	return STUD_FEE[k % 3] if k >= 0 else 0
+	return STUD_FEE[k % 3] if k >= 0 else (StudBook.SURROGATE if h.female and horses.has(h) else 0)
 
-func sires() -> Array: return studs.filter(func(h): return not h.female) + public_studs.slice(0, 3)
-func dams() -> Array: return studs.filter(func(h): return h.female) + public_studs.slice(3)
+func sires() -> Array: return StudBook.mine(self, false) + public_studs.slice(0, 3)
+func dams() -> Array: return StudBook.mine(self, true) + public_studs.slice(3)
 
 func refuse_breed(dad: Horse, mum: Horse) -> String:
 	if public_studs.has(dad) and public_studs.has(mum):
 		return "至少要有一匹是自己的馬"
+	for h in [dad, mum]:
+		if not public_studs.has(h) and StudBook.refuse(self, h) != "":
+			return StudBook.refuse(self, h)
+	if StudBook.too_close(dad, mum):
+		return "血緣太近，不能配種"
 	if mum.mated == year:
 		return "%s今年已經配過種了" % mum.name
 	if money < stud_fee(dad) + stud_fee(mum) + 100:
@@ -348,6 +383,12 @@ func refuse_breed(dad: Horse, mum: Horse) -> String:
 func breed(dad: Horse, mum: Horse) -> void:
 	_pay(stud_fee(dad) + stud_fee(mum) + 100)
 	mum.mated = year
+	for q in [dad, mum]:
+		if not public_studs.has(q):
+			StudBook.entry(self, q)
+		if horses.has(q):      # 現役馬會分心
+			q.fatigue = minf(100.0, q.fatigue + 8.0)
+			q.sharp = maxf(0.0, q.sharp - 6.0)
 	var l: int = level_of.farm
 	var h := Horse.foal(rng, dad, mum, l * 1.5)
 	for k in Horse.ABILITIES:
@@ -392,6 +433,8 @@ func _advance() -> void:
 func next_week() -> void:
 	log_lines = []
 	news = Rivals.week(self)
+	log_lines = proud + StudBook.week(self)
+	proud = []
 	for h in horses:
 		if h.auto and not h.done and not h.retired:
 			var o := _work(h, Training.choose(h), 1)
@@ -433,8 +476,12 @@ func _next_year() -> void:
 				h.cap[k] = minf(h.cap[k], h.now[k] + 3.0)
 		if h.age >= Horse.RETIRE_AGE and not h.retired:
 			Training.retire(h, "年齡到了，光榮引退")
-	for h in studs:
+	for h in studs.duplicate():
 		h.age += 1
+		if h.age > StudBook.OLD:
+			log_lines.append("%s %d 歲了，搬到草原牧場安享晚年。" % [h.name, h.age])
+			studs.erase(h)
+			past.append({"name": h.name, "age": h.age, "starts": h.record.size(), "wins": h.wins(), "big": h.wins(RaceCalendar.Cls.GRADED), "earned": h.earned, "why": "安享晚年"})
 	summary.foals = 0
 	for o in foals:
 		if o.year <= year:
@@ -443,10 +490,13 @@ func _next_year() -> void:
 	foals = foals.filter(func(o): return o.year > year)
 	_fill()
 	make_public_studs()
+	var fresh := []
 	for r in rivals:      # 對手也會世代交替
 		if rng.randf() < 0.3:
 			faced.erase(r.name)
 			r.erase("cv")
+			r.erase("sire")
+			fresh.append(r)
 			r.seed = rng.randi()
 			r.name = spare_name()
 	for k in rivals.size():
@@ -454,6 +504,7 @@ func _next_year() -> void:
 		var x = rivals[k].level
 		rivals[k].level = rivals[j].level
 		rivals[j].level = x
+	log_lines.append_array(StudBook.heirs(self, fresh))
 
 ## 年度代表馬：一年拿下兩座以上 G1
 func _awards() -> void:
@@ -644,6 +695,9 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 		if r.cls >= RaceCalendar.Cls.GRADED:
 			trophies.append({"year": year, "name": r.name, "cls": r.cls, "horse": h.name})
 			_series(h)
+	var proud := StudBook.result(self, [h.sire, h.dam], h.name, r, place)
+	if proud != "":
+		report.notes.append(proud)
 	var star := Legends.after(self, rec, i, place)
 	if not star.is_empty():
 		report.legend = star

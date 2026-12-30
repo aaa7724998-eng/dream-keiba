@@ -47,6 +47,10 @@ static func note(s: Stable, r: Dictionary, order: Array, field: Array) -> void:
 			if big and r.cls >= c.best_cls:
 				c.best_cls = r.cls
 				c.best = r.name
+			if q.has("sire"):
+				var t := StudBook.result(s, [q.sire], q.name, r, 1)
+				if t != "":
+					s.proud.append(t)
 
 ## 補完本週玩家沒看的比賽，回傳重賞新聞
 static func week(s: Stable) -> Array:
@@ -86,9 +90,11 @@ static func week(s: Stable) -> Array:
 ## 出馬表上的一行，沒有成績回傳空字串
 static func line(s: Stable, n: String) -> String:
 	var c := of(s, n)
+	var dad := StudBook.sire_of(s, n)
+	dad = "父 %s　" % dad if dad != "" else ""
 	if c.is_empty():
-		return ""
-	var t := "公開賽以上 %d 戰 %d 勝" % [c.starts, c.wins]
+		return dad.strip_edges()
+	var t := dad + "公開賽以上 %d 戰 %d 勝" % [c.starts, c.wins]
 	if c.g1 > 0:
 		t += "　G1 %d 勝" % c.g1
 	elif c.big > 0:
