@@ -12,6 +12,7 @@ const EVENTS := {
 	"fall": [100, 1.6, 3.4], "pileup": [98, 1.0, 3.0], "unseated": [95, 1.4, 3.2], "jump_over": [92, 1.0, 1.6],
 	"interference": [80, 1.2, 2.4], "stumble": [75, 1.0, 2.2], "trait": [60, 0.8, 2.6], "lead": [55, 1.4, 2.4], "contact": [40, 1.0, 1.8]}
 
+const SPAN := {"close": 3.6, "rider": 3.6, "rear": 3.6, "low": 3.0, "pass": 3.2, "duel": 4.0, "chase": 3.6}      ## 各種鏡頭停留多久
 const CRASH := ["fall", "pileup", "unseated"]
 
 var rec: RaceRecording
@@ -68,13 +69,13 @@ func _base(win: int) -> void:
 	var k := 0
 	# 霧天看不到遠處，只用近的鏡頭
 	var fog := rec.setup.weather == RaceSetup.Weather.FOG
-	var cycle := ["side", "front", "close", "side", "front", "side", "close", "rider"] if fog else ["side", "front", "close", "aerial", "rear", "side", "close", "rider"]
+	var cycle := ["side", "low", "close", "front", "duel", "side", "chase", "rider"] if fog else ["side", "low", "close", "aerial", "pass", "duel", "front", "rider", "side", "chase", "close", "rear"]
 	while t < turn - 2.0:
 		var kind: String = cycle[k % cycle.size()]
-		var span := 4.0 if kind in ["close", "rider", "rear"] else 6.0
+		var span: float = SPAN.get(kind, 5.5)
 		var who := -1
-		if kind in ["close", "rider"]:
-			who = mine if mine >= 0 and k % 8 != 7 else rec.ranking(t)[[0, 1, 3][k % 3]]
+		if kind in ["close", "rider", "chase"]:
+			who = mine if mine >= 0 and k % 8 != 7 else rec.ranking(t)[[0, 1, 3][k % 3] if kind != "chase" else 3]
 		elif kind == "rear":
 			who = _last_running(t)
 		if rec.state_at(maxi(who, 0), t + span) in [RaceSim.State.DOWN, RaceSim.State.LOOSE]:
@@ -83,15 +84,68 @@ func _base(win: int) -> void:
 		_shot(t, minf(t + span, turn), kind, who, "mine" if who >= 0 and who == mine else "")
 		t += span
 		k += 1
-	_shot(turn, home, "front", -1)
-	_shot(home, r200, "front" if fog else "tv", -1)
-	# 自己的馬還有機會時，直線多給一個特寫
-	if mine >= 0 and r200 - home > 6.0:
-		var m := (home + r200) * 0.5
-		if rec.ranking(m).find(mine) < rec.n / 2 and rec.state_at(mine, m) == RaceSim.State.RUN:
-			_shot(m - 1.4, m + 1.4, "close", mine, "mine")
-	_shot(r200, line, "side", -1)
+	_shot(turn, home + 1.2, "sweep", -1)
+	_home(home + 1.2, line, fog)
 	_shot(rec.times[win] + 2.6, live_end + 1.0, "close", win, "winner")
+
+## 最後直線的分鏡：遠景交代全局，之後在領先、追趕、並排之間來回切，越接近終點切得越快
+func _home(a: float, b: float, fog: bool) -> void:
+	var beats := ["front" if fog else "tv", "chase", "side", "low", "duel", "mine", "side", "face", "chase", "pass", "duel", "side"]
+	var t := a
+	var k := 0
+	var prev := ""
+	while t < b - 0.8:
+		var u := (t - a) / maxf(b - a, 1.0)
+		var span := lerpf(3.0, 1.9, u)
+		var kind: String = beats[k % beats.size()]
+		var who := -1
+		match kind:
+			"mine":
+				kind = "side"
+				if mine >= 0 and rec.ranking(t).find(mine) < rec.n / 2 and _running(mine, t + span):
+					kind = "close"
+					who = mine
+			"chase":
+				who = _charger(t)
+			"face":
+				who = rec.ranking(t)[0]
+		if who >= 0 and not _running(who, t + span):
+			who = -1
+			kind = "side"
+		if kind == "duel":      # 第二名離太遠就不拍並排，改拍追趕的馬
+			var o := rec.ranking(t + span * 0.5)
+			if o.size() < 2 or rec.sample(rec.s, o[0], t + span * 0.5) - rec.sample(rec.s, o[1], t + span * 0.5) > 5.0:
+				kind = "close"
+				who = _charger(t)
+		if kind == "chase" and who < 0:
+			kind = "front"
+		if kind == "side" and (prev == "side" or b - t - span < 3.0):      # 同樣的側面不連續用
+			who = rec.ranking(t)[0]
+			kind = "low" if prev != "low" and _running(who, t + span) else "front"
+			who = -1
+		if b - t - span < 1.5:      # 最後一段留給側面，一直跟到衝線鏡頭
+			span = b - t
+			kind = "side"
+			who = -1
+		_shot(t, minf(t + span, b), kind, who, "mine" if who >= 0 and who == mine else "")
+		t += span
+		k += 1
+		prev = kind
+
+func _running(i: int, t: float) -> bool:
+	return rec.state_at(i, t) <= RaceSim.State.STUMBLE
+
+## 正在追上來的馬：第二到第八位之中，比領先馬快最多的
+func _charger(t: float) -> int:
+	var o := rec.ranking(t)
+	var best := -1
+	var top := -9.0
+	for k in range(1, mini(8, o.size())):
+		var x := rec.sample(rec.v, o[k], t) - k * 0.04 + (0.3 if o[k] == mine else 0.0)
+		if _running(o[k], t) and x > top:
+			top = x
+			best = o[k]
+	return best
 
 func _last_running(t: float) -> int:
 	var o := rec.ranking(t)

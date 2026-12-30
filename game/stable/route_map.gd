@@ -2,7 +2,7 @@ class_name RouteMap
 extends Control
 ## 賽後路線圖：俯視賽道、自己的路線與編號的關鍵時刻；下方是順位變化。
 
-const LINE := Color("ffd84a")
+const LINE := UiKit.HOT2
 var rep := {}
 
 func show_report(r: Dictionary) -> void:
@@ -16,9 +16,9 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var c := Course.load_index(rep.race.course, rep.dist)
 	var box := Rect2(26, 20, size.x - 52, 230)
-	var ext := Vector2(c.extent + 2.0 * c.width, 2.0 * (c.radius + c.width))
-	var k := minf(box.size.x / ext.x, box.size.y / ext.y)
-	var mid := c.middle
+	var ext := UiKit.track_bounds(c)
+	var k := minf(box.size.x / ext.size.x, box.size.y / ext.size.y)
+	var mid := ext.get_center()
 	var WIDE := 2.2      # 橫向誇張畫，才看得出內外側
 	var at := func(rem: float, la: float) -> Vector2:
 		var a: Vector2 = c.locate(rem, 0.0)[0]
@@ -30,7 +30,7 @@ func _draw() -> void:
 		for q in 121:
 			var e: Vector2 = c.loop(c.lap * q / 120.0, la * WIDE)[0] - mid
 			ring.append(box.get_center() + Vector2(e.x, -e.y) * k * 0.94)
-		draw_polyline(ring, Color(1, 1, 1, 0.35), 2.0, true)
+		draw_polyline(ring, Color(1, 1, 1, 0.45), 2.5, true)
 	draw_line(at.call(0.0, 0.0), at.call(0.0, c.width), Color.WHITE, 3.0)
 	var pts := PackedVector2Array()
 	for p: Vector2 in rep.path:
@@ -50,12 +50,13 @@ func _draw() -> void:
 		used.append(q)
 		if q != p:
 			draw_line(p, q, Color(1, 1, 1, 0.6), 1.5)
-		draw_circle(q, 14.0, Color("d8433b"))
+		draw_circle(q, 16.0, UiKit.INK)
+		draw_circle(q, 14.0, UiKit.HOT)
 		draw_string(font, q + Vector2(-14, 7), str(m + 1), HORIZONTAL_ALIGNMENT_CENTER, 28, 19, Color.WHITE)
 	# 順位
 	var g := Rect2(60, 292, size.x - 90, 100)
 	draw_string(font, Vector2(8, 280), "順位變化", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.7))
-	draw_rect(g, Color(1, 1, 1, 0.05))
+	draw_rect(g, Color(UiKit.INK, 0.8))
 	var n: int = rep.n
 	draw_string(font, Vector2(8, g.position.y + 16), "1", HORIZONTAL_ALIGNMENT_CENTER, 44, 18)
 	draw_string(font, Vector2(8, g.end.y), str(n), HORIZONTAL_ALIGNMENT_CENTER, 44, 18)

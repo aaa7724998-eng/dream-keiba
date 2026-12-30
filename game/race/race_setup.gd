@@ -17,6 +17,7 @@ var crowd := 0.3         ## 觀眾密度 0 到 1
 var turn_at := -1.0      ## 比賽中變天的時刻（開閘後秒數），負數代表不變
 var turn_to := Weather.CLEAR
 var turn_wet := 0.0      ## 變天後的濕度
+var month := 0           ## 1 到 12，只影響風景；0 代表不指定
 var title := ""          ## 比賽名稱，自由觀賽時為空字串
 var no := 0              ## 當天第幾場，0 代表沒有
 var story := {}          ## 自己的馬的背景：{pre: [[台詞, 參數]], post: [...], foes: [馬的位置]}

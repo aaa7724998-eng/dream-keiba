@@ -2,7 +2,7 @@ extends Node3D
 ## 比賽轉播畫面。只讀錄製資料：導播排鏡頭、播報出字幕與語音、觀眾與聲音跟著賽況變化。
 
 ## [名稱, RaceCamera 的 kind]；第一個由導播決定
-const CAMS := [["導播", ""], ["側面", "side"], ["前方", "front"], ["空拍", "aerial"], ["騎師", "rider"], ["近拍", "close"], ["看台", "tv"]]
+const CAMS := [["導播", ""], ["側面", "side"], ["前方", "front"], ["空拍", "aerial"], ["騎師", "rider"], ["近拍", "close"], ["貼地", "low"], ["追逐", "chase"], ["看台", "tv"]]
 const HOURS := [["時段：自動", -1.0], ["清晨", 6.5], ["白天", 13.0], ["黃昏", 17.3], ["夜間", 20.0]]
 const CROWDS := [0.1, 0.3, 0.65, 0.95]
 var rec: RaceRecording
@@ -33,7 +33,6 @@ var stands: CrowdShow
 var pre: PreRace              ## 賽前進場（美術端）
 var post: PostRace            ## 賽後頒獎（美術端）
 var _scene := ""              ## 目前由誰擺放馬匹：pre、post 或空白（比賽資料）
-var tags: Array[Label3D] = []
 var cam: Camera3D
 var eye: RaceCamera
 var sound: RaceSound
@@ -47,14 +46,11 @@ var _s := HorseMotion.Sample.new()
 var _frame := 0
 var _cut := true
 var _hidden := -1
-var l_info: Label
-var l_say: Label
-var l_card: Label
-var l_replay: Label
+var hud: RaceHud               ## 轉播介面（美術端 art/ui）
 var l_perf: Label
-var strip: HBoxContainer
 var more: VBoxContainer
-var chips: Array[Button] = []
+var bar: Control               ## 下方按鈕列，沒操作時變淡
+var _idle := 0.0
 var b_out: Button
 var b := {}
 
@@ -86,34 +82,19 @@ func _ui() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
-	var top := VBoxContainer.new()
-	root.add_child(top)
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 16)
-	top.offset_top = 40
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l_info = _label(top, 26)
-	strip = HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 3)
-	top.add_child(strip)
-	l_replay = _label(top, 34)
-	l_replay.add_theme_color_override("font_color", Color("ffd84a"))
-	l_card = _label(top, 28)
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.03, 0.05, 0.08, 0.55)
-	back.set_corner_radius_all(8)
-	back.set_content_margin_all(10)
-	l_card.add_theme_stylebox_override("normal", back)
-	l_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	hud = RaceHud.new()
+	root.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.can_pick = not career
+	hud.picked.connect(func(i): pick(-1 if mine == i else i))
 	var bot := VBoxContainer.new()
 	root.add_child(bot)
-	bot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 16)
+	bar = bot
+	bot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 10)
 	bot.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bot.offset_bottom = -24
+	bot.offset_bottom = -18
 	bot.add_theme_constant_override("separation", 8)
 	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l_say = _label(bot, 32)
-	l_say.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l_say.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	more = VBoxContainer.new()
 	more.add_theme_constant_override("separation", 8)
 	more.visible = false
@@ -122,6 +103,7 @@ func _ui() -> void:
 		b_out = Button.new()
 		b_out.text = "看賽後報告"
 		b_out.custom_minimum_size.y = 76
+		UiKit.dress(b_out, true)
 		b_out.add_theme_font_size_override("font_size", 28)
 		b_out.focus_mode = Control.FOCUS_NONE
 		b_out.pressed.connect(_leave)
@@ -141,11 +123,12 @@ func _row(box: Control, items: Array) -> void:
 	for x in items:
 		var q := Button.new()
 		q.text = x[1]
-		q.custom_minimum_size.y = 64
+		q.custom_minimum_size.y = 54
+		UiKit.dress(q)
 		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		q.clip_text = true
 		q.focus_mode = Control.FOCUS_NONE
-		q.add_theme_font_size_override("font_size", 23)
+		q.add_theme_font_size_override("font_size", 21)
 		q.pressed.connect(x[2])
 		h.add_child(q)
 		b[x[0]] = q
@@ -158,6 +141,14 @@ func _label(p: Control, size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
 	return l
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch or e is InputEventMouseButton:
+		_idle = 0.0
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		hud.tap(hud.get_local_mouse_position())
 
 func _leave() -> void:
 	Stable.showing = null
@@ -243,11 +234,13 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 	add_child(world)
 	course = CourseVisual.new()
 	world.add_child(course)
+	CourseScenery.month = r.month
 	course.build(r.course, r.distance, rec.n)
 	course.set_weather(r.weather, 1.0, r.wetness, r.rail_wear)
 	_turned = false
 	course.set_wind(r.wind)
 	course.set_time(r.hour)
+	CutIn.light(course.sun)
 	cam = Camera3D.new()
 	cam.far = 2600.0
 	cam.near = 0.1
@@ -255,10 +248,6 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 	cam.make_current()
 	rigs.clear()
 	_hidden = -1
-	tags.clear()
-	chips.clear()
-	for c in strip.get_children():
-		c.queue_free()
 	for i in rec.n:
 		var h := RaceHorse.new()
 		world.add_child(h)
@@ -270,24 +259,6 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 		if side:
 			h.visual.fall_side = side
 		rigs.append(h)
-		var l := Label3D.new()
-		l.text = str(i + 1)
-		l.font_size = 64
-		l.outline_size = 20
-		l.pixel_size = 0.005
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.position.y = 2.75
-		h.add_child(l)
-		tags.append(l)
-		var q := Button.new()
-		q.custom_minimum_size = Vector2(0, 46)
-		q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		q.focus_mode = Control.FOCUS_NONE
-		q.add_theme_font_size_override("font_size", 19)
-		if not career:
-			q.pressed.connect(func(): pick(-1 if mine == rank[i] else rank[i]))
-		strip.add_child(q)
-		chips.append(q)
 	eye = RaceCamera.new(rec, course, rigs)
 	_plan()
 	stands = CrowdShow.new()
@@ -311,6 +282,14 @@ func _plan() -> void:
 	director = Director.new(rec, odds, mine)
 	talk = Commentary.new(rec, odds, director)
 	crowd = Crowd.new(rec, odds, director.time_at(rec.setup.course.home), mine)
+	hud.sky = RaceSetup.WEATHER_NAMES[rec.setup.weather]
+	hud.hours = course.time_name() if course else ""
+	hud.setup(rec, odds, director.time_at(rec.setup.course.home), mine, _title(), rigs)
+
+func _title() -> String:
+	if career and Stable.current and Stable.current.report.has("race"):
+		return Stable.current.report.race.name
+	return "%s%s" % [rec.setup.course.name, [" 未勝利戰", " 條件戰", " 重賞觀賽", " G1 觀賽"][Odds.grade(rec.setup)]]
 
 ## 指定自己的馬：導播和播報會多照顧牠，從目前時間接著播
 func pick(i: int) -> void:
@@ -329,7 +308,6 @@ func restart() -> void:
 	air = t
 	_line = -1
 	_enter(0)
-	l_say.text = ""
 	voice.hush()
 	if not playing:
 		_toggle()
@@ -368,7 +346,7 @@ func _process(dt: float) -> void:
 	var step := 0.0
 	if playing:
 		var p := director.program[seg]
-		step = dt * rate * p.rate
+		step = dt * rate * p.rate * _ramp(p)
 		t += step
 		air = t if t <= director.live_end and not p.replay and seg < director.program.size() - 1 else air + dt * rate
 		if t >= p.t1:
@@ -378,6 +356,15 @@ func _process(dt: float) -> void:
 				t = p.t1
 				step = 0.0
 	refresh(step, dt)
+
+## 衝線瞬間放慢；差距越小放得越慢
+func _ramp(p: Dictionary) -> float:
+	if p.replay or p.kind != "finish" or rate != 1.0:
+		return 1.0
+	var o := rec.finish_order
+	var w := rec.times[o[0]]
+	var close := o.size() > 1 and rec.times[o[1]] - w < 0.12
+	return lerpf(1.0, 0.28 if close else 0.45, smoothstep(w - 0.75, w - 0.45, t) * smoothstep(w + 0.35, w + 0.1, t))
 
 ## step：比賽時間前進量；dt：實際經過時間
 func refresh(step: float, dt: float) -> void:
@@ -405,13 +392,12 @@ func refresh(step: float, dt: float) -> void:
 		var ds := maxf(1.0, rec.sample(rec.s, i, now + 0.15) - rec.sample(rec.s, i, now - 0.15))
 		h.transform = course.place(D - s + RaceHorse.NOSE, la, -c.dir * atan(dl / ds))
 		var far := cam.global_position.distance_to(h.position)
-		tags[i].visible = (i == mine or kind in ["aerial", "tv", "front", "side"]) and kind != "gate_face" and not (kind == "rider" and i == target) and far < 160.0
-		tags[i].modulate = Color("ffd84a") if i == mine else Color.WHITE
 		# 遠處的馬隔格更新，節省手機運算；鏡頭拉近時不能省
 		if far > 90.0 and cam.fov > 25.0 and (_frame + i) % 3 != 0 and step > 0.0 and not _cut:
 			continue
 		motion.sample(i, now, _s)
 		h.apply(_s, now)
+		h.set_form(hud.glow(i), step)
 		if t < 0.0:
 			h.visual.refresh(step)
 	var hide := target if kind == "rider" else -1      # 騎師視角時藏起自己
@@ -425,7 +411,7 @@ func refresh(step: float, dt: float) -> void:
 	_turn_sky(now, dt)
 	if scene == "":
 		course.gate.set_race_time(t)
-		eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut)
+		eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut, clampf((t - p.t0) / maxf(p.t1 - p.t0, 0.1), 0.0, 1.0))
 	_cut = false
 	course.update(step, cam, clampf(D - rec.sample(rec.s, target, now), -200.0, D))
 	stands.update(step, t)
@@ -434,7 +420,7 @@ func refresh(step: float, dt: float) -> void:
 	sound.update(dt, t, crowd, cam.global_position.distance_to(pack), rec.sample(rec.v, rank[0], now) if t > 0.0 else 0.0, course.rain_amount(), rate * p.rate if playing else 0.0, not p.replay)
 	_sing()
 	_talk()
-	_hud()
+	_hud(dt, kind)
 
 ## 比賽中變天。順著播就慢慢變，重播或重看時直接換
 func _turn_sky(now: float, dt: float) -> void:
@@ -467,41 +453,20 @@ func _talk() -> void:
 		_line = k
 		if rate == 1.0 and playing:
 			voice.say(talk.lines[k])
+	_say = {}
 	if k >= 0 and air < talk.lines[k].t + talk.lines[k].dur + 1.2:
-		var x: Dictionary = talk.lines[k]
-		l_say.text = ("解說：" if x.who else "") + String(x.text).trim_suffix("。")
-		l_say.modulate = Color("cfe3ff") if x.who else Color.WHITE
-	else:
-		l_say.text = ""
+		_say = talk.lines[k]
+var _say := {}
 
-func _hud() -> void:
-	var r := rec.setup
+func _hud(dt: float, kind: String) -> void:
 	var p := director.program[seg]
-	var rem := maxf(0.0, r.distance - rec.sample(rec.s, rank[0], maxf(t, 0.0)))
-	l_info.text = "%s %s%dm　%s" % [r.course.name, "泥地" if r.course.surface else "草地", r.distance, "剩 %d m" % rem if t > 0.0 else Odds.GRADES[Odds.grade(r)]]
-	strip.visible = t > -2.5
-	for k in rec.n:
-		chips[k].text = str(rank[k] + 1)
-		chips[k].modulate = Color("ffd84a") if rank[k] == mine else Color.WHITE
-	l_replay.visible = p.replay
-	l_replay.text = "重播"
-	b.again.text = "跳過" if t < -2.5 or p.replay else "重看"
 	var last := seg == director.program.size() - 1
+	_idle = 0.0 if more.visible or last or not playing else _idle + dt
+	bar.modulate.a = lerpf(bar.modulate.a, 1.0 if _idle < 4.0 else 0.35, 1.0 - exp(-dt * 6.0))
+	b.again.text = "跳過" if t < -2.5 or p.replay else "重看"
 	if career:
 		b_out.visible = last
-	var photo: bool = last and t - p.t0 > 18.0 and t < p.t1      # 頒獎合照有自己的看板
-	l_card.visible = (t > -16.5 and t < -2.5) or (last and not photo)       # 看台與圍場時不擋畫面
-	if t < -2.5:
-		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [("第 %d 場　" % r.no if r.no > 0 else "") + RaceSetup.WEATHER_NAMES[r.weather], course.time_name(), rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
-	elif last:
-		var w := rec.times[rec.order[0]]
-		var rows := []
-		for k in mini(5, rec.order.size()):
-			var i: int = rec.order[k]
-			rows.append("%d　%d號 %s（%d人氣）%s" % [k + 1, i + 1, r.entries[i].name, odds.rank[i], "　%d:%04.1f" % [int(w) / 60, fmod(w, 60.0)] if k == 0 else ""])
-		if mine >= 0 and rec.order.find(mine) >= 5:
-			rows.append("%d　%d號 %s" % [rec.order.find(mine) + 1, mine + 1, r.entries[mine].name])
-		l_card.text = "比賽結果\n" + "\n".join(rows)
+	hud.update(dt, t, rank, p, kind, cam, last, String(_say.get("text", "")).trim_suffix("。"), int(_say.get("who", 0)), cam_mode == 0 or p.kind in ["pre", "post"])
 	if more.visible:
 		b.voice.text = "語音：" + ("開" if voice.on else "關")
 		b.music.text = "音樂：" + ("開" if Prefs.on("music") else "關")
@@ -510,8 +475,6 @@ func _hud() -> void:
 ## 賽前、賽後的演出由美術端擺放馬匹並建議鏡頭
 func _stage(x: Node3D, u: float, dt: float) -> void:
 	x.apply(u, dt)
-	for l in tags:
-		l.visible = false
 	var c: Array = x.camera(u)
 	cam.fov = c[2]
 	cam.look_at_from_position(c[0], c[1])
