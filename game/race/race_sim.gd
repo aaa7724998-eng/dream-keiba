@@ -91,6 +91,7 @@ func _prepare(r: RaceSetup) -> void:
 	rs.resize(n)
 	rec.times.resize(n)
 	rec.times.fill(-1.0)
+	wet_now = r.wetness
 	var dirt := c.surface == Course.Surface.DIRT
 	var far := clampf((D - 1000.0) / 1600.0, 0.0, 1.2)
 	for i in n:
@@ -121,8 +122,11 @@ func _prepare(r: RaceSetup) -> void:
 		bend_k[i] = 0.030 - agi[i] * 0.022 + e.stride * 0.004
 		# 場地
 		var wet := r.wetness * (1.0 - pw * 0.12 + e.stride * 0.2)
+		var soft := (0.10 if dirt else 0.45) * (1.0 - pw * 0.12 + e.stride * 0.2)
 		if q.has("mudder"):
 			wet *= 0.65
+			soft *= 0.65
+		wet_k.append(soft)
 		cs[i] -= wet * (0.10 if dirt else 0.45)
 		vmax[i] -= wet * (0.15 if dirt else 0.65)
 		if dirt:
@@ -180,6 +184,12 @@ func _even(i: int, rem: float, frac: float) -> float:
 
 func _step() -> bool:
 	t += DT
+	if setup.turn_at >= 0.0:      # 比賽中變天，場地跟著改變
+		var d := setup.wet_at(t) - wet_now
+		wet_now += d
+		for i in n:
+			cs[i] -= d * wet_k[i]
+			vmax[i] -= d * wet_k[i] * 1.45
 	# 近乎有序，插入排序即可
 	for x in range(1, n):
 		var i := ord[x]
@@ -223,6 +233,8 @@ func _step() -> bool:
 	_tail += DT
 	return _tail < 6.0
 var _tail := 0.0
+var wet_now := 0.0
+var wet_k := PackedFloat32Array()      ## 每匹馬受濕度影響的程度
 
 func _lead() -> void:
 	for i in ord:
@@ -428,7 +440,7 @@ func _drive(i: int, x: int, target: float, tick: int) -> void:
 		if v[i] > 12.0:
 			w[i] = clampf(w[i] - _drain(i, ve) * DT, 0.0, w0[i])
 		var tired := 1.0 - w[i] / w0[i]
-		if st[i] == State.RUN and s[i] > 80.0 and rng.randf() < P_MISSTEP * (1.0 + 4.0 * tired) * (1.0 + setup.wetness):
+		if st[i] == State.RUN and s[i] > 80.0 and rng.randf() < P_MISSTEP * (1.0 + 4.0 * tired) * (1.0 + wet_now):
 			_stumble(i, -1, 0.5)
 	# 橫向
 	var vmaxl := (0.7 + agi[i] * 0.9) * smoothstep(3.0, 12.0, v[i])
@@ -540,7 +552,7 @@ func _contacts() -> void:
 					cool[b] = 2.0
 					if close > 1.0:
 						_event("clip", b, a, close)
-					if rng.randf() < P_CLIP * (0.4 + close) * (1.6 if tr[b].has("threader") else 1.0) * (1.0 + setup.wetness * 0.5):
+					if rng.randf() < P_CLIP * (0.4 + close) * (1.6 if tr[b].has("threader") else 1.0) * (1.0 + wet_now * 0.5):
 						_stumble(b, a, 0.8)
 				continue
 			var sg := 1.0 if dl >= 0.0 else -1.0

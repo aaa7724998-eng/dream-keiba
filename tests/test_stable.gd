@@ -163,6 +163,7 @@ func _saves() -> void:
 	for q in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(Stable.path + q)
 	_systems()
+	_world()
 	_odds()
 
 func _systems() -> void:
@@ -249,3 +250,57 @@ func _odds() -> void:
 	var rec := s.watch(r, x)
 	var b: Dictionary = s.report.bets[0]
 	check(b.win == (rec.order.find(o.by_rank[0]) in [0, 1, 2]) and s.bets.is_empty() and s.races().size() > 0 and s.refuse(Horse.create(s.rng, 50, 20), r) != "", "觀賽後開獎，不能重看重買")
+
+## 一天的天氣、騎師休養、播報背景
+func _world() -> void:
+	var W := RaceSetup.Weather
+	var turned := 0
+	var jumps := 0
+	var bad_no := 0
+	for w in range(1, 49):
+		for c in Course.LIST.size():
+			var d := RaceCalendar.day(3, 1, w, c)
+			if d.size() != RaceCalendar.RACES:
+				check(false, "一天要有 12 場")
+			for k in range(1, 12):
+				turned += int(d[k].weather != d[k - 1].weather)
+				jumps += int(absf(d[k].wetness - d[k - 1].wetness) > 0.2)
+		var seen := {}
+		for r in RaceCalendar.week(3, 1, w):
+			bad_no += int(r.no < 1 or r.no > 12 or seen.has([r.course, r.no]))
+			seen[[r.course, r.no]] = true
+	check(turned > 20 and jumps == 0, "天氣會在一天中改變 %d 次，濕度不會突然跳動" % turned)
+	check(bad_no == 0, "場次編號不重複")
+	var s := Stable.fresh(12)
+	s.buy(0)
+	s.set_name("測試馬")
+	check(s.hurt_jockey("小野遙", 3) and s.hurt_jockey("石田勝", 3) and not s.hurt_jockey("大岩剛", 3), "至少留一位可以請的騎師")
+	s.jockey = "小野遙"
+	s.pick_jockey()
+	check(s.jockey == "大岩剛", "騎師休養時自動換人")
+	for k in 3:
+		s.next_week()
+	check(not s.out.has("小野遙"), "騎師傷癒復出")
+	# 播報背景
+	var r: Dictionary = s.races()[0]
+	var x := s.prepare(r)
+	var i := s.me(x)
+	var foe := (i + 1) % x.entries.size()
+	s.faced[x.entries[foe].name] = [4, 3]
+	var q := Story.before(s, x, i, r)
+	check(q.pre.map(func(z): return z[0]) == ["s_debut", "s_foe"] and q.foes == [foe], "介紹初次登場與宿敵")
+	s.trophies.append({"year": s.year, "name": "櫻花大賞", "cls": 5, "horse": "測試馬"})
+	s.trophies.append({"year": s.year, "name": "翠原德比", "cls": 5, "horse": "測試馬"})
+	check(Story.before(s, x, i, {"name": "北原菊花盃", "cls": 5}).pre[0][0] == "s_crown", "三冠只差一勝")
+	x.story = q
+	var rec := RaceSim.run(x)
+	x.story.post = [["e_revenge", {"a": i, "b": foe}]]
+	var o := Odds.new(x)
+	var t := Commentary.new(rec, o, Director.new(rec, o, i)).lines.map(func(l): return l.text)
+	check(t.any(func(l): return l.contains("宿敵" + x.entries[foe].name + "再次")) and t.any(func(l): return l.contains("初次登場")) and t.any(func(l): return l.contains("終於打敗")), "播報員說出背景")
+	# 比賽中變天
+	x.turn_at = 20.0
+	x.turn_to = W.RAIN
+	x.turn_wet = minf(1.0, x.wetness + 0.4)
+	var wet := RaceSim.run(x)
+	check(wet.times[wet.finish_order[0]] > rec.times[rec.finish_order[0]], "比賽中下雨，時間變慢 %.1f 秒" % (wet.times[wet.finish_order[0]] - rec.times[rec.finish_order[0]]))

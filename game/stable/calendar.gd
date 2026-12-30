@@ -43,6 +43,13 @@ static func week(sd: int, year: int, w: int) -> Array:
 			var c := (a + k * (1 + rng.randi() % (N - 1))) % N
 			var ds: Array = Course.LIST[c].dists.filter(func(d): return d <= 2500)
 			o.append({"name": "%s%s" % [Course.LIST[c].name, NAMES[cls]], "cls": cls, "course": c, "dist": ds[rng.randi() % ds.size()]})
+	var taken := {}
+	for k in range(o.size() - 1, -1, -1):      # 等級越高越晚開賽，重賞固定第 11 場
+		var no: int = [3, 5, 7, 9, 11, 11][o[k].cls]
+		while taken.has([o[k].course, no]):
+			no -= 1
+		taken[[o[k].course, no]] = true
+		o[k].no = no
 	for k in o.size():
 		o[k].week = w
 		if not o[k].has("level"):
@@ -96,3 +103,40 @@ static func weather(sd: int, year: int, w: int, course: int) -> int:
 	elif course == 5:
 		pool.append(W.FOG)
 	return pool[rng.randi() % pool.size()]
+
+const RACES := 12      ## 一天的場數
+## 某賽場當天每一場的 {weather, wetness}。雨會中途開始或停，場地跟著變濕、變乾
+static func day(sd: int, year: int, w: int, course: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([sd, year, w, course, "day"])
+	var W := RaceSetup.Weather
+	var base := weather(sd, year, w, course)
+	var falls: bool = base in [W.RAIN, W.HEAVY_RAIN, W.SNOW]
+	var from := rng.randi_range(-5, 9) if falls else 0
+	var to := from + rng.randi_range(5, 13) if falls else (rng.randi_range(3, 12) if base == W.FOG else RACES)
+	var rate: float = {W.RAIN: 0.07, W.HEAVY_RAIN: 0.14, W.SNOW: 0.09}.get(base, 0.0)
+	var top: float = {W.RAIN: 0.55, W.HEAVY_RAIN: 1.0, W.SNOW: 0.8}.get(base, 0.0)
+	var wet := 0.35 if not falls and rng.randf() < 0.2 else 0.0      # 前一天下過雨
+	var o := []
+	for k in range(mini(from, 0), RACES):
+		var now := base if k >= from and k < to else W.CLOUDY
+		if base == W.HEAVY_RAIN and (k == from or k == to - 1):
+			now = W.RAIN
+		wet = minf(top, wet + rate) if falls and k >= from and k < to else maxf(0.0, wet - 0.035)
+		if k >= 0:
+			o.append({"weather": now, "wetness": wet})
+	return o
+
+static func sky(sd: int, year: int, r: Dictionary) -> Dictionary:
+	return day(sd, year, r.week, r.course)[r.no - 1]
+
+## 下一場的天氣不同時，代表隨時可能變天
+static func may_turn(sd: int, year: int, r: Dictionary) -> int:
+	var d := day(sd, year, r.week, r.course)
+	return d[r.no].weather if r.no < RACES and d[r.no].weather != d[r.no - 1].weather else -1
+
+static func hour(r: Dictionary) -> float:
+	return 16.0 + (r.no - 1) * 0.42 if Course.LIST[r.course].night else 10.0 + (r.no - 1) * 0.6
+
+static func wet_name(x: float) -> String:
+	return "乾" if x < 0.15 else ("微濕" if x < 0.35 else ("濕" if x < 0.65 else "很濕"))
