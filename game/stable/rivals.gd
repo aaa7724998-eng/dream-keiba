@@ -55,13 +55,17 @@ static func week(s: Stable) -> Array:
 	g.seed = hash([s.sd, s.year, s.week, "rivals"])
 	var all := s.races().filter(func(r): return r.cls >= RaceCalendar.Cls.OPEN and not s.used.has(r.id))
 	all.sort_custom(func(a, b): return a.cls > b.cls)      # 強馬優先跑大比賽
-	for r in all:
+	for k in all.size():
+		var r: Dictionary = all[k]
 		var pool := []
 		for q in s.rivals:
 			if _now(s) - q.get("cv", {}).get("last", -99) > REST:
 				pool.append([absf(q.level - r.level) + g.randf() * 5.0, q])
 		pool.sort_custom(func(a, b): return a[0] < b[0])
 		var run := []
+		for z in 12:      # 重賞很多，常出場的馬不夠時由其他馬房的馬補上
+			pool.append([g.randf() * 6.0 + 4.0, {"name": HorseNames.other(g), "seed": g.randi(), "level": r.level + g.randf_range(-5.0, 4.0)}])
+		pool.sort_custom(func(a, b): return a[0] < b[0])
 		for q in pool.slice(0, g.randi_range(10, 14)):
 			var x := Odds.rating(Stable.rival_entry(q[1], g, s.rival_up(r.cls)), r.dist) * 0.72
 			run.append([x - log(-log(clampf(g.randf(), 1e-6, 1.0 - 1e-6))), q[1].name])
@@ -71,7 +75,7 @@ static func week(s: Stable) -> Array:
 		var order := run.map(func(q): return q[1])
 		note(s, r, order, order)
 		if r.cls >= RaceCalendar.Cls.GRADED:
-			o.append("%s%s由%s獲勝" % [r.name, "（G1）" if r.cls == RaceCalendar.Cls.G1 else "", order[0]])
+			o.append("%s%s由%s獲勝" % [r.name, "（%s）" % r.grade, order[0]])
 	return o
 
 ## 出馬表上的一行，沒有成績回傳空字串

@@ -23,21 +23,34 @@ func _init() -> void:
 	quit(1 if bad else 0)
 
 func _geometry() -> void:
+	var worst := 0.0
 	for ci in Course.LIST.size():
 		var c := Course.load_index(ci)
-		var ok := true
-		var prev: Array = c.locate(0.0, 3.0)
-		for k in range(1, int(c.lap) + 2):
-			var x: Array = c.locate(float(k), 3.0)
-			var d: float = (x[0] as Vector2).distance_to(prev[0])
-			# rem 變大是往回走，方向應與前進角相反
-			var back: Vector2 = ((x[0] as Vector2) - (prev[0] as Vector2)).normalized()
-			if d > 1.0 + 3.0 / c.radius + 0.01 or d < 0.99 or back.dot(Vector2.from_angle(x[1])) > -0.99:
-				ok = false
-			prev = x
-		check(ok, "%s 賽道連續且方向正確" % c.name)
-		for d in c.dists:
-			check(c.radius_at(float(d)) == 0.0, "%s %dm 從直線起跑" % [c.name, d])
+		var tag := "%s%s" % [c.name, Course.label(ci)]
+		var turn := 0.0
+		for x in c.segs:
+			turn += x[0] / x[1] if x[1] > 0.0 else 0.0
+		check(absf(turn - TAU) < 0.01 and c.loop(c.lap - 0.001, 0.0)[0].distance_to(Vector2.ZERO) < 0.6 and c.straight >= c.home, "%s 繞一圈會接回終點" % tag)
+		for d in [0] + c.dists:
+			c.start_from(float(d))
+			var ok := true
+			var far := float(d) + 60.0 if d > 0 else c.lap - 1.0
+			var prev: Array = c.locate(0.0, 3.0)
+			for k in range(1, int(far)):
+				var x: Array = c.locate(float(k), 3.0)
+				var gap: float = (x[0] as Vector2).distance_to(prev[0])
+				# rem 變大是往回走，方向應與前進角相反
+				var back: Vector2 = ((x[0] as Vector2) - (prev[0] as Vector2)).normalized()
+				if fposmod(k, c.lap) < 1.0:      # 一圈的接縫
+					worst = maxf(worst, absf(gap - 1.0))
+				elif gap > 1.0 + 3.0 / minf(c.tight, 60.0) + 0.01 or gap < 0.99 or back.dot(Vector2.from_angle(x[1])) > -0.99:
+					ok = false
+				prev = x
+			check(ok, "%s %d 路線連續且方向正確" % [tag, d])
+			if d > 0:
+				check(c.radius_at(d) == 0.0 and c.radius_at(d - 40.0) == 0.0, "%s %dm 從直線起跑" % [tag, d])
+				check(c.join == INF or (d - c.join > 1.0 and d - c.join < 450.0), "%s %dm 延伸道長度合理 %.0f" % [tag, d, d - c.join])
+	check(worst < 0.6, "一圈的接縫小於 0.6 公尺（%.2f）" % worst)
 
 func _races() -> void:
 	var same := true
