@@ -12,6 +12,7 @@ var rig: RaceHorse
 var cam: Camera3D
 var stage: StableScene
 var clip: TrainingScene
+var hall: AuctionScene          ## 拍賣會場，只有競標時在場景樹裡
 var clip_t := -1.0              ## 短片播到幾秒，負數代表沒在播
 var mate: RaceHorse             ## 並走短片的另一匹馬
 var clock := 0.0
@@ -103,7 +104,7 @@ func _end_clip() -> void:
 	cam.fov = 42.0
 
 func _exit_tree() -> void:      # 不在場景樹裡的那一個要自己釋放
-	for n: Node in [stage, clip]:
+	for n: Node in [stage, clip, hall]:
 		if n and not n.is_inside_tree():
 			n.queue_free()
 
@@ -132,6 +133,10 @@ func _show_horse(h: Horse) -> void:
 func _process(dt: float) -> void:
 	clock += dt
 	_deal_step(dt)
+	if hall:
+		hall.update(minf(dt, 0.1))
+		_hall_view()
+		return
 	if clip_t >= 0.0:
 		_clip_step(minf(dt, 0.1))
 		if clip_t > TrainingScene.LENGTH + 0.6:
@@ -227,10 +232,12 @@ static func _edge(c: Color, pad: int, top: bool) -> StyleBoxFlat:
 	return b
 
 ## 換頁。cover 為內容區上緣佔畫面的比例；馬會露在上方
-func _page(cover: float, back := Callable()) -> void:
+func _page(cover: float, back := Callable(), in_hall := false) -> void:
 	if page:
 		page.queue_free()
 	_end_clip()
+	if not in_hall:
+		_leave_hall()
 	_back_to = back
 	close_up = false
 	page = Control.new()
@@ -630,11 +637,41 @@ func _same_look(h: Horse) -> Horse:
 		_look_as = h
 	return _look_as
 
+## 會場：把馬房換下來，馬由牽馬員牽進場
+func _enter_hall(k: int) -> void:
+	_leave_hall()
+	hall = AuctionScene.new()
+	remove_child(stage)
+	add_child(hall)
+	hall.build(Auction.open(s)[0])
+	hall.lot(rig, k + 1, "父 " + deal.lot.horse.sire, "%s 萬" % _num(deal.price), 0.92 if Auction.open(s)[1] == 1 else 1.0)
+	_hall_view()
+
+func _hall_view() -> void:
+	var v := hall.camera()
+	cam.global_transform = v[0]
+	cam.fov = v[1]
+
+func _leave_hall() -> void:
+	if hall == null:
+		return
+	hall.finish()
+	remove_child(hall)
+	hall.queue_free()
+	hall = null
+	add_child(stage)
+	if rig:
+		_place()
+	clock = 0.0
+	cam.fov = 42.0
+
 func bid_page(k: int) -> void:
 	deal_k = k
 	deal = Auction.new(s, k)
-	_deal_wait = 2.2
-	_page(0.42)
+	_deal_wait = 5.6      # 等馬走進場
+	_show_horse(_same_look(deal.lot.horse))
+	_page(0.5)
+	_enter_hall(k)
 	_back_to = _quit_deal
 	_text(body, "%d 號　父 %s" % [k + 1, deal.lot.horse.sire], 27, SOFT)
 	_deal_ui = {"price": _text(body, "", 60, GOLD), "who": _text(body, "", 27), "say": _text(body, "", 26, HOT_TEXT), "log": _text(body, "", 21, SOFT)}
@@ -649,6 +686,7 @@ func _bid(big: bool) -> void:
 	if deal == null or deal.over or deal.who == -1:
 		return
 	deal.bid(big)
+	hall.bid(-1, "%s 萬" % _num(deal.price), "你", big)
 	_deal_wait = 1.6
 	_deal_draw()
 
@@ -667,10 +705,14 @@ func _deal_step(dt: float) -> void:
 	if _deal_wait > 0.0:
 		return
 	var was := deal.price
+	var had := deal.log_.size()
 	deal.tick()
 	_deal_wait = randf_range(0.8, 1.5) if deal.quiet == 0 else 1.7
-	if deal.price != was:
+	if deal.price != was or deal.log_.size() != had:
 		sfx.play("tap")
+		hall.bid(deal.who, "%s 萬" % _num(deal.price), Auction.RIVALS[deal.who])
+	elif not deal.over:
+		hall.ask(deal.quiet)
 	if deal.over:
 		_deal_end()
 	else:
@@ -696,7 +738,8 @@ func _deal_end() -> void:
 	deal = null
 	s.save()
 	sfx.play("win" if mine else "coin")
-	_page(0.42)
+	_page(0.5, Callable(), true)
+	hall.hammer(a.sold(), a.who, "%s 萬" % _num(a.price))
 	_back_to = sale_page
 	_text(body, "恭喜得標！" if mine else ("由%s買下" % Auction.RIVALS[a.who] if a.sold() else "主取り（賣方買回）"), 34, GOLD)
 	_text(body, "鑑定人　" + a.call_out(), 25)

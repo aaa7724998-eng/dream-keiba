@@ -24,6 +24,7 @@ void people(inout vec3 v, inout vec3 n, vec2 k, vec3 o, vec4 c, Pose p) {
 	else if (guided < 0.5) { float lean = 0.02 * sin(clock * (0.5 + c.r * 0.5) + c.g * 40.0); v.x += lean * smoothstep(L.y, A.y, v.y) * size; }
 	if (k.x > 3.5 && p.arm > 0.4) hide = true;
 	if (walk > 0.0) v.y += 0.016 * cos(clock * 2.0) * walk;
-	v.y += p.hop; if (hide) v = vec3(0.0);
+	v.y += p.hop; if (guided < 0.5) v.y -= flag_of(c) * (1.0 - p.up) * SEAT[t];      // 坐著的立體模型往下沉，腿要用桌子擋住
+	if (hide) v = vec3(0.0);
 	if (guided < 0.5) { vec2 f = normalize(focus.xz - o.xz + vec2(0.001)); mat3 r = mat3(vec3(f.y, 0.0, -f.x), vec3(0, 1, 0), vec3(f.x, 0.0, f.y)); v = r * v; n = r * n; }
 }
