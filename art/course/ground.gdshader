@@ -11,9 +11,11 @@ uniform float lap = 2200.0;
 uniform vec3 sky_color : source_color = vec3(0.7, 0.8, 0.9);
 uniform float night = 0.0;           // 1 = 夜賽：只有燈照得到的範圍是亮的
 uniform float snow = 0.0;            // 積雪 0 到 1
-uniform float dunes = 0.0;           // 1 = 沙丘：場外是沙地，零星草叢
-uniform float fields = 0.0;          // 1 = 平原：遠處是一塊塊不同作物的田
-uniform float alps = 0.0;            // 1 = 高山：山坡森林色、岩壁與峰頂積雪
+uniform float stand = 26.0;          // 看台與場外的起算線（泥地賽外側有草地跑道時大於 width）
+uniform float dirt_in = 0.0;         // 1 = 草地賽：內側是泥地跑道
+uniform float town = 0.0;            // 場外的街區地面
+uniform float fields = 0.0;          // 場外的水田與菜園
+uniform float town_from = 58.0;
 uniform float gust = 0.0; uniform vec2 wind_v = vec2(0.0); uniform vec2 gust_at = vec2(0.0);      // 強風時草浪往下風處移動
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -26,17 +28,14 @@ void fragment() {
 	float on = band(l, -0.35, width + 0.35, 0.12);
 	// 一般草地
 	vec3 rough = mix(vec3(0.072, 0.118, 0.030), vec3(0.128, 0.158, 0.046), n2.g * 0.75 + n3.g * 0.25) * blade;
-	if (dunes > 0.0) {
-		float tuft = smoothstep(0.50, 0.66, n2.b * 0.62 + n3.g * 0.38); float rip = 0.5 + 0.5 * sin(wp.x * 1.9 + wp.z * 3.1 + (n3.g - 0.5) * 16.0 + n2.g * 20.0);
-		vec3 sandy = mix(vec3(0.395, 0.300, 0.180), vec3(0.480, 0.375, 0.235), n2.g * 0.7 + n3.g * 0.3) * mix(1.0, 0.90 + 0.14 * rip, near) * (0.94 + 0.12 * n1.b);
-		sandy *= mix(0.70, 1.0, smoothstep(-2.0, 0.6, wp.y));      // 被海水打濕的沙
-		rough = mix(sandy, vec3(0.175, 0.185, 0.070) * blade, tuft * 0.75 * smoothstep(-0.2, 0.8, wp.y + 0.8));
-	}
+	float outer = smoothstep(stand + town_from - 3.0, stand + town_from + 3.0, l);
 	if (fields > 0.0) {
-		vec2 cell = floor(wp.xz / vec2(190.0, 120.0)); float id = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); float row = 0.5 + 0.5 * sin((id > 0.5 ? wp.x : wp.z) * 0.9);
-		vec3 crop = id < 0.25 ? vec3(0.090, 0.150, 0.036) : id < 0.45 ? vec3(0.285, 0.235, 0.075) : id < 0.62 ? vec3(0.150, 0.215, 0.055) : id < 0.80 ? vec3(0.190, 0.130, 0.075) : vec3(0.125, 0.180, 0.050);
-		rough = mix(rough, crop * mix(1.0, 0.82 + 0.3 * row, 1.0 - smoothstep(150.0, 500.0, dist)) * (0.85 + 0.3 * n2.g), smoothstep(width + 105.0, width + 125.0, l) * fields);
+		vec2 g = wp.xz / vec2(96.0, 52.0); vec2 cell = floor(g); vec2 f = abs(fract(g) - 0.5); float id = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); float row = 0.5 + 0.5 * sin((id > 0.5 ? wp.x : wp.z) * 2.4);
+		vec3 crop = id < 0.52 ? vec3(0.105, 0.190, 0.040) : id < 0.70 ? vec3(0.150, 0.205, 0.055) : id < 0.84 ? vec3(0.185, 0.140, 0.085) : vec3(0.080, 0.130, 0.040);
+		crop *= mix(1.0, 0.80 + 0.35 * row, 1.0 - smoothstep(60.0, 260.0, dist)); crop = mix(crop, vec3(0.20, 0.19, 0.13), max(smoothstep(0.475, 0.485, f.x), smoothstep(0.455, 0.470, f.y)));
+		rough = mix(rough, crop * (0.85 + 0.3 * n2.g), outer * fields);
 	}
+	if (town > 0.0) rough = mix(rough, mix(vec3(0.215, 0.208, 0.195), vec3(0.125, 0.150, 0.070), smoothstep(0.50, 0.62, n2.b * 0.5 + n3.g * 0.5)) * (0.82 + 0.36 * n3.b), outer * town);
 	// 賽道草皮：10 m 一條的割草紋
 	float st = smoothstep(-0.04, 0.04, sin(s * 0.314159));
 	vec3 turf = mix(vec3(0.088, 0.150, 0.034), vec3(0.112, 0.182, 0.042), st) * (0.88 + 0.24 * n2.g) * blade;
@@ -48,20 +47,15 @@ void fragment() {
 	vec3 sand = mix(vec3(0.255, 0.185, 0.115), vec3(0.345, 0.255, 0.165), n1.b * 0.6 + n3.g * 0.4);
 	vec3 track = mix(turf, sand, dirt_track);
 	vec3 c = mix(rough, track, on);
-	if (alps > 0.0) {
-		vec3 up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz; float hh = wp.y + (n2.g - 0.5) * 60.0;
-		vec3 hill = mix(vec3(0.060, 0.095, 0.038), vec3(0.150, 0.110, 0.045), smoothstep(0.45, 0.75, n2.b)); vec3 rock = mix(vec3(0.115, 0.115, 0.125), vec3(0.205, 0.198, 0.195), n2.g * 0.8 + n3.g * 0.2 * (1.0 - smoothstep(150.0, 500.0, dist)));
-		hill = mix(hill, rock, smoothstep(95.0, 150.0, hh + (1.0 - up.y) * 90.0)); hill = mix(hill, vec3(0.47, 0.51, 0.58), smoothstep(162.0, 190.0, hh) * smoothstep(0.55, 0.80, up.y + (n2.b - 0.5) * 0.25));
-		c = mix(c, hill, alps * smoothstep(5.0, 30.0, wp.y) * step(width + 100.0, l));
-	}
+	c = mix(c, turf * 0.96, band(l, width + 4.0, stand - 2.0, 0.15) * step(width + 6.0, stand));      // 泥地跑道外側的草地跑道
 	if (gust > 0.0) {
 		vec2 wd = normalize(wind_v + 0.0001); vec2 g = wp.xz - gust_at; vec2 q = vec2(dot(g, wd) * 0.030, dot(g, vec2(-wd.y, wd.x)) * 0.0095); float gw = smoothstep(0.38, 0.72, texture(tex, q).g * 0.65 + texture(tex, q * 2.7 + 0.3).g * 0.35);
 		c *= mix(1.0, mix(0.80, 1.50, gw), gust * (1.0 - bare * on) * (1.0 - dirt_track * on) * mix(1.0, 0.62, on));
 	}
 	// 內場的練習沙道
-	float inner = band(l, -23.0, -9.0, 0.25); c = mix(c, sand * 0.95, inner);
+	float inner = band(l, mix(-23.0, -31.0, dirt_in), mix(-9.0, -6.2, dirt_in), 0.25); c = mix(c, sand * 0.95, inner);
 	// 看台前鋪面
-	float ap = band(l, width + 7.0, width + 150.0, 0.1) * band(s > lap * 0.5 ? s - lap : s, apron.x, apron.y, 0.1);
+	float ap = band(l, stand + 7.0, stand + 150.0, 0.1) * band(s > lap * 0.5 ? s - lap : s, apron.x, apron.y, 0.1);
 	vec3 pave = vec3(0.30, 0.29, 0.27) * (0.88 + 0.16 * n3.g) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.04, abs(fract(wp.x / 3.0) - 0.5))) * near);
 	c = mix(c, pave, ap);
 	// 終點線
@@ -80,7 +74,7 @@ void fragment() {
 	float shine = (0.16 * wet + 0.74 * pool) * (0.16 + 0.84 * fr) * (0.80 + 0.20 * n1.r);
 	// 照明：賽道與看台前最亮，每盞燈下略亮，往外漸暗；遠山只剩輪廓
 	float lamp = 0.86 + 0.14 * cos(s * 0.0785);
-	float flood = band(l, -16.0, width + 26.0, 14.0) * lamp + 0.55 * ap;
+	float flood = band(l, -16.0, stand + 26.0, 14.0) * lamp + 0.55 * ap;
 	c *= mix(1.0, clamp(flood, 0.0, 1.0) * 0.94 + mix(0.095, 0.020, smoothstep(width + 150.0, width + 400.0, l)), night);
 	shine *= mix(1.0, 0.35 + 1.4 * pool * clamp(flood, 0.0, 1.0), night);
 	ALBEDO = c * (1.0 - 0.38 * pool);

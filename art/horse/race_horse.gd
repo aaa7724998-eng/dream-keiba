@@ -66,10 +66,23 @@ func bind(rec: Object, i: int) -> void:
 ## 只由里程與速度決定，快轉、倒帶、回放都一致
 const EASE := 38.0
 static func bank(c: Object, rem: float, speed: float, feel := 1.0) -> float:
-	var q := fposmod(rem, c.lap); var k := 0.0
-	for a: float in [c.home, c.home + c.bend + c.straight]:
-		for w: float in [-c.lap, 0.0, c.lap]: k += smootherstep(-EASE, EASE, q - a - w) - smootherstep(-EASE, EASE, q - a - w - c.bend)
-	return tanh(speed * speed * k / (c.radius * 9.8) * 2.6 * feel) * c.dir
+	var key := [c.get_instance_id(), c.get("join")]
+	if key != _bend_of: _bend_of = key; _bends = _find_bends(c)
+	var k := 0.0
+	for b: Vector3 in _bends:
+		if rem > b.x - EASE and rem < b.y + EASE: k += b.z * (smootherstep(-EASE, EASE, rem - b.x) - smootherstep(-EASE, EASE, rem - b.y))
+	return tanh(speed * speed * k / 9.8 * 2.6 * feel) * c.dir
+static var _bend_of := []
+static var _bends: Array[Vector3] = []      ## 比賽路線上的彎道：離終點起、迄、曲率。兩端彎道的半徑可以不同
+static func _find_bends(c: Object) -> Array[Vector3]:
+	var o: Array[Vector3] = []; var last := 0.0; var from := -400.0; var q := -400.0
+	while q < 4400.0:
+		var r: float = c.radius_at(q); var k := 1.0 / r if r > 0.0 else 0.0
+		if k != last:
+			if last > 0.0: o.append(Vector3(from, q - 1.0, last))
+			from = q - 1.0; last = k
+		q += 2.0
+	return o
 static func smootherstep(a: float, b: float, x: float) -> float: var t := clampf((x - a) / (b - a), 0.0, 1.0); return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 ## 場地、濕度或積雪改變時才更新顏色

@@ -11,6 +11,7 @@ func _init() -> void:
 	await process_frame
 	var a := OS.get_cmdline_user_args()
 	if a.is_empty() or "course" in a: await _course()
+	if a.is_empty() or "chute" in a: await _chutes()
 	if a.is_empty() or "slip" in a: _slip()
 	if a.is_empty() or "jump" in a: _jump()
 	if a.is_empty() or "leave" in a: _leave()
@@ -30,48 +31,63 @@ func _init() -> void:
 
 func _course() -> void:
 	for ci in Course.LIST.size():
-		var c := Course.load_index(ci); var v := CourseVisual.new(); root.add_child(v); v.build(c, c.dists[0], 16)
+		var c := Course.load_index(ci); if c.has_method("start_from"): c.call("start_from", float(c.dists[0]))
+		var v := CourseVisual.new(); root.add_child(v); v.build(c, c.dists[0], 16); v._ring = true; var tag := "%s%s" % [c.name, "泥" if c.surface else "草"]
 		var gap := 0.0; var grade := 0.0; var face := 1.0
 		for i in 2000:
 			var rem: float = c.lap * i / 2000.0; gap = maxf(gap, v.point(rem, 3.0).distance_to(v.point(rem + c.lap / 2000.0, 3.0)))
 			if c.slope_at(rem) == c.slope_at(rem + .5) and c.slope_at(rem) == c.slope_at(rem - .5) and c.slope_at(rem) != 0.0: grade = maxf(grade, absf((v.height(rem - .5) - v.height(rem + .5)) - c.slope_at(rem)))
 			var go := (v.point(rem - .5, 0.0) - v.point(rem + .5, 0.0)).normalized(); face = minf(face, v.place(rem, 0.0).basis.z.dot(go))
-		check(gap < c.lap / 2000.0 * 1.12 and absf(v.height(0.0) - v.height(c.lap - .001)) < .01, "%s 一圈連續，最大間距 %.2f m" % [c.name, gap])
-		check(grade < .0005, "%s 坡度與 Course 一致，誤差 %.5f" % [c.name, grade]); check(face > .999, "%s 朝向與前進方向一致 %.4f" % [c.name, face])
+		check(gap < c.lap / 2000.0 * 1.12 and absf(v.height(0.0) - v.height(c.lap - .001)) < .01, "%s 一圈連續，最大間距 %.2f m" % [tag, gap])
+		check(grade < .0005, "%s 坡度與 Course 一致，誤差 %.5f" % [tag, grade]); check(face > .999, "%s 朝向與前進方向一致 %.4f" % [tag, face])
 		# 任何物件都不能長在賽道上：以賽道中心線到樹的距離檢查
 		var near := INF; var up := 0; var n := 0
 		for p in v.tree_spots:
 				for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); near = minf(near, Vector2(p.x - q.x, p.z - q.z).length())
-		check(near > c.width * .5 + 10.0, "%s 樹離賽道邊緣至少 %.1f m" % [c.name, near - c.width * .5])
+		check(near > c.width * .5 + 10.0, "%s 樹離賽道邊緣至少 %.1f m" % [tag, near - c.width * .5])
 		var mi: MeshInstance3D = v.find_children("*", "MeshInstance3D", true, false)[0]
 		var ga := mi.mesh.surface_get_arrays(0)      # 場外遠山可以有陡壁，但不能翻面
 		for k in ga[Mesh.ARRAY_NORMAL].size(): n += 1; up += int(ga[Mesh.ARRAY_NORMAL][k].y > (.5 if ga[Mesh.ARRAY_TEX_UV][k].y < c.width + 170.0 else .2))
-		check(up == n, "%s 地面法線朝上" % c.name)
-		var st := v._stand_a() < c.home and v._stand_b() > -(c.straight - c.home); check(st, "%s 看台在直線範圍內（%.0f 到 %.0f m）" % [c.name, v._stand_a(), v._stand_b()])
+		check(up == n, "%s 地面法線朝上" % tag)
+		var st := v._stand_a() < c.home and v._stand_b() > -(c.straight - c.home); check(st, "%s 看台在直線範圍內（%.0f 到 %.0f m）" % [tag, v._stand_a(), v._stand_b()])
 		# 觀眾不能站到賽道或圍場步道上；人數隨密度遞增
-		var gap2 := INF; for g in v.crowd._groups: var b: AABB = g.nodes[0].custom_aabb; gap2 = minf(gap2, minf(absf(b.position.z + 1.0), absf(b.end.z - 1.0)) - c.width)
+		var gap2 := INF; for g in v.crowd._groups: var b: AABB = g.nodes[0].custom_aabb; gap2 = minf(gap2, minf(absf(b.position.z + 1.0), absf(b.end.z - 1.0)) - v._sw)
 		var inv := v.paddock.global_transform.affine_inverse(); var gap3 := INF
 		for g in v.paddock.crowd._groups:
 			for p in g.spots: var l: Vector3 = inv * p; gap3 = minf(gap3, Vector2(maxf(absf(l.x) - PaddockVisual.HALF, 0.0), l.z).length() - PaddockVisual.R - PaddockVisual.WIDE * .5)
 		var heads := []; for d in [0.0, .1, .3, .65, .95]: v.set_crowd(d); heads.append(v.crowd.people() + v.paddock.crowd.people())
-		check(gap2 > 7.0 and gap3 > 1.0, "%s 觀眾離賽道 %.1f m、離圍場步道 %.1f m" % [c.name, gap2, gap3]); check(heads[0] == 0 and heads[1] < heads[2] and heads[2] < heads[3] and heads[3] < heads[4], "%s 人數 %s" % [c.name, heads])
+		check(gap2 > 7.0 and gap3 > 1.0, "%s 觀眾離賽道 %.1f m、離圍場步道 %.1f m" % [tag, gap2, gap3]); check(heads[0] == 0 and heads[1] < heads[2] and heads[2] < heads[3] and heads[3] < heads[4], "%s 人數 %s" % [tag, heads])
 		v.set_banners([{number = 3, name = "測試", count = 5, a = Color.RED, b = Color.WHITE}]); for m in 6: v.set_mood(m)
 		# 夜賽依賽場自動開啟；照明塔離賽道夠遠
-		check((v._night > 0.0) == c.night and (v._lamps != null) == c.night, "%s 夜間照明 %s" % [c.name, "開" if c.night else "關"]); v.set_night(true); var clear := INF; var halo: MultiMeshInstance3D = v._lamps.find_children("*", "MultiMeshInstance3D", true, false)[0]
+		check((v._night > 0.0) == c.night and (v._lamps != null) == c.night, "%s 夜間照明 %s" % [tag, "開" if c.night else "關"]); v.set_night(true); var clear := INF; var halo: MultiMeshInstance3D = v._lamps.find_children("*", "MultiMeshInstance3D", true, false)[0]
 		for p in v.lamp_spots:
 			for k in 220: var q := v.point(c.lap * k / 220.0, c.width * .5); clear = minf(clear, Vector2(p.x - q.x, p.z - q.z).length())
-		check(clear > c.width * .5 + 15.0 and halo.multimesh.instance_count >= v.lamp_spots.size(), "%s 照明塔 %d 座，離賽道至少 %.1f m" % [c.name, v.lamp_spots.size(), clear - c.width * .5])
+		check(clear > c.width * .5 + 15.0 and halo.multimesh.instance_count >= v.lamp_spots.size(), "%s 照明塔 %d 座，離賽道至少 %.1f m" % [tag, v.lamp_spots.size(), clear - c.width * .5])
 		v.set_night(c.night)
 		# 遠景不得進入賽道與鏡頭範圍（外欄外 34 m 以內），高度低於看台屋頂的才算
-		var sc: MeshInstance3D = v.get_node_or_null("Scenery"); var hit := 0
+		var sc: MeshInstance3D = v.get_node_or_null("Scenery"); var hit := 0; var sn: CourseScenery = v.scenery
 		if sc:
-			var mid := Vector3(c.straight * .5 - c.home, 0, 0); var half: float = c.straight * .5
 			for p in sc.mesh.get_faces():
 				if p.y > 18.0: continue
-				var a := Vector2(maxf(absf(p.x - mid.x) - half, 0.0), p.z * c.dir + c.radius); if absf(a.length() - c.radius - c.width * .5) < c.width * .5 + 34.0: hit += 1
-		check(hit == 0 and (sc != null) == (v.scenery.t.land != "hills"), "%s 遠景（%s）離開賽道，侵入 %d 點" % [c.name, v.scenery.t.land, hit])
+				var o := sn.out_of(p); if o < 30.0 and o > -30.0 - (c.width + v._sw - c.width) or v.in_chute(p, 4.0): hit += 1
+		check(sc != null and hit == 0, "%s 遠景（%s）離開賽道與延伸道，侵入 %d 點" % [tag, sn.t.id, hit])
+		var worst := INF; for k in sn.homes.size(): if k % 3 == 0 or c.surface: worst = minf(worst, -1.0 if v.in_chute(sn.homes[k], 6.0) else sn.out_of(sn.homes[k]))
+		check(worst > 20.0, "%s 民宅與馬房 %d 棟，離外欄至少 %.0f m" % [tag, sn.homes.size(), worst])
 		for w in 7: v.set_weather(w, .5, .5, .5, 1.0); var cam := Camera3D.new(); root.add_child(cam); v.update(.5, cam, 100.0); v.update(.6, cam, 100.0); cam.free()
 		v.free(); await process_frame
+
+## 起跑延伸道：地面沒有被場外地形蓋住、欄杆不橫越跑道、與跑道平順銜接
+func _chutes() -> void:
+	for ci in Course.LIST.size():
+		var c := Course.load_index(ci); if not c.has_method("start_from"): return
+		for d: int in c.dists:
+			c.call("start_from", float(d)); if c.get("join") >= d: continue
+			var v := CourseVisual.new(); root.add_child(v); v.build(c, d, 16); var j: float = c.get("join"); var step := 0.0; var under := INF; var tag := "%s %dm" % [Course.LIST[ci].id, d]
+			for k in int(d - j) + 30: step = maxf(step, absf(v.height(j - 8.0 + k + 1) - v.height(j - 8.0 + k)))
+			for i in range(3, v._cut.size()): v._ring = true; under = minf(under, v._cut_y[i] + .03 - v._under(i)); v._ring = false
+			var cross := 0      # 環形跑道的外欄不可擋在延伸道上
+			for k in 400: var p: Vector3 = v.point(j + (d - j) * k / 400.0, c.width * .5); for t in v.tree_spots: cross += int(Vector2(t.x - p.x, t.z - p.z).length() < c.width * .5 + 4.0)
+			check(v.has_node("Chute") and step < .09 and under > .0 and cross == 0, "%s 延伸道 %.0f m，每公尺高差最多 %.3f，高出地面至少 %.2f，擋路的樹 %d" % [tag, d - j, step, under, cross]); v.free(); await process_frame
 
 func _slip() -> void:
 	for q in [[3, 0], [5, 1], [8, 3]]:
