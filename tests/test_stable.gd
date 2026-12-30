@@ -169,6 +169,7 @@ func _saves() -> void:
 	_extras()
 	_japan()
 	_plans()
+	_auctions()
 	_legends()
 	_odds()
 
@@ -319,6 +320,62 @@ func _plans() -> void:
 		var was := [h.fatigue, h.mood, h.sharp]
 		Training.apply(h, k, 2, RandomNumberGenerator.new())
 		check(h.hurt > 0 or (is_equal_approx(h.fatigue, was[0] - d.power) and is_equal_approx(h.mood, was[1] + d.mood) and is_equal_approx(h.sharp, was[2] + d.sharp)), "按鈕上的預告和實際相同")
+
+## 拍賣會：重開一樣、能買能放棄、流標不收錢、1 歲馬隔年入廄
+func _auctions() -> void:
+	var s := Stable.fresh(31)
+	s.money = 500000
+	s.week = 26
+	var a := Auction.lots(s)
+	var b := Auction.lots(s)
+	check(a.size() == Auction.LOTS and range(a.size()).all(func(k): return a[k].horse.to_dict() == b[k].horse.to_dict() and a[k].worth == b[k].worth), "同一場拍賣重開內容相同")
+	check(a.all(func(q): return q.start <= q.worth and q.horse.sire != "" and Legends.has(q.horse.sire)), "每匹馬都有父親和起標價")
+	var won := 0
+	var back := 0
+	var lost := 0
+	for k in Auction.LOTS:
+		var m := s.money
+		var n := s.foals.size()
+		var d := Auction.new(s, k)
+		var cap: float = [0.0, d.lot.worth * 3.0][k % 2]      # 單號一路加價，雙號只看不出價
+		var guard := 0
+		while not d.over and guard < 500:
+			guard += 1
+			d.tick()
+			if not d.over and d.who != -1 and d.ask() < cap:
+				d.bid(guard % 5 == 0)
+		check_quiet(guard < 500, "競標會結束")
+		if Auction.settle(s, k, d):
+			won += 1
+			check_quiet(s.money == m - d.price and s.foals.size() == n + 1, "得標付款並登記幼駒")
+		else:
+			check_quiet(s.money == m and s.foals.size() == n, "沒得標不收錢")
+			back += int(not d.sold())
+			lost += int(d.sold())
+	check(won >= 1 and lost >= 1, "得標 %d、被別人買走 %d、流標 %d" % [won, lost, back])
+	check(s.sale_now().done.size() == Auction.LOTS, "拍過的不能重來")
+	check(s.refuse_breed(s.public_studs[0], s.public_studs[3]) == "至少要有一匹是自己的馬", "買來的 1 歲馬不佔配種名額")
+	s.buy(0)
+	s.set_name("銀河旅人")
+	s.save()
+	var t := Stable.load_file()
+	check(t.foals.size() == s.foals.size() and t.foals[0].get("bought", false) and t.sale == s.sale, "拍賣進度能存檔")
+	var y := s.year
+	var guard := 0
+	while s.year == y and guard < 60:
+		guard += 1
+		s.train("rest", 0)
+	check((s.horses + s.nursery).any(func(h): return h.name == "" and h.age == 2), "1 歲馬隔年滿 2 歲加入")
+	var u := Stable.fresh(32)
+	u.week = 15
+	u.money = 90000
+	var c := Auction.new(u, 0)
+	c.limits = {}
+	c.lot.reserve = 0
+	c.bid()
+	while not c.over:
+		c.tick()
+	check(Auction.settle(u, 0, c) and u.horses.size() == 1 and u.horses[0].age == 2, "2 歲馬買下馬上入廄")
 
 ## 傳說名馬與名鑑
 func _legends() -> void:

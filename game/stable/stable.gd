@@ -54,6 +54,7 @@ var used: Array = []         ## 本週已跑完的比賽 id
 var log_lines: Array = []    ## 上週發生的事（助手訓練等）
 var year_log := {}
 var summary := {}            ## 上一年的總結，看過後清空
+var sale := {}               ## 這場拍賣的進度 {at: [年, 週], done: [編號], checked: [編號]}
 var taught: Array = []       ## 看過的新手提示，見 Coach
 var rng := RandomNumberGenerator.new()
 
@@ -79,7 +80,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught", "legends"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught", "legends", "sale"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -88,7 +89,7 @@ static func exists() -> bool:
 func save() -> bool:
 	var d := {"version": VERSION, "rng": [rng.seed, rng.state],
 		"offers": offers.map(func(o): return {"horse": o.horse.to_dict(), "price": o.price}),
-		"foals": foals.map(func(o): return {"horse": o.horse.to_dict(), "year": o.year})}
+		"foals": foals.map(func(o): return {"horse": o.horse.to_dict(), "year": o.year, "bought": o.get("bought", false)})}
 	for k in KEYS:
 		d[k] = get(k)
 	for k in HERDS:
@@ -140,7 +141,7 @@ static func _read(p: String) -> Stable:
 	for o in d.offers:
 		s.offers.append({"horse": Horse.from_dict(o.horse), "price": o.price})
 	for o in d.get("foals", []):
-		s.foals.append({"horse": Horse.from_dict(o.horse), "year": o.year})
+		s.foals.append({"horse": Horse.from_dict(o.horse), "year": o.year, "bought": o.get("bought", false)})
 	if s.public_studs.is_empty():
 		s.make_public_studs()
 	if s.offers.is_empty():
@@ -205,6 +206,28 @@ func buy(i: int) -> void:
 	cur = horses.size() - 1
 	_pay(offers[i].price)
 	offers.remove_at(i)
+
+## 拍賣的進度，換了一場就重新開始
+func sale_now() -> Dictionary:
+	if sale.get("at", []) != [year, week]:
+		sale = {"at": [year, week], "done": [], "checked": []}
+	return sale
+
+func sale_done(k: int) -> void:
+	sale_now().done.append(k)
+
+func sale_check(k: int) -> void:
+	sale_now().checked.append(k)
+	_pay(Auction.CHECK_FEE)
+
+## 買下拍賣的馬。1 歲馬先留在育成牧場，隔年入廄
+func welcome(h: Horse, price: int, yearling: bool) -> void:
+	_pay(price)
+	if yearling:
+		foals.append({"horse": h, "year": year + 1, "bought": true})
+	else:
+		nursery.append(h)
+		_fill()
 
 func _pay(x: int) -> void:
 	money -= x
@@ -318,7 +341,7 @@ func refuse_breed(dad: Horse, mum: Horse) -> String:
 		return "%s今年已經配過種了" % mum.name
 	if money < stud_fee(dad) + stud_fee(mum) + 100:
 		return "資金不足"
-	if foals.size() >= 3:
+	if foals.filter(func(o): return not o.get("bought", false)).size() >= 3:
 		return "一年最多三匹幼駒"
 	return ""
 

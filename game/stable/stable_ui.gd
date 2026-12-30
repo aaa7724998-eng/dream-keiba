@@ -131,6 +131,7 @@ func _show_horse(h: Horse) -> void:
 
 func _process(dt: float) -> void:
 	clock += dt
+	_deal_step(dt)
 	if clip_t >= 0.0:
 		_clip_step(minf(dt, 0.1))
 		if clip_t > TrainingScene.LENGTH + 0.6:
@@ -458,6 +459,7 @@ func help(back: Callable) -> void:
 		["每週", "每匹馬每週做一件事：訓練、休息或出賽。全部安排好就進入下一週。"],
 		["訓練", "越接近能力上限，進步越慢。體力低時容易受傷，記得休息。"],
 		["距離", "短途（1400 以下）靠速度和加速，跑前面有利；長途靠耐力，後面追上來比較有利。"],
+		["拍賣會", "一年四次：4、5 月拍 2 歲馬，買了馬上能練；7、8 月拍 1 歲馬，隔年入廄。別人也會加價，超過行情就該收手。"],
 		["出賽", "體力好、心情好才跑得出實力。剛跑完一場，通常要休息一兩週。"],
 		["戰術", "看出馬表決定。喜歡領先的馬多，前段會快，後面的馬有利；很少，跑前面有利。"],
 		["天氣", "一天有 12 場，雨可能中途開始或停。場地越濕，力量越重要；場次越後面，內側草皮越差。"],
@@ -555,6 +557,148 @@ func offers() -> void:
 	if s.full():
 		b.text = "馬房滿了"
 
+# ---------- 拍賣會 ----------
+var deal: Auction            ## 進行中的競標
+var deal_k := 0
+var _deal_wait := 0.0
+var _deal_ui := {}
+
+func sale_page() -> void:
+	deal = null
+	_page(0.05, home)
+	var sale := Auction.open(s)
+	if sale.is_empty():
+		_text(body, "拍賣會", 32, GOLD)
+		var n := Auction.next(s)
+		_text(body, "下一場是 %d 週後的%s。" % n, 25)
+		for w in Auction.SALES:
+			var v := _card(body)
+			_text(v, "%s　%s" % [RaceCalendar.month(w), Auction.SALES[w][0]], 25, GOLD)
+			_text(v, Auction.SALES[w][2], 22, SOFT)
+		return
+	_text(body, sale[0], 32, GOLD)
+	_text(body, sale[2], 22, SOFT)
+	var now := s.sale_now()
+	var lots := Auction.lots(s)
+	for k in lots.size():
+		var h: Horse = lots[k].horse
+		var gone: bool = now.done.has(k)
+		var b := _button(body, "%d 號　父 %s\n%s　%s" % [k + 1, h.sire, "牝馬" if h.female else "牡馬", "已經拍完" if gone else "起標 %s 萬" % _num(lots[k].start)], lot_page.bind(k))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", 23)
+		b.disabled = gone
+
+func lot_page(k: int) -> void:
+	deal = null
+	var sale := Auction.open(s)
+	var lot: Dictionary = Auction.lots(s)[k]
+	var h: Horse = lot.horse
+	var checked: bool = s.sale_now().checked.has(k)
+	_show_horse(_same_look(h))
+	_page(0.45, sale_page)
+	_text(body, "%d 號　%s" % [k + 1, "牝馬" if h.female else "牡馬"], 32, GOLD)
+	_text(body, "父 %s　母 %s" % [h.sire, h.dam], 25)
+	_text(body, "跑法　" + h.describe().split("　")[1], 23)
+	for x in Auction.comment(lot, checked):
+		_text(body, x, 23, SOFT)
+	if sale[1] == 2:
+		_text(body, "試跑 400 公尺　%.1f 秒（數字越小越快）" % lot.time, 23, GREEN)
+	_text(body, "起標 %s 萬　行情約 %s～%s 萬" % [_num(lot.start), _num(Auction._round(lot.worth * 0.75)), _num(Auction._round(lot.worth * 1.3))], 24)
+	if s.full() and sale[1] == 2:
+		_text(body, "馬房滿了，買下的馬會先在牧場等空位。", 22, RED)
+	var r := _row(foot)
+	if not checked:
+		var c := _button(r, "看檢查資料（%d 萬）" % Auction.CHECK_FEE, func(): s.sale_check(k); s.save(); lot_page(k))
+		c.disabled = s.money < Auction.CHECK_FEE
+	var b := _button(r, "參加競標", bid_page.bind(k), true)
+	b.disabled = s.money < lot.start
+
+var _look_of: Horse
+var _look_as: Horse
+## 每次重算都是新的物件，同一匹就沿用，畫面上的馬才不會一直重建
+func _same_look(h: Horse) -> Horse:
+	if _look_of == null or _look_of.look != h.look:
+		_look_of = h
+		_look_as = h
+	return _look_as
+
+func bid_page(k: int) -> void:
+	deal_k = k
+	deal = Auction.new(s, k)
+	_deal_wait = 2.2
+	_page(0.42)
+	_back_to = _quit_deal
+	_text(body, "%d 號　父 %s" % [k + 1, deal.lot.horse.sire], 27, SOFT)
+	_deal_ui = {"price": _text(body, "", 60, GOLD), "who": _text(body, "", 27), "say": _text(body, "", 26, HOT_TEXT), "log": _text(body, "", 21, SOFT)}
+	_deal_ui.price.add_theme_font_override("font", UiKit.slant())
+	var r := _row(foot)
+	_deal_ui.bid = _button(r, "", func(): _bid(false), true)
+	_deal_ui.big = _button(r, "", func(): _bid(true))
+	_deal_ui.stop = _button(foot, "不買了，直接看結果", func(): _quit_deal())
+	_deal_draw()
+
+func _bid(big: bool) -> void:
+	if deal == null or deal.over or deal.who == -1:
+		return
+	deal.bid(big)
+	_deal_wait = 1.6
+	_deal_draw()
+
+## 放棄後不再等待，直接跑到落槌
+func _quit_deal() -> void:
+	if deal == null or deal.who == -1:      # 自己是最高價時不能反悔
+		return
+	while not deal.over:
+		deal.tick()
+	_deal_end()
+
+func _deal_step(dt: float) -> void:
+	if deal == null or deal.over:
+		return
+	_deal_wait -= dt
+	if _deal_wait > 0.0:
+		return
+	var was := deal.price
+	deal.tick()
+	_deal_wait = randf_range(0.8, 1.5) if deal.quiet == 0 else 1.7
+	if deal.price != was:
+		sfx.play("tap")
+	if deal.over:
+		_deal_end()
+	else:
+		_deal_draw()
+
+func _deal_draw() -> void:
+	var next := deal.ask()
+	var jump := next + Auction.step(deal.price) * 4
+	_deal_ui.price.text = "%s 萬" % _num(deal.price)
+	_deal_ui.who.text = "還沒有人出價" if deal.who == -2 else ("目前最高：你" if deal.who == -1 else "目前最高：" + Auction.RIVALS[deal.who])
+	_deal_ui.who.add_theme_color_override("font_color", GREEN if deal.who == -1 else UiKit.IVORY)
+	_deal_ui.say.text = "鑑定人　" + deal.call_out()
+	_deal_ui.log.text = "\n".join(deal.log_.slice(1, 5).map(func(x): return "%s　%s 萬" % ["你" if x[0] == -1 else Auction.RIVALS[x[0]], _num(x[1])]))
+	_deal_ui.bid.text = "出價 %s 萬" % _num(next)
+	_deal_ui.big.text = "大加價 %s 萬" % _num(jump)
+	_deal_ui.stop.disabled = deal.who == -1
+	_deal_ui.bid.disabled = deal.who == -1 or s.money < next
+	_deal_ui.big.disabled = deal.who == -1 or s.money < jump
+
+func _deal_end() -> void:
+	var a := deal
+	var mine := Auction.settle(s, deal_k, a)
+	deal = null
+	s.save()
+	sfx.play("win" if mine else "coin")
+	_page(0.42)
+	_back_to = sale_page
+	_text(body, "恭喜得標！" if mine else ("由%s買下" % Auction.RIVALS[a.who] if a.sold() else "主取り（賣方買回）"), 34, GOLD)
+	_text(body, "鑑定人　" + a.call_out(), 25)
+	if mine:
+		_text(body, ("這匹 1 歲馬會先在育成牧場長大，明年 1 月加入。" if Auction.open(s)[1] == 1 else ("牠已經到你的馬房了，幫牠取個名字吧。" if s.horses.has(a.lot.horse) else "馬房滿了，牠先在牧場等空位。")), 24, GREEN)
+	elif not a.sold() and a.who == -1:
+		_text(body, "你的出價最高，但還不到賣方的底價，不用付錢。", 24, SOFT)
+	_button(foot, "看下一匹", sale_page, true)
+	_button(foot, "回馬房", route)
+
 func naming() -> void:
 	_show_horse(s.horse)
 	_page(0.05)
@@ -611,6 +755,8 @@ func home() -> void:
 	_text(r, "%s　%d 戰 %d 勝" % [h.age_name(), h.record.size(), h.wins()], 23, SOFT)
 	if h.hurt > 0:
 		_text(body, "%s，還要休養 %d 週" % [h.hurt_name, h.hurt], 27, RED)
+	if not Auction.open(s).is_empty():
+		_button(body, "%s　本週舉行" % Auction.open(s)[0], sale_page, true)
 	var g := _row(body)
 	var power := 100.0 - h.fatigue
 	Widgets.ring(g, "體力", power, "%d" % roundi(power), GREEN if h.fatigue < 40.0 else (GOLD if h.fatigue < 65.0 else RED), "充足" if h.fatigue < 40.0 else ("普通" if h.fatigue < 65.0 else "疲勞"))
@@ -769,6 +915,7 @@ func plan() -> void:
 	_page(0.05, home)
 	_text(body, "未來 12 週的重要比賽", 32, GOLD)
 	_text(body, "重賞和 G1 每年日期固定；其他等級每週都有。", 22, SOFT)
+	_text(body, "拍賣會：%d 週後　%s" % Auction.next(s), 22, SOFT)
 	for k in RaceCalendar.SERIES:
 		_text(body, "%s：%s，同一年全部拿下獎金 %s 萬" % [k, "、".join(RaceCalendar.SERIES[k][0]), _num(RaceCalendar.SERIES[k][1])], 21, SOFT)
 	for k in 12:
@@ -1117,6 +1264,7 @@ func office() -> void:
 	_text(body, "現役 %d／%d 匹　每週開銷 %d 萬　自動存檔" % [s.horses.size(), s.stalls(), s.upkeep()], 22, SOFT)
 	var a := _row(body)
 	_button(a, "買馬", offers)
+	_button(a, "拍賣會", sale_page)
 	_button(a, "牧場與配種", farm)
 	_button(a, "名馬榜", ranking)
 	_button(a, "名鑑", dossier)
