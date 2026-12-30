@@ -181,9 +181,11 @@ func set_name(s: String) -> void:
 			r.name = spare_name()
 
 func spare_name() -> String:
-	for n in HorseNames.NAMES:
-		if check_name(n) == "" and not rivals.any(func(r): return r.name == n):
-			return n
+	var famous := champs.values().map(func(q): return q[1])      # 冠軍的名字先不要沿用，免得認錯
+	for skip in [famous, []]:
+		for n in HorseNames.NAMES:
+			if check_name(n) == "" and not skip.has(n) and not rivals.any(func(r): return r.name == n):
+				return n
 	for k in 99:      # 名字用完時加上世代
 		var n := "%s%d世" % [HorseNames.NAMES[(sd + k) % HorseNames.NAMES.size()], 2 + k / 10]
 		if check_name(n) == "" and not rivals.any(func(r): return r.name == n):
