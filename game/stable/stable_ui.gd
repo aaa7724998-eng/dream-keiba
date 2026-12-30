@@ -638,6 +638,7 @@ func home() -> void:
 	var b := _row(foot)
 	_button(b, "馬匹資料", detail)
 	_button(b, "賽程", plan)
+	_button(b, "名鑑", dossier)
 	_button(b, "馬房", office)
 
 ## 提示目前的目標或需要注意的事
@@ -788,7 +789,7 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 		var w := _row(v)
 		var c := GOLD if i == me else UiKit.IVORY
 		Widgets.chip(w, i, setup.entries.size())
-		_text(w, e.name + ("（宿敵）" if s.is_foe(e.name) else ""), 22, RED if s.is_foe(e.name) else c).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_text(w, e.name + ("（傳說）" if Legends.has(e.name) else ("（宿敵）" if s.is_foe(e.name) else "")), 22, UiKit.HOT2 if Legends.has(e.name) else (RED if s.is_foe(e.name) else c)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_text(w, RaceEntry.STYLE_NAMES[e.style], 22, SOFT).custom_minimum_size.x = 34
 		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
 		o.custom_minimum_size.x = 110
@@ -799,6 +800,8 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 			note.append(cv)
 		if me >= 0 and i != me and s.faced.has(e.name):
 			note.append("跟你同場 %d 次，贏你 %d 次" % [s.faced[e.name][0], s.faced[e.name][1]])
+			if Dossier.brief(s, e.name) != "":
+				_text(v, "　　　" + Dossier.brief(s, e.name), 18, GREEN)
 		if not note.is_empty():
 			_text(v, "　　　" + "　".join(note), 18, SOFT)
 
@@ -964,6 +967,13 @@ func report() -> void:
 		if r.time > 0.0:
 			_text(body, "時間 %s　最後 600 公尺 %.1f 秒（全場最快 %.1f）" % [_clock(r.time), r.last3f, r.best3f], 22)
 		_text(body, "獎金 %s 萬，馬房分到 %s 萬，費用 %s 萬" % [_num(r.prize), _num(r.take), _num(r.pay)], 22, GREEN if r.take > r.pay else SOFT)
+		if r.has("legend"):
+			v = _card(body)
+			_text(v, "與傳說同場", 25, UiKit.HOT2)
+			_text(v, "%s%s" % [Legends.title(Legends.find(r.legend.name)), "被你打敗了！" if r.legend.won else ("跑出第 %d 名。" % r.legend.place if r.legend.place > 0 else "沒有完賽。")], 25)
+			for n in r.legend.lines:
+				_text(v, n, 24, GREEN)
+			_text(v, "名鑑解鎖了牠的資料。", 21, SOFT)
 		v = _card(body)
 		_text(v, "騎師的感想", 23, GOLD)
 		_text(v, "「%s」" % r.comment, 25)
@@ -1092,6 +1102,7 @@ func office() -> void:
 	_button(a, "買馬", offers)
 	_button(a, "牧場與配種", farm)
 	_button(a, "名馬榜", ranking)
+	_button(a, "名鑑", dossier)
 	var v := _card(body)
 	_text(v, "設施", 24, GOLD)
 	for id in Stable.FACILITY:
@@ -1110,6 +1121,80 @@ func office() -> void:
 
 var dad_i := 0
 var mum_i := 0
+var roll := 0
+## 現役馬名鑑
+func dossier() -> void:
+	_page(0.05, home)
+	_text(body, "現役馬名鑑", 32, GOLD)
+	_choice(body, ["現役對手", "自己的馬", "傳說名馬"], roll, func(k): roll = k; dossier())
+	match roll:
+		0:
+			_text(body, "每跟牠同場一次，就多解鎖一項資料。每年會有新馬登場、老馬引退。", 21, SOFT)
+			for q in Dossier.rivals(s):
+				var c: Dictionary = q.get("cv", Rivals._blank())
+				var k := Dossier.open(s, q.name)
+				var note := "公開賽以上 %d 戰 %d 勝" % [c.starts, c.wins] if c.starts > 0 else "公開賽以上還沒出賽"
+				_entry(q.name + ("（宿敵）" if s.is_foe(q.name) else ""), "%s　資料 %d/%d" % [note, k, Dossier.STEPS.size()], RED if s.is_foe(q.name) else (UiKit.IVORY if k > 0 else SOFT), profile.bind(q.name))
+		1:
+			for i in s.horses.size():
+				var h := s.horses[i]
+				_entry(h.name, "%s　%d 戰 %d 勝　實力 %s" % [h.age_name(), h.record.size(), h.wins(), Horse.letter(h.overall())], GOLD, func(): s.cur = i; detail())
+		2:
+			_text(body, "日本歷史上的名馬，很偶爾會出現在牠們成名的比賽。同場之後，能力會成長，還可能學會牠的特性。", 21, SOFT)
+			_text(body, "已經遇過 %d／%d 匹" % [s.legends.size(), Legends.LIST.size()], 24, GOLD)
+			for x in Legends.LIST:
+				if s.legends.has(x[0]):
+					var q: Array = s.legends[x[0]]
+					_entry(Legends.title(Legends.find(x[0])), "同場 %d 次　贏過 %d 次" % [q[0], q[1]], UiKit.HOT2, profile.bind(x[0]))
+			var left := Legends.LIST.size() - s.legends.size()
+			if left > 0:
+				_text(body, "還有 %d 匹沒遇過：？？？" % left, 23, SOFT)
+
+func _entry(title_: String, note: String, c: Color, f: Callable) -> void:
+	var b := _button(body, title_ + "\n" + note, f)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", c)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+func profile(n: String) -> void:
+	var i := Legends.find(n)
+	var k := Dossier.open(s, n)
+	var e := Dossier.entry(s, n)
+	var h := Horse.new()      # 只用來顯示外觀
+	for q in ["name", "look", "stride", "head", "knee", "style"]:
+		h.set(q, e.get(q))
+	h.coat = e.coat
+	for a in Horse.ABILITIES:
+		h.now[a] = e.get(a)
+	_show_horse(h if k > 0 else null)
+	_page(0.36 if k > 0 else 0.05, dossier)
+	_text(body, Legends.title(i) if i >= 0 else n, 34, UiKit.HOT2 if i >= 0 else GOLD)
+	if i >= 0:
+		_text(body, Legends.LIST[i][12], 24)
+		_text(body, "可能出現　" + "、".join(Legends.LIST[i][11]), 21, SOFT)
+		_text(body, "可以學到　%s　（%s）" % [Traits.label(Legends.LIST[i][10][0]), "、".join(Legends.LIST[i][9].map(func(a): return Horse.LABELS[a]))], 23, GREEN)
+	else:
+		var line := Rivals.line(s, n)
+		_text(body, line if line != "" else "公開賽以上還沒有成績。", 23, SOFT)
+	if s.faced.has(n):
+		_text(body, "跟你同場 %d 次，贏你 %d 次" % [s.faced[n][0], s.faced[n][1]], 23)
+	var v := _card(body)
+	if k >= 1:
+		_text(v, "%s　擅長%s" % [["逃（喜歡領先）", "先（跟在前面）", "差（中段等待）", "追（最後才追）"][e.style], Dossier.reach(e)], 25)
+	if k >= 2:
+		_text(v, "實力 %s　強項 %s　弱點 %s" % [Horse.letter(e.overall()), Horse.LABELS[Dossier.strong(e)], Horse.LABELS[Dossier.strong(e, false)]], 25)
+	if k >= 3:
+		var vals := Horse.ABILITIES.map(func(a): return e.get(a) if k >= 5 else {"S": 90.0, "A": 80.0, "B": 70.0, "C": 60.0, "D": 50.0, "E": 40.0}.get(Horse.letter(e.get(a)), 30.0))
+		Widgets.radar(v, Horse.ABILITIES.map(func(a): return Horse.LABELS[a]), vals, Horse.ABILITIES.map(func(a): return Horse.letter(e.get(a))))
+	if k >= 5:
+		for a in Horse.ABILITIES:
+			Widgets.stat(v, Horse.LABELS[a], e.get(a), Horse.letter(e.get(a)))
+	if k >= 4:
+		for t in e.traits.slice(0, 9 if k >= 5 else 1):
+			_text(v, "%s：%s" % [Traits.label(t), Traits.INFO[t][1]], 23)
+	if k < Dossier.STEPS.size():
+		_text(v, "再同場一次可以知道：" + Dossier.STEPS[k], 22, SOFT)
+
 func ranking() -> void:
 	_page(0.05, office)
 	_text(body, "名馬榜", 32, GOLD)

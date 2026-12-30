@@ -28,5 +28,8 @@ static func clashes(have: Array, id: String) -> bool:
 			return true
 	return have.has(id)
 
+static func pair(a: String, b: String) -> bool:
+	return CLASH.any(func(p): return p.has(a) and p.has(b))
+
 static func label(id: String) -> String:
 	return INFO[id][0]

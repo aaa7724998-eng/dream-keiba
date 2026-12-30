@@ -75,6 +75,7 @@ const LINES := {
 	"fog": ["霧很濃，看不清對面的直線。", "霧が濃くて、向こう正面が見えにくいですね。", [0], 1],
 	"snow": ["雪讓場地變重，需要體力。", "雪で足元が重いですから、スタミナが必要ですね。", [0], 1],
 	# 自己的馬的背景（Story 決定要用哪一句）
+	"s_legend": ["傳說的名馬{a}現身！", "なんと、伝説の名馬、|{a!}|本日、参戦です！", [1], 0],
 	"s_crown": ["{a}只差一勝就是三冠馬！", "{a}|三冠達成に、王手をかけています。", [0], 0],
 	"s_defend": ["{a}去年贏過這場，挑戰連霸。", "{a}|昨年の覇者です。連覇を狙います。", [0], 0],
 	"s_foe": ["{a}和宿敵{b}再次碰頭。", "{a}|そして、ライバルの|{b}|またも激突です。", [0], 0],
@@ -180,6 +181,7 @@ const LINES := {
 	"mine_end": ["{a}跑出第{p}名。", "{a}|{p}着でした。", [1], 0],
 	"mine_out": ["{a}沒有完賽。", "{a}|競走中止です。", [1], 0],
 	"demoted": ["審議結果，{a}降到{b}之後。", "審議の結果、|{a}|降着となりました。", [1], 0],
+	"e_legend": ["{a}打敗了傳說的名馬！", "{a!}|伝説の名馬を、打ち破りました！", [2], 0],
 	"e_crown": ["{a}達成三冠！名留青史！", "{a!}|三冠達成！歴史に名を刻みました！", [2], 0],
 	"e_first_g1": ["{a}終於拿下G1！", "{a!}|ついに、ジーワン制覇！", [2], 0],
 	"e_defend": ["{a}完成連霸！", "{a!}|見事、連覇達成！", [2], 0],
@@ -260,6 +262,10 @@ static func text(id: String, a: Dictionary, names: Array) -> String:
 static func who(id: String) -> int:
 	return LINES[id][3]
 
+## 日文讀音；傳說名馬的名字本身就是讀音
+static func say_name(n: String, i: int) -> String:
+	return n if Legends.has(n) else NAMES.get(n, "%d番" % (i + 1))
+
 ## 要播放的錄音編號
 static func clips(id: String, a: Dictionary, names: Array, heat: float) -> PackedStringArray:
 	var e: Array = LINES[id]
@@ -273,7 +279,7 @@ static func clips(id: String, a: Dictionary, names: Array, heat: float) -> Packe
 		var ks := _keys(seg)
 		if ks.size() == 1 and String(ks[0]).trim_suffix("!") in ["a", "b", "c"]:
 			var i: int = a[String(ks[0]).trim_suffix("!")]
-			o.append(key(e[3], lv, String(ks[0]).ends_with("!"), NAMES.get(names[i], "%d番" % (i + 1))))
+			o.append(key(e[3], lv, String(ks[0]).ends_with("!"), say_name(names[i], i)))
 			continue
 		for k in ks:
 			seg = seg.replace("{%s}" % k, _ja(k, a[{"pos": "p", "gaps": "gap"}.get(k, k)]))
@@ -287,6 +293,8 @@ static func key(w: int, lv: int, stretch: bool, s: String) -> String:
 static func all() -> Array:
 	var out := {}
 	var called := NAMES.values()
+	for x in Legends.LIST:
+		called.append(x[0])
 	for i in 18:
 		called.append("%d番" % (i + 1))
 	for id in LINES:

@@ -8,6 +8,7 @@ const RETIRE_AGE := 8      ## 滿這個歲數就必須引退
 
 var name := ""
 var look := 1              ## 毛色與彩衣的種子，能力改變時外觀不變
+var coat := ""             ## 指定毛色，空的由 look 決定
 var female := false
 var age := 3
 var now := {}
@@ -37,10 +38,11 @@ var auto := false          ## 交給助手安排訓練
 var sire := ""             ## 父
 var dam := ""              ## 母
 var mated := 0             ## 最近一次配種的年份
+var mentors := {}          ## 同場過的傳說名馬 -> 次數
 var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
 
-const SAVED := ["name", "look", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "fat", "weight",
-	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated"]
+const SAVED := ["name", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "fat", "weight",
+	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated", "mentors"]
 
 static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
 	var e := RaceEntry.random(rng, level)
@@ -78,6 +80,7 @@ static func foal(rng: RandomNumberGenerator, dad: Horse, mum: Horse, bonus: floa
 	h.stride = clampf((dad.stride + mum.stride) * 0.5 + rng.randfn(0.0, 0.3), -1.0, 1.0)
 	if rng.randf() < 0.3:
 		h.look = like.look
+		h.coat = like.coat
 	h.age = 2
 	h.sire = dad.name
 	h.dam = mum.name
@@ -100,7 +103,7 @@ static func from_dict(d: Dictionary) -> Horse:
 
 func entry() -> RaceEntry:
 	var e := RaceEntry.new()
-	for k in ["name", "look", "style", "stride", "head", "knee", "lead_pref"]:
+	for k in ["name", "look", "coat", "style", "stride", "head", "knee", "lead_pref"]:
 		e.set(k, get(k))
 	for k in ABILITIES:
 		e.set(k, now[k])

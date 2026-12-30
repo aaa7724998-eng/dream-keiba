@@ -39,6 +39,7 @@ var rivals: Array = []       ## [{name, seed, level, cv}]，cv 見 Rivals
 var champs := {}             ## 重賞名 -> 最近的冠軍 [年, 馬名, 種子]
 var news: Array = []         ## 上週沒參加的重賞結果
 var faced := {}              ## 對手名 -> [同場次數, 輸給牠幾次]
+var legends := {}            ## 同場過的傳說名馬 -> [次數, 贏過幾次, 第一次遇到的年份]
 var past: Array = []         ## 離開馬房的馬 [{name, age, starts, wins, big, earned, why}]
 var trophies: Array = []     ## [{year, name, cls, horse}]，cls 6 為榮譽
 var report := {}             ## 最近一場的賽後報告，看過後清空
@@ -76,7 +77,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught", "legends"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -213,6 +214,8 @@ func check_name(s: String) -> String:
 		return "名字最多 9 個字"
 	if past.any(func(p): return p.name == s) or (horses + studs + nursery + public_studs).any(func(h): return h.name == s):
 		return "這個名字已經有馬用了"
+	if Legends.has(s):
+		return "這是傳說名馬的名字"
 	return ""
 
 func set_name(s: String) -> void:
@@ -478,6 +481,9 @@ func prepare(r: Dictionary, with_me := true) -> RaceSetup:
 	pool.sort_custom(func(a, b): return a[0] < b[0])
 	for q in pool.slice(0, n - 1 if with_me else n):
 		x.entries.append(rival_entry(rivals[q[1]], g, rival_up(r.cls)))
+	var star := Legends.at(self, r)
+	if star >= 0:
+		x.entries[-1] = Legends.entry(star, rival_up(r.cls))
 	if with_me:
 		x.entries.insert(g.randi() % n, horse.entry())
 	return x
@@ -527,7 +533,7 @@ func cost(r: Dictionary) -> int:
 
 ## 常常同場、而且常輸給牠的對手
 func is_foe(n: String) -> bool:
-	return faced.has(n) and faced[n][0] >= 3 and faced[n][1] >= 2
+	return faced.has(n) and not Legends.has(n) and faced[n][0] >= 3 and faced[n][1] >= 2
 
 func bet(r: Dictionary, o: Odds, kind: int, picks: Array, amount: int) -> String:
 	if amount <= 0 or money < amount:
@@ -611,6 +617,9 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 		if r.cls >= RaceCalendar.Cls.GRADED:
 			trophies.append({"year": year, "name": r.name, "cls": r.cls, "horse": h.name})
 			_series(h)
+	var star := Legends.after(self, rec, i, place)
+	if not star.is_empty():
+		report.legend = star
 	x.story.post = Story.after(self, rec, i, r, place)
 	Rivals.note(self, r, rec.order.map(func(k): return x.entries[k].name), x.entries.map(func(e): return e.name))
 	_after(rec, i, place)

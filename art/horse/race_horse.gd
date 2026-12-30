@@ -41,6 +41,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 	visual = HorseVisual.new(); add_child(visual); jockey = visual._jockey_root
 	var rng := RandomNumberGenerator.new(); rng.seed = e.look if e.look != 0 else hash([e.name, e.speed, "look"])      # look 由玩法端指定時，能力成長不會改變外觀
 	var c: Array = COATS[["bay", "bay", "bay", "bay", "dark_bay", "dark_bay", "chestnut", "chestnut", "liver", "black", "grey"][rng.randi() % 11]] if rng.randf() > .01 else COATS.white
+	if e.get("coat"): c = COATS[e.coat]
 	visual.set_horse_look(c[0], c[1], c[2], c[3], rng.randi() % 16 if rng.randf() < .55 else 0, [0,0,1,3,2,1][rng.randi() % 6])
 	var a := Color.from_hsv(rng.randf(), .74, .78); var b := Color.WHITE if rng.randf() < .55 else Color.from_hsv(rng.randf(), .62, .88)
 	silk_a = a; silk_b = b
