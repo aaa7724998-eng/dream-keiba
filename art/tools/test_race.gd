@@ -25,6 +25,7 @@ func _init() -> void:
 	if a.is_empty() or "flow" in a: await _flow()
 	if a.is_empty() or "bank" in a: _bank()
 	if a.is_empty() or "people" in a: _people()
+	if a.is_empty() or "mud" in a: _mud()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -283,6 +284,16 @@ func _training() -> void:
 	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
 	t.free(); for h in hs: h.free()
 ## 路人：12 種都出現、高矮有別、模型與圖卡人數一致；牽馬人員的手離銜鐵環不遠
+## 泥色依場地與濕度，且每匹馬的花樣不同
+func _mud() -> void:
+	var tone := func(h: RaceHorse) -> Vector3: h.gallop(1.0, 15.0, .02, true); return h.visual.horse_mat.get_shader_parameter("soil")
+	var hs := []; var rng := RandomNumberGenerator.new(); rng.seed = 3; var rec := RaceSim.run(RaceSetup.random(rng, 0))
+	for i in 2: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, 2); h.bind(rec, i); hs.append(h)
+	var turf: Vector3 = tone.call(hs[0]); hs[0].surface = 1; var sand: Vector3 = tone.call(hs[0]); hs[0].wetness = 1.0; var mud: Vector3 = tone.call(hs[0]); tone.call(hs[1])
+	check(rec.setup.course.surface == 0 and sand.length() > turf.length() * 1.6 and mud.length() < sand.length() * .6, "泥色：草地 %.2f、沙地 %.2f、濕沙 %.2f" % [turf.length(), sand.length(), mud.length()])
+	check(hs[0].visual.jockey_mat.get_shader_parameter("soil") == mud and hs[0]._mat.get_shader_parameter("soil") == mud, "馬、騎師與揚土同色")
+	check(hs[0].visual.horse_mat.get_shader_parameter("mess") != hs[1].visual.horse_mat.get_shader_parameter("mess"), "每匹馬的泥漬花樣不同")
+	for h in hs: h.free()
 func _people() -> void:
 	var g := CrowdVisual.new(); root.add_child(g); var spots := []; for i in 3000: spots.append([Vector3(i % 60, 0, i / 60), fposmod(i * .618, 1.0)])
 	g.add_group(spots, false, false, 1.0, true, "test_people"); var q: Dictionary = g._groups[0]; var buf: PackedFloat32Array = q.nodes[0].multimesh.buffer; var kinds := {}; var looks := {}; var tall := [9.0, 0.0]; const H := [1.74, 1.61, 1.73, 1.57, 1.68, 1.56, 1.60, 1.47, 1.22, 1.14, 1.86, 1.72]

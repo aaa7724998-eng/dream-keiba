@@ -109,8 +109,8 @@ func _ready() -> void:
 	var dir: String = get_script().resource_path.get_base_dir()
 	horse_mat = ShaderMaterial.new(); horse_mat.shader = load(dir + "/horse.gdshader")
 	horse_outline = ShaderMaterial.new(); horse_outline.shader = load(dir + "/horse_outline.gdshader"); horse_mat.next_pass = horse_outline
-	horse_mat.set_shader_parameter("number_tex", load(dir + "/numbers.png"))
-	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader")
+	horse_mat.set_shader_parameter("number_tex", load(dir + "/numbers.png")); horse_mat.set_shader_parameter("mud_tex", load(dir + "/mud.png"))
+	jockey_mat = ShaderMaterial.new(); jockey_mat.shader = load(dir + "/jockey.gdshader"); jockey_mat.set_shader_parameter("mud_tex", load(dir + "/mud.png"))
 	outline_mat = ShaderMaterial.new(); outline_mat.shader = load(dir + "/jockey_outline.gdshader"); jockey_mat.next_pass = outline_mat
 	var h := _part(dir + "/horse.glb", horse_mat); var j := _part(dir + "/jockey.glb", jockey_mat)
 	_jockey_root = j[2]; horse_skel = h[0]; jockey_skel = j[0]; set_hair(0, 2, 0)
@@ -366,6 +366,9 @@ func refresh(delta: float) -> void:
 	if not _unseated and not bare: _update_reins()
 	_flow(delta)
 
+## 泥漬的顏色（線性色）、濕亮程度與花樣位移。RaceHorse 會依場地自動設定
+func set_mud(colour: Color, wet: float, offset: Vector2) -> void:
+	for m: ShaderMaterial in [horse_mat, jockey_mat]: m.set_shader_parameter("soil", Vector3(colour.r, colour.g, colour.b)); m.set_shader_parameter("soil_wet", wet); m.set_shader_parameter("mess", offset)
 ## 頸部逐節往下，頭轉回接近垂直，嘴邊有細微的咀嚼起伏
 const GRAZE := {"Neck1": 58.0, "Neck2": 48.0, "Neck3": 32.0, "Head": -70.0}
 var _chew := 0.0

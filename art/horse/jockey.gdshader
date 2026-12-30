@@ -21,7 +21,7 @@ uniform float sweat = 0.0;        // 臉上的汗珠
 uniform int pattern = 0;          // 0 素 1 橫條 2 直條 3 圓點 4 一字 5 斜紋 6 菱格
 uniform bool sleeve_stripe = false;
 uniform bool whip = true;          // 落馬時鞭子脫手
-uniform float dirt : hint_range(0, 1) = 0.0;
+#include "mud.gdshaderinc"
 varying flat int part; varying vec3 tone; varying float edge; varying float recv; varying float gloss; varying float under; varying float fair;
 const vec3 GOLD = vec3(0.72, 0.46, 0.13); const vec3 INK = vec3(0.030, 0.026, 0.036);
 void vertex() { part = int(COLOR.r * 25.5 + 0.5); VERTEX = place(VERTEX, part, UV, NORMAL, TANGENT, BINORMAL, COLOR.g, COLOR.b); }
@@ -67,11 +67,6 @@ vec3 face(vec2 p, vec2 look) {      // look 為視線在臉上的偏移，讓虹
 	return c;
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-float splat(vec2 p) {
-	// 濺點：每格一滴，大小不一
-	vec2 i = floor(p); vec2 o = vec2(hash(i), hash(i + 7.3)) * 0.5 + 0.25; float r = 0.12 + 0.30 * hash(i + 3.1);
-	return 1.0 - smoothstep(r * 0.75, r, length(fract(p) - o));
-}
 void fragment() {
 	vec3 c; vec2 u = UV; tone = vec3(0.60, 0.56, 0.72); edge = 0.035; recv = 1.0; gloss = 0.0; under = 0.0; float glow = 0.0; bool skin_like = false;
 	if (part == 0) {
@@ -123,9 +118,11 @@ void fragment() {
 	else if (part == 20) { float r = length(u); c = r > 0.74 ? GOLD : mix(iris * 0.7, min(iris * 2.6 + 0.12, vec3(1.0)), smoothstep(0.3, -0.5, u.y + u.x * 0.4)); if (length(u - vec2(-0.22, 0.26)) < 0.17) c = vec3(1.0); glow = 0.10; }
 	else { if (!whip) discard; c = INK; }
 	fair = float(skin_like); if (skin_like) tone = vec3(0.94, 0.70, 0.69);
-	if (dirt > 0.0 && part != 4 && part != 9 && part < 14 && !skin_like) {
-		vec2 q = UV * vec2(1.4, 1.0); float k = step(hash(floor(q * 13.0) + float(part)), dirt * 0.20) * splat(q * 13.0);
-		k = max(k, step(hash(floor(q * 29.0) + 2.0), dirt * 0.22) * splat(q * 29.0)); c = mix(c, vec3(0.16, 0.10, 0.055), k * 0.7);
+	if (dirt > 0.0 && (part <= 3 || part == 5 || part == 6 || part == 7 || part == 19 || part == 23 || part == 25)) {      // 各部位的 UV 換算成公尺；正面比背面髒
+		vec2 q = part == 0 ? u * vec2(0.27, 0.47) : (part == 1 ? u * vec2(0.11, 0.47) : (part == 2 ? u * vec2(0.19, 1.0) : (part == 3 ? u * vec2(0.14, 0.40) : (part == 5 ? u * vec2(0.33, 0.17) : (part == 23 ? u * vec2(0.30, 0.20) : u * 0.10)))));
+		float front = part == 0 || part == 5 ? mix(0.34, 0.66, smoothstep(0.75, 0.25, abs(u.x))) : (part == 2 ? mix(0.62, 0.30, smoothstep(0.45, 0.85, u.y)) : (part == 3 ? 0.62 : (part == 1 ? 0.48 : 0.30)));
+		vec4 m = mud(q.yx * vec2(-1.0, 1.0) + float(part) * vec2(0.37, 0.61), dirt * front); float film = part == 3 || part == 2 ? mud_film(q, dirt * (part == 3 ? 0.55 * smoothstep(0.3, 1.0, u.y) : 0.36 * smoothstep(0.8, 0.4, u.y))) * 0.6 : 0.0;
+		vec3 under_c = c; c = mix(c, on_dark(soil * 1.12, under_c), film); c = mix(c, on_dark(m.rgb, under_c), m.a * 0.96); gloss *= 1.0 - max(film, m.a) * (1.0 - soil_wet * 0.6);
 	}
 	ALBEDO = c; ROUGHNESS = 1.0; edge += 0.0; gloss *= 1.0;
 	tone *= part == 9 ? 1.0 : mix(0.80, 1.0, smoothstep(0.25, 0.6, COLOR.a));      // 深縫處再暗一階
