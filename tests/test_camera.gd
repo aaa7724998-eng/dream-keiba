@@ -29,12 +29,15 @@ func _init() -> void:
 			var worst := 0.0
 			var total := 0.0
 			var count := 0
+			var tilt := 0.0      ## 地平線傾斜（度）
+			var zoom := 0.0      ## 視角每秒變化的比例
 			for from in [12.0, 30.0, rec.times[rec.finish_order[0]] - 14.0, rec.times[rec.finish_order[0]] - 7.0]:
 				var g := RandomNumberGenerator.new()
 				g.seed = 5
 				var t: float = from
 				var old := []
 				var cut := true
+				var fov := 0.0
 				while t < from + 6.0:
 					var dt := g.randf_range(0.014, 0.036)
 					t += dt
@@ -43,6 +46,10 @@ func _init() -> void:
 						rigs[i].transform = course.place(rec.setup.distance - rec.sample(rec.s, i, t) + RaceHorse.NOSE, la)
 					eye.apply(cam, kind, -1, t, dt, cut, (t - from) / 6.0)
 					cut = false
+					tilt = maxf(tilt, rad_to_deg(absf(asin(clampf(cam.global_basis.x.y, -1.0, 1.0)))))
+					if fov > 0.0:
+						zoom = maxf(zoom, absf(cam.fov / fov - 1.0) / dt)
+					fov = cam.fov
 					# 用固定的遠方方向量鏡頭轉動，用領先馬群的平均位置量平移
 					var px := 640.0 / tan(deg_to_rad(cam.fov * 0.5))
 					var dir := cam.global_basis.z
@@ -60,10 +67,10 @@ func _init() -> void:
 						total += x
 						count += 1
 			var mean := total / maxf(count, 1.0)
-			var ok := count > 100 and total > 0.0 and mean < (2.0 if kind == "pass" else 0.6) and worst < 25.0
+			var ok: bool = count > 100 and total > 0.0 and mean < (2.0 if kind == "pass" else 0.6) and worst < 25.0 and tilt < 0.1 and (zoom < 0.01 or kind in ["pass", "tv", "finish"] and zoom < 1.5)
 			if not ok:
 				bad += 1
-			print("%s  %d %s　平均 %.2f　最大 %.1f 像素" % ["通過" if ok else "失敗", sd, kind, mean, worst])
+			print("%s  %d %s　平均 %.2f　最大 %.1f 像素　傾斜 %.1f 度　視角變化 %.2f" % ["通過" if ok else "失敗", sd, kind, mean, worst, tilt, zoom])
 		for h in rigs:
 			h.free()
 		course.free()

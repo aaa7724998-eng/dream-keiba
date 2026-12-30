@@ -53,11 +53,11 @@ func _open() -> void:
 
 func _aim() -> void:
 	for k in _now.who.size():
-		var x := _rigs[_now.who[k]].global_transform; var c := _cams[k]; var side := (1.0 if k % 2 else -1.0) if _now.type == "duel" else -_dir; var push := 1.0 - .10 * _u
+		var x := _rigs[_now.who[k]].global_transform; var c := _cams[k]; var side := (1.0 if k % 2 else -1.0) if _now.type == "duel" else -_dir; var push := 1.0 - .03 * _u      # 不抖動、只極慢推近，避免看了頭暈
 		match _now.type:
-			"corner": c.fov = 33.0; c.look_at_from_position(x * (Vector3(2.0 * side, 2.15, 4.7) * Vector3(push, 1, push)), x * Vector3(0, 1.72, .75))
-			"duel": c.fov = 24.0; c.look_at_from_position(x * (Vector3(3.6 * side, 2.0, 3.0) * Vector3(push, 1, push)), x * Vector3(0, 1.80, .72))
-			_: c.fov = 19.0; c.look_at_from_position(x * (Vector3(-3.7, 1.95, 3.0) * Vector3(push, 1, push)), x * Vector3(0, 1.88, .12))
+			"corner": c.fov = 33.0; c.look_at_from_position(x * (Vector3(2.0 * side, 2.15, 4.7) * Vector3(push, 1, push)), x * (Vector3(0, 1.72, .75)))
+			"duel": c.fov = 24.0; c.look_at_from_position(x * (Vector3(3.6 * side, 2.0, 3.0) * Vector3(push, 1, push)), x * (Vector3(0, 1.80, .72)))
+			_: c.fov = 19.0; c.look_at_from_position(x * (Vector3(-3.7, 1.95, 3.0) * Vector3(push, 1, push)), x * (Vector3(0, 1.88, .12)))
 
 ## 每格的四個角
 func _shape(k: int) -> PackedVector2Array:
@@ -93,8 +93,8 @@ func _draw() -> void:
 
 func _streaks(p: PackedVector2Array, k: int) -> void:
 	for j in 13:
-		var v := (j + .5) / 13.0; var l := lerpf(.15, .5, fposmod(sin(j * 91.7 + k * 13.0) * 43.7, 1.0)); var x := fposmod(j * .37 - _clock * (1.6 + fposmod(j * .61, 1.0)) * (1.0 if k % 2 == 0 else -1.0), 1.0 + l) - l; var a := clampf(x, 0.0, 1.0); var b := clampf(x + l, 0.0, 1.0)
-		if b > a: draw_line(p[0].lerp(p[3], v).lerp(p[1].lerp(p[2], v), a), p[0].lerp(p[3], v).lerp(p[1].lerp(p[2], v), b), Color(1, 1, 1, .20), 3.0 + j % 3 * 3.0)
+		var v := (j + .5) / 13.0; var l := lerpf(.15, .5, fposmod(sin(j * 91.7 + k * 13.0) * 43.7, 1.0)); var x := fposmod(j * .37 - _clock * (.35 + .25 * fposmod(j * .61, 1.0)) * (1.0 if k % 2 == 0 else -1.0), 1.0 + l) - l; var a := clampf(x, 0.0, 1.0); var b := clampf(x + l, 0.0, 1.0)
+		if b > a: draw_line(p[0].lerp(p[3], v).lerp(p[1].lerp(p[2], v), a), p[0].lerp(p[3], v).lerp(p[1].lerp(p[2], v), b), Color(1, 1, 1, .13), 3.0 + j % 3 * 3.0)
 
 func _name(k: int, i: int, p: PackedVector2Array, _off: Vector2, b: Rect2) -> void:
 	var nm: String = _entries[i].name
