@@ -6,13 +6,14 @@ extends RefCounted
 
 const INTRO := 26.0
 const STEP := 0.1
-const MIN_SHOT := 1.4
+const MIN_SHOT := 2.0
 ## 事件：[優先度, 提前秒數, 停留秒數]
 const EVENTS := {
 	"fall": [100, 1.6, 3.4], "pileup": [98, 1.0, 3.0], "unseated": [95, 1.4, 3.2], "jump_over": [92, 1.0, 1.6],
 	"interference": [80, 1.2, 2.4], "stumble": [75, 1.0, 2.2], "trait": [60, 0.8, 2.6], "lead": [55, 1.4, 2.4], "contact": [40, 1.0, 1.8]}
 
-const SPAN := {"close": 3.6, "rider": 3.6, "rear": 3.6, "low": 3.0, "pass": 3.2, "duel": 4.0, "chase": 3.6}      ## 各種鏡頭停留多久
+const SPAN := {"close": 6.0, "rear": 6.0, "duel": 6.5}      ## 各種鏡頭停留多久，其餘 7.5 秒。切換太密會讓人頭暈
+## 貼地、追逐、掠過與騎師視角的畫面流動太快，容易頭暈，導播不自動使用；想看的人可以手動切換
 const CRASH := ["fall", "pileup", "unseated"]
 
 var rec: RaceRecording
@@ -69,13 +70,13 @@ func _base(win: int) -> void:
 	var k := 0
 	# 霧天看不到遠處，只用近的鏡頭
 	var fog := rec.setup.weather == RaceSetup.Weather.FOG
-	var cycle := ["side", "low", "close", "front", "duel", "side", "chase", "rider"] if fog else ["side", "low", "close", "aerial", "pass", "duel", "front", "rider", "side", "chase", "close", "rear"]
+	var cycle := ["side", "close", "front", "duel"] if fog else ["side", "close", "aerial", "duel", "front", "side", "close", "rear"]
 	while t < turn - 2.0:
 		var kind: String = cycle[k % cycle.size()]
-		var span: float = SPAN.get(kind, 5.5)
+		var span: float = SPAN.get(kind, 7.5)
 		var who := -1
-		if kind in ["close", "rider", "chase"]:
-			who = mine if mine >= 0 and k % 8 != 7 else rec.ranking(t)[[0, 1, 3][k % 3] if kind != "chase" else 3]
+		if kind == "close":
+			who = mine if mine >= 0 else rec.ranking(t)[[0, 1, 3][k % 3]]
 		elif kind == "rear":
 			who = _last_running(t)
 		if rec.state_at(maxi(who, 0), t + span) in [RaceSim.State.DOWN, RaceSim.State.LOOSE]:
@@ -88,15 +89,15 @@ func _base(win: int) -> void:
 	_home(home + 1.2, line, fog)
 	_shot(rec.times[win] + 2.6, live_end + 1.0, "close", win, "winner")
 
-## 最後直線的分鏡：遠景交代全局，之後在領先、追趕、並排之間來回切，越接近終點切得越快
+## 最後直線的分鏡：遠景交代全局，之後在領先、並排、追趕的馬之間切換，每個鏡頭至少停三秒
 func _home(a: float, b: float, fog: bool) -> void:
-	var beats := ["front" if fog else "tv", "chase", "side", "low", "duel", "mine", "side", "face", "chase", "pass", "duel", "side"]
+	var beats := ["front" if fog else "tv", "side", "charge", "duel", "mine", "front", "side", "charge", "duel"]
 	var t := a
 	var k := 0
 	var prev := ""
 	while t < b - 0.8:
 		var u := (t - a) / maxf(b - a, 1.0)
-		var span := lerpf(3.0, 1.9, u)
+		var span := lerpf(4.5, 3.2, u)
 		var kind: String = beats[k % beats.size()]
 		var who := -1
 		match kind:
@@ -105,10 +106,9 @@ func _home(a: float, b: float, fog: bool) -> void:
 				if mine >= 0 and rec.ranking(t).find(mine) < rec.n / 2 and _running(mine, t + span):
 					kind = "close"
 					who = mine
-			"chase":
+			"charge":      # 正在追上來的馬
+				kind = "close"
 				who = _charger(t)
-			"face":
-				who = rec.ranking(t)[0]
 		if who >= 0 and not _running(who, t + span):
 			who = -1
 			kind = "side"
@@ -117,13 +117,13 @@ func _home(a: float, b: float, fog: bool) -> void:
 			if o.size() < 2 or rec.sample(rec.s, o[0], t + span * 0.5) - rec.sample(rec.s, o[1], t + span * 0.5) > 5.0:
 				kind = "close"
 				who = _charger(t)
-		if kind == "chase" and who < 0:
+		if kind == "close" and who < 0:
 			kind = "front"
 		if kind == "side" and (prev == "side" or b - t - span < 3.0):      # 同樣的側面不連續用
 			who = rec.ranking(t)[0]
-			kind = "low" if prev != "low" and _running(who, t + span) else "front"
-			who = -1
-		if b - t - span < 1.5:      # 最後一段留給側面，一直跟到衝線鏡頭
+			kind = "close" if prev != "close" and _running(who, t + span) else "front"
+			who = who if kind == "close" else -1
+		if b - t - span < 2.4:      # 最後一段留給側面，一直跟到衝線鏡頭
 			span = b - t
 			kind = "side"
 			who = -1
@@ -175,7 +175,7 @@ func _events() -> void:
 					continue
 				last_lead = e.t
 			"contact":
-				if e.sev < 0.35 and e.a != mine and e.b != mine:
+				if e.sev < (0.35 if mine in [e.a, e.b] else 0.6):
 					continue
 			"stumble":   # 同時跌倒的由跌倒鏡頭負責
 				if rec.events.any(func(x): return x.a == e.a and absf(x.t - e.t) < 0.15 and x.type in ["fall", "unseated"]):
