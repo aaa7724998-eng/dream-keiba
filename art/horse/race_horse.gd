@@ -111,6 +111,29 @@ func apply(m: Object, t: float) -> void:
 	if on:
 		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.62, 1.0, maxf(wetness, snow)) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 
+## 勢頭：1 為末腳全開（火焰尾跡與橘色描邊），負值為失速（冰藍描邊），0 為平常
+const FIRE := Color(1.0, .30, .06); const ICE := Color(.25, .62, 1.0)
+static var _trail_mesh: ArrayMesh
+var _trail: MeshInstance3D
+var _trail_mat: ShaderMaterial
+var _trail_t := 0.0
+func set_form(g: float, dt: float) -> void:
+	var c := FIRE if g > 0.0 else ICE; c.a = clampf(absf(g) * 1.1 - .15, 0.0, .9); visual.set_aura(c)
+	if g > .5 and not _trail:
+		if not _trail_mesh: _trail_mesh = _make_trail()
+		_trail_mat = ShaderMaterial.new(); _trail_mat.shader = load(get_script().resource_path.get_base_dir() + "/speed_trail.gdshader")
+		_trail = MeshInstance3D.new(); _trail.mesh = _trail_mesh; _trail.material_override = _trail_mat; _trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _trail.visibility_range_end = 120.0; add_child(_trail)
+	if not _trail: return
+	var p := smoothstep(.45, 1.0, g); _trail.visible = p > .01
+	if p > .01: _trail_t = fposmod(_trail_t + dt, 100.0); _trail_mat.set_shader_parameter("power", p); _trail_mat.set_shader_parameter("clock", _trail_t)
+static func _make_trail() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var r := RandomNumberGenerator.new(); r.seed = 4
+	for i in 22:
+		var x := (r.randf_range(.30, .62) if i % 2 else -r.randf_range(.30, .62)); var y := r.randf_range(.12, 1.95) if i < 14 else r.randf_range(.04, .25); var z := r.randf_range(-.9, .5); var l := r.randf_range(2.2, 5.6); var w := r.randf_range(.030, .085); var s := r.randf()
+		for ax in [Vector3(0, w, 0), Vector3(w, 0, 0)]:
+			for u in [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]: st.set_uv(u); st.set_uv2(Vector2(s, 0)); st.add_vertex(Vector3(x, y, z - l * u.x) + ax * (u.y * 2.0 - 1.0) * (1.0 - u.x * .8))
+	return st.commit()
+
 ## 不經比賽錄製的移動（賽前進場、賽後）。moved 為這段路已走的公尺數，步伐由它決定，不會滑步。
 func stroll(gait: int, moved: float, speed: float, dt: float, cut := false) -> void:
 	_soil_colour(); var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)

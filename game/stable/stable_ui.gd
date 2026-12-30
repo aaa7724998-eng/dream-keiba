@@ -2,10 +2,11 @@ extends Node3D
 ## 養馬畫面。規則都在 Stable；這裡只負責顯示與按鈕。馬房與訓練短片的畫面由美術端的 StableScene、TrainingScene 提供。
 
 const RACE := "res://game/view3d/race_3d.tscn"
-const GOLD := Color("ffd84a")
-const SOFT := Color("a9cbb9")
-const RED := Color("ff8a7a")
-const GREEN := Color("8fe39a")
+const GOLD := UiKit.GOLD
+const SOFT := UiKit.SOFT
+const RED := UiKit.BAD
+const GREEN := UiKit.GOOD
+const HOT_TEXT := UiKit.HOT2
 var s: Stable
 var rig: RaceHorse
 var cam: Camera3D
@@ -178,16 +179,36 @@ static func _flat(c: Color, r := 12, pad := 14) -> StyleBoxFlat:
 	b.set_content_margin_all(pad)
 	return b
 
+static func _panel() -> StyleBoxFlat:
+	var p := UiKit.box(Color(UiKit.INK2, 0.62), 14, 16, Color(UiKit.LINE, 0.7), 2)
+	p.border_width_left = 6
+	return p
+
+## 金色的主要按鈕與選中的選項
+static func _mark(b: Button, c := UiKit.GOLD) -> void:
+	var x := UiKit.box(c, 9, 14, c.lightened(0.35), 2)
+	x.border_width_bottom = 5
+	x.border_color = c.darkened(0.3)
+	b.add_theme_stylebox_override("normal", x)
+	b.add_theme_stylebox_override("hover", x)
+	b.add_theme_stylebox_override("pressed", UiKit.box(c.lightened(0.25), 9, 14, UiKit.IVORY, 2))
+	for q in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(q, Color("241a05") if c == UiKit.GOLD else Color.WHITE)
+
 static func _theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 25
-	t.set_stylebox("normal", "Button", _flat(Color("2c5243")))
-	t.set_stylebox("hover", "Button", _flat(Color("2c5243")))
-	t.set_stylebox("pressed", "Button", _flat(Color("3f7a62")))
-	t.set_stylebox("disabled", "Button", _flat(Color("223029")))
+	var b := UiKit.box(UiKit.INK2, 9, 14, UiKit.LINE, 2)
+	b.border_width_bottom = 5
+	t.set_stylebox("normal", "Button", b)
+	t.set_stylebox("hover", "Button", b)
+	t.set_stylebox("pressed", "Button", UiKit.box(UiKit.LINE, 9, 14, GOLD, 2))
+	t.set_stylebox("disabled", "Button", UiKit.box(Color(UiKit.INK, 0.8), 9, 14, Color(UiKit.LINE, 0.4), 2))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	for q in ["font_color", "font_hover_color", "font_pressed_color"]:
+		t.set_color(q, "Button", UiKit.IVORY)
 	t.set_color("font_disabled_color", "Button", Color(1, 1, 1, 0.35))
-	t.set_stylebox("panel", "PanelContainer", _flat(Color(0.08, 0.15, 0.12, 0.94), 14, 16))
+	t.set_stylebox("panel", "PanelContainer", _panel())
 	t.set_stylebox("normal", "LineEdit", _flat(Color("f4f1e6"), 10, 14))
 	t.set_color("font_color", "LineEdit", Color("1b2a23"))
 	t.set_color("font_placeholder_color", "LineEdit", Color("7d867f"))
@@ -195,6 +216,14 @@ static func _theme() -> Theme:
 	t.set_constant("separation", "VBoxContainer", 10)
 	t.set_constant("separation", "HBoxContainer", 10)
 	return t
+
+## 上下兩塊底板，靠馬的一側有金線
+static func _edge(c: Color, pad: int, top: bool) -> StyleBoxFlat:
+	var b := _flat(c, 0, pad)
+	b.border_color = GOLD
+	b.border_width_top = 4 if top else 0
+	b.border_width_bottom = 0 if top else 4
+	return b
 
 ## 換頁。cover 為內容區上緣佔畫面的比例；馬會露在上方
 func _page(cover: float, back := Callable()) -> void:
@@ -208,7 +237,7 @@ func _page(cover: float, back := Callable()) -> void:
 	ui.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.1, 0.08, 0.82), 0, 14))
+	bar.add_theme_stylebox_override("panel", _edge(Color(UiKit.INK, 0.90), 14, false))
 	page.add_child(bar)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	var h := HBoxContainer.new()
@@ -226,7 +255,7 @@ func _page(cover: float, back := Callable()) -> void:
 		if s.money < 0:
 			head_r.modulate = RED
 	var back_panel := PanelContainer.new()
-	back_panel.add_theme_stylebox_override("panel", _flat(Color(0.05, 0.1, 0.08, 0.88), 0, 16))
+	back_panel.add_theme_stylebox_override("panel", _edge(Color(UiKit.INK, 0.90), 16, true))
 	page.add_child(back_panel)
 	back_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	back_panel.anchor_top = cover
@@ -253,13 +282,24 @@ func _page(cover: float, back := Callable()) -> void:
 	if back.is_valid():
 		_button(foot, "返回", back)
 
-func _text(p: Control, t: String, z := 25, c := Color.WHITE) -> Label:
+func _text(p: Control, t: String, z := 25, c := UiKit.IVORY) -> Label:
 	var l := Label.new()
 	l.text = t
 	l.add_theme_font_size_override("font_size", z)
 	l.add_theme_color_override("font_color", c)
 	l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY if p is VBoxContainer else TextServer.AUTOWRAP_OFF
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if c == GOLD and p is VBoxContainer and (z >= 30 or p != body and z in [23, 24]):      # 標題：斜體，左邊一條色帶
+		l.add_theme_font_override("font", UiKit.slant())
+		var x := StyleBoxFlat.new()
+		x.bg_color = Color(UiKit.GOLD, 0.10) if z >= 30 else Color(0, 0, 0, 0)
+		x.border_color = UiKit.HOT
+		x.border_width_left = 8 if z >= 30 else 5
+		x.content_margin_left = 18 if z >= 30 else 13
+		x.content_margin_top = 4 if z >= 30 else 0
+		x.content_margin_bottom = x.content_margin_top
+		x.skew.x = 0.18
+		l.add_theme_stylebox_override("normal", x)
 	p.add_child(l)
 	return l
 
@@ -271,9 +311,7 @@ func _button(p: Control, t: String, f: Callable, main := false) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_PASS      # 在按鈕上也能拖曳捲動
 	if main:
-		b.add_theme_stylebox_override("normal", _flat(Color("c8952a")))
-		b.add_theme_stylebox_override("hover", _flat(Color("c8952a")))
-		b.add_theme_stylebox_override("pressed", _flat(Color("e0b04a")))
+		_mark(b)
 	b.pressed.connect(func(): sfx.play("main" if main else ("back" if t == "返回" else "tap")))
 	b.pressed.connect(f)
 	p.add_child(b)
@@ -323,8 +361,7 @@ func _choice(p: Control, names: Array, now: int, f: Callable) -> void:
 		b.add_theme_font_size_override("font_size", 22)
 		b.clip_text = true
 		if k == now:
-			b.add_theme_stylebox_override("normal", _flat(Color("c8952a")))
-			b.add_theme_stylebox_override("hover", _flat(Color("c8952a")))
+			_mark(b)
 
 static func _num(x: int) -> String:
 	var t := str(absi(x))
@@ -343,8 +380,10 @@ func title() -> void:
 	h.look = 7
 	_show_horse(h)
 	_page(0.58)
-	head_l.text = "夢想賽馬"
-	head_l.add_theme_font_size_override("font_size", 40)
+	head_l.text = ""
+	head_r.text = ""
+	page.get_child(0).visible = false
+	page.move_child(Widgets.logo(page), 0)
 	if Stable.exists():
 		_button(body, "繼續", _continue, true)
 		_button(body, "重新開始", _confirm.bind("重新開始會刪掉現在的進度，確定嗎？", _new, title))
@@ -404,7 +443,7 @@ func _teach(at: String) -> void:
 		return
 	var v := _card(body)
 	body.move_child(v.get_parent(), 0)
-	var box := _flat(Color("4a3a12"), 14, 16)
+	var box := _flat(Color("3a2f14"), 14, 16)
 	box.set_border_width_all(3)
 	box.border_color = GOLD
 	v.get_parent().add_theme_stylebox_override("panel", box)
@@ -561,22 +600,26 @@ func naming() -> void:
 func home() -> void:
 	var h := s.horse
 	_show_horse(h)
-	_page(0.52)
+	_page(0.55)
 	_teach("home")
 	if s.horses.size() > 1:
 		_choice(body, s.horses.map(func(q): return ("✓" if q.done else "") + _name(q)), s.cur, func(k): s.cur = k; route())
 	var r := _row(body)
-	var nm := _text(r, h.name, 34, GOLD)
+	var nm := _text(r, h.name, 44, UiKit.IVORY)
+	nm.add_theme_font_override("font", UiKit.slant())
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text(r, "%s　%d 戰 %d 勝" % [h.age_name(), h.record.size(), h.wins()], 23, SOFT)
 	if h.hurt > 0:
 		_text(body, "%s，還要休養 %d 週" % [h.hurt_name, h.hurt], 27, RED)
-	_bar(body, "體力", 100.0 - h.fatigue, "%d" % roundi(100.0 - h.fatigue), GREEN if h.fatigue < 40.0 else (GOLD if h.fatigue < 65.0 else RED))
-	_bar(body, "心情", h.mood, "%d" % roundi(h.mood), GREEN if h.mood > 50.0 else (GOLD if h.mood > 30.0 else RED))
-	_text(body, "狀態%s　體重 %d kg（%s）" % [h.form_name(), h.weight + roundi(h.fat), "剛好" if absf(h.fat) < 5.0 else ("太重" if h.fat > 0.0 else "太輕")], 24)
+	var g := _row(body)
+	var power := 100.0 - h.fatigue
+	Widgets.ring(g, "體力", power, "%d" % roundi(power), GREEN if h.fatigue < 40.0 else (GOLD if h.fatigue < 65.0 else RED), "充足" if h.fatigue < 40.0 else ("普通" if h.fatigue < 65.0 else "疲勞"))
+	Widgets.ring(g, "心情", h.mood, "%d" % roundi(h.mood), GREEN if h.mood > 50.0 else (GOLD if h.mood > 30.0 else RED), "愉快" if h.mood > 50.0 else ("普通" if h.mood > 30.0 else "低落"))
+	Widgets.ring(g, "狀態", 50.0 + h.form() * 50.0, h.form_name(), GREEN if h.form() > 0.15 else (GOLD if h.form() > -0.3 else RED), "%d kg %s" % [h.weight + roundi(h.fat), "剛好" if absf(h.fat) < 5.0 else ("太重" if h.fat > 0.0 else "太輕")])
 	var note := _tip()
 	if note != "":
-		_text(body, note, 22, SOFT)
+		var goal := _card(body)
+		_text(goal, note, 24, HOT_TEXT if note.begins_with("目標") else GOLD)
 	for x in s.log_lines:
 		_text(body, "助手　" + x, 20, SOFT)
 	for x in s.news:
@@ -616,6 +659,7 @@ func _tip() -> String:
 		return "目標：再贏 %d 場就能參加重賞。" % (2 - h.wins()) if h.wins() < 2 else "目標：拿下一場重賞。"
 	return "目標：贏得 G1。" if h.wins(RaceCalendar.Cls.G1) == 0 else "已經是 G1 冠軍，繼續挑戰下一座獎盃。"
 
+const TRAIN_ICON := {"speed": ["速", Color("e2483a")], "stamina": ["耐", Color("2f7fd6")], "hill": ["坡", Color("c9762b")], "corner": ["彎", Color("2fa67a")], "gate": ["閘", Color("8a5bd0")], "pair": ["並", Color("d04a86")], "rest": ["休", Color("4d8f3a")]}
 func train() -> void:
 	var h := s.horse
 	_page(0.3, home)
@@ -631,6 +675,7 @@ func train() -> void:
 		var b := _button(body, t, _do_train.bind(k))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 23)
+		Widgets.badge(b, TRAIN_ICON[k][0], TRAIN_ICON[k][1])
 		if k != "rest" and Training.risk(h, k, level, s.safe()) >= 0.04:
 			b.add_theme_color_override("font_color", RED if Training.risk(h, k, level, s.safe()) >= 0.1 else GOLD)
 
@@ -653,14 +698,23 @@ func _do_train(kind: String) -> void:
 		var g: float = o.gains[a]
 		_text(body, "%s　%s" % [Horse.LABELS[a], "大幅提升 ↑↑↑" if g > 2.0 else ("提升 ↑↑" if g > 1.0 else ("小幅提升 ↑" if g > 0.3 else "幾乎沒有變化，已經接近極限"))], 26, GREEN if g > 0.3 else SOFT)
 	for n in o.notes:
-		_text(body, n, 25, RED if n.contains("受傷") or n.contains("傷勢") else Color.WHITE)
+		_text(body, n, 25, RED if n.contains("受傷") or n.contains("傷勢") else UiKit.IVORY)
 	foot.get_child(0).text = "下一週" if s.week + s.year * 100 != week else "下一匹"
 
 func _race_card(p: Control, r: Dictionary) -> VBoxContainer:
 	var v := _card(p)
 	var c: Dictionary = Course.LIST[r.course]
-	_text(v, "%s　%s" % [r.name, (RaceCalendar.NAMES[r.cls] if r.cls >= RaceCalendar.Cls.GRADED else "") + ("　限 3 歲" if r.young else "")], 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else Color.WHITE)
-	_text(v, "%s %s%dm（%s）　第一名 %s 萬" % [c.name, "泥地" if c.surface else "草地", r.dist, RaceCalendar.dist_name(r.dist), _num(RaceCalendar.PURSE[r.cls])], 22, SOFT)
+	var top := _row(v)
+	Widgets.grade(top, r.cls, RaceCalendar.NAMES[r.cls])
+	_text(top, r.name + ("　限 3 歲" if r.young else ""), 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mid := _row(v)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_child(left)
+	_text(left, "%s %s %d m（%s）" % [c.name, "泥地" if c.surface else "草地", r.dist, RaceCalendar.dist_name(r.dist)], 23)
+	_text(left, "第一名 %s 萬" % _num(RaceCalendar.PURSE[r.cls]), 23, UiKit.HOT2)
+	Widgets.track(mid, r.course, r.dist)
 	return v
 
 func card() -> void:
@@ -732,8 +786,8 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 	for i in odds.by_rank:
 		var e := setup.entries[i]
 		var w := _row(v)
-		var c := GOLD if i == me else Color.WHITE
-		_text(w, "%2d 號" % (i + 1), 22, c).custom_minimum_size.x = 66
+		var c := GOLD if i == me else UiKit.IVORY
+		Widgets.chip(w, i, setup.entries.size())
 		_text(w, e.name + ("（宿敵）" if s.is_foe(e.name) else ""), 22, RED if s.is_foe(e.name) else c).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_text(w, RaceEntry.STYLE_NAMES[e.style], 22, SOFT).custom_minimum_size.x = 34
 		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
@@ -767,7 +821,7 @@ func bet_page() -> void:
 	g.add_theme_constant_override("v_separation", 8)
 	body.add_child(g)
 	for i in odds.by_rank:
-		var b := _button(g, "%d　%s　%.1f" % [i + 1, setup.entries[i].name, odds.odds[i]], func():
+		var b := _button(g, "%s　%.1f" % [setup.entries[i].name, odds.odds[i]], func():
 			if bet_pick.has(i):
 				bet_pick.erase(i)
 			else:
@@ -780,8 +834,9 @@ func bet_page() -> void:
 		if i == me:
 			b.add_theme_color_override("font_color", GOLD)
 		if bet_pick.has(i):
-			for x in ["normal", "hover"]:
-				b.add_theme_stylebox_override(x, _flat(Color("a8433b")))
+			_mark(b, Color("c23a2a"))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		Widgets.runner(b, i, setup.entries.size())
 	_choice(body, BET.map(func(x): return "%d 萬" % x), bet_money, func(k): bet_money = k; _keep_scroll(bet_page))
 	var full: bool = bet_pick.size() == Betting.PICKS[bet_kind]
 	var warn := Label.new()
@@ -840,8 +895,8 @@ func prep() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = not ok
 		if j == s.jockey:
-			for x in ["normal", "hover"]:
-				b.add_theme_stylebox_override(x, _flat(Color("c8952a")))
+			_mark(b)
+		Widgets.badge(b, j.left(1), Color.from_hsv(fposmod(hash(j) * 0.001, 1.0), 0.62, 0.62))
 	# 戰術
 	v = _card(body)
 	_text(v, "戰術", 24, GOLD)
@@ -904,9 +959,8 @@ func report() -> void:
 	var v: VBoxContainer
 	if r.has("place"):
 		var place: int = r.place
-		var t := "冠軍！" if place == 1 else ("第 %d 名" % place if place > 0 else "未完賽")
-		_text(body, "%s　%s" % [r.horse, t], 38, GOLD if place in [1, 2, 3] else Color.WHITE)
-		_text(body, "%s　%s %dm　%d 匹　第 %d 人氣（%.1f 倍）" % [r.race.name, r.course, r.dist, r.n, r.pop, r.odds], 21, SOFT)
+		Widgets.place(body, place, r.horse, r.race.name, r.n)
+		_text(body, "%s %d m　第 %d 人氣（%.1f 倍）" % [r.course, r.dist, r.pop, r.odds], 22, SOFT)
 		if r.time > 0.0:
 			_text(body, "時間 %s　最後 600 公尺 %.1f 秒（全場最快 %.1f）" % [_clock(r.time), r.last3f, r.best3f], 22)
 		_text(body, "獎金 %s 萬，馬房分到 %s 萬，費用 %s 萬" % [_num(r.prize), _num(r.take), _num(r.pay)], 22, GREEN if r.take > r.pay else SOFT)
@@ -937,7 +991,13 @@ func report() -> void:
 	_text(v, "前五名", 23, GOLD)
 	for k in r.top.size():
 		var q: Dictionary = r.top[k]
-		_text(v, "%d　%d 號 %s　%s（%d 人氣）" % [k + 1, q.num, q.name, _clock(q.time), q.pop], 22, GOLD if q.me else Color.WHITE)
+		var w := _row(v)
+		var no := _text(w, str(k + 1), 28, [GOLD, Color("d8dde6"), Color("d99a5b")][k] if k < 3 else SOFT)
+		no.add_theme_font_override("font", UiKit.slant())
+		no.custom_minimum_size.x = 30
+		Widgets.chip(w, q.num - 1, r.get("n", 18))
+		_text(w, q.name, 23, GOLD if q.me else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_text(w, "%s　%d 人氣" % [_clock(q.time), q.pop], 21, SOFT)
 	_button(foot, "回馬房", func(): s.report = {}; s.save(); route(), true)
 
 func year_end() -> void:
@@ -976,7 +1036,7 @@ func farewell() -> void:
 
 func _abilities(p: Control, h: Horse) -> void:
 	for a in Horse.ABILITIES:
-		_bar(p, Horse.LABELS[a], h.now[a], "%s　%d" % [Horse.letter(h.now[a]), roundi(h.now[a])], Color("6fb7e8") if h.now[a] < 60.0 else GOLD)
+		Widgets.stat(p, Horse.LABELS[a], h.now[a], Horse.letter(h.now[a]))
 
 func detail() -> void:
 	var h := s.horse
@@ -991,6 +1051,7 @@ func detail() -> void:
 	_text(body, "總獎金 %s 萬　現在的賣價 %s 萬" % [_num(h.earned), _num(h.value())], 23, SOFT)
 	var v := _card(body)
 	_text(v, "能力", 24, GOLD)
+	Widgets.radar(v, Horse.ABILITIES.map(func(a): return Horse.LABELS[a]), Horse.ABILITIES.map(func(a): return h.now[a]), Horse.ABILITIES.map(func(a): return Horse.letter(h.now[a])))
 	_abilities(v, h)
 	v = _card(body)
 	_text(v, "特性", 24, GOLD)
@@ -1005,7 +1066,7 @@ func detail() -> void:
 		_text(v, "還沒出賽過。", 22, SOFT)
 	for k in range(h.record.size() - 1, maxi(-1, h.record.size() - 31), -1):
 		var r: Dictionary = h.record[k]
-		_text(v, "%d 年 %s　%s\n%s %dm　%s　%s　%s" % [r.year, RaceCalendar.month(r.week), r.name, Course.LIST[r.course].name, r.dist, "%d/%d 名" % [r.place, r.n] if r.place > 0 else "未完賽", _clock(r.time), r.jockey], 21, GOLD if r.place == 1 else Color.WHITE)
+		_text(v, "%d 年 %s　%s\n%s %dm　%s　%s　%s" % [r.year, RaceCalendar.month(r.week), r.name, Course.LIST[r.course].name, r.dist, "%d/%d 名" % [r.place, r.n] if r.place > 0 else "未完賽", _clock(r.time), r.jockey], 21, GOLD if r.place == 1 else UiKit.IVORY)
 	_button(foot, "讓牠引退", _confirm.bind("%s引退後不能再比賽，可以留在牧場配種。確定嗎？" % h.name, func(): Training.retire(h, "主人決定讓牠引退"); s.save(); route(), detail))
 
 func _legacy(p: Control) -> void:
@@ -1040,6 +1101,7 @@ func office() -> void:
 		b.add_theme_font_size_override("font_size", 21)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = x < 0 or s.money < x
+		Widgets.badge(b, {"track": "練", "vet": "醫", "barn": "房", "farm": "牧"}.get(id, "＋"), {"track": Color("e2483a"), "vet": Color("2fa67a"), "barn": Color("c9762b"), "farm": Color("4d8f3a")}.get(id, UiKit.LINE))
 	_legacy(body)
 	var c := _row(foot)
 	_button(c, "怎麼玩", help.bind(office))
@@ -1056,7 +1118,7 @@ func ranking() -> void:
 	for q in Rivals.ranking(s):
 		k += 1
 		var v := _card(body)
-		_text(v, "%d　%s%s" % [k, q.name, "（自己的馬）" if q.mine else ("（宿敵）" if s.is_foe(q.name) else "")], 24, GOLD if q.mine else Color.WHITE)
+		_text(v, "%d　%s%s" % [k, q.name, "（自己的馬）" if q.mine else ("（宿敵）" if s.is_foe(q.name) else "")], 24, GOLD if q.mine else UiKit.IVORY)
 		_text(v, "%d 戰 %d 勝　G1 %d 勝　重賞 %d 勝　獎金 %s 萬%s" % [q.starts, q.wins, q.g1, q.big, _num(q.earned), "\n代表作　" + q.best if q.best != "" else ""], 21, SOFT)
 	if k == 0:
 		_text(body, "還沒有馬在公開賽以上得名，過幾週再來看。", 23)
@@ -1086,8 +1148,8 @@ func farm() -> void:
 			b.add_theme_font_size_override("font_size", 21)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			if k == side[2]:
-				for x in ["normal", "hover"]:
-					b.add_theme_stylebox_override(x, _flat(Color("c8952a")))
+				_mark(b)
+			Widgets.badge(b, Horse.letter(_blood(h)), Widgets.letter_color(Horse.letter(_blood(h))).darkened(0.35))
 	var dad: Horse = ds[dad_i]
 	var mum: Horse = ms[mum_i]
 	var no := s.refuse_breed(dad, mum)

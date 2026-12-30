@@ -321,6 +321,13 @@ func _outline() -> void:
 	var on := c == null or c.global_position.distance_to(global_position) * tan(deg_to_rad(c.fov) * .5) < OUTLINE_M * .5
 	if on != _line: _line = on; jockey_mat.next_pass = outline_mat if on else null; horse_mat.next_pass = horse_outline if on else null
 
+## 勢頭的描邊光：alpha 為強度，0 為平常的深色描邊
+var _aura := Color(0, 0, 0, 0)
+func set_aura(c: Color) -> void:
+	c.a = snappedf(c.a, .05)
+	if c.a == _aura.a and (c.a == 0.0 or c == _aura): return
+	_aura = c; outline_mat.set_shader_parameter("aura", c); horse_outline.set_shader_parameter("aura", c)
+
 ## 把環境的霧交給馬與騎師的著色器，理由見 haze.gdshaderinc
 var _fog := Color(0, 0, 0, 0)
 func _haze() -> void:
