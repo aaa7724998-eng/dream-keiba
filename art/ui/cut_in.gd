@@ -53,11 +53,11 @@ func _open() -> void:
 
 func _aim() -> void:
 	for k in _now.who.size():
-		var x := _rigs[_now.who[k]].global_transform; var c := _cams[k]; var side := (1.0 if k % 2 else -1.0) if _now.type == "duel" else -_dir; var shake := Vector3(sin(_clock * 31.0 + k), sin(_clock * 37.0 + k * 2.0), 0) * .012; var push := 1.0 - .10 * _u
+		var x := _rigs[_now.who[k]].global_transform; var c := _cams[k]; var side := (1.0 if k % 2 else -1.0) if _now.type == "duel" else -_dir; var push := 1.0 - .10 * _u
 		match _now.type:
-			"corner": c.fov = 33.0; c.look_at_from_position(x * (Vector3(2.0 * side, 2.15, 4.7) * Vector3(push, 1, push) + shake), x * (Vector3(0, 1.72, .75) + shake))
-			"duel": c.fov = 24.0; c.look_at_from_position(x * (Vector3(3.6 * side, 2.0, 3.0) * Vector3(push, 1, push) + shake), x * (Vector3(0, 1.80, .72) + shake))
-			_: c.fov = 19.0; c.look_at_from_position(x * (Vector3(-3.7, 1.95, 3.0) * Vector3(push, 1, push) + shake), x * (Vector3(0, 1.88, .12) + shake))
+			"corner": c.fov = 33.0; c.look_at_from_position(x * (Vector3(2.0 * side, 2.15, 4.7) * Vector3(push, 1, push)), x * Vector3(0, 1.72, .75))
+			"duel": c.fov = 24.0; c.look_at_from_position(x * (Vector3(3.6 * side, 2.0, 3.0) * Vector3(push, 1, push)), x * Vector3(0, 1.80, .72))
+			_: c.fov = 19.0; c.look_at_from_position(x * (Vector3(-3.7, 1.95, 3.0) * Vector3(push, 1, push)), x * Vector3(0, 1.88, .12))
 
 ## 每格的四個角
 func _shape(k: int) -> PackedVector2Array:

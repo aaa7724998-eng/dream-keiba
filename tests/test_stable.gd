@@ -167,6 +167,7 @@ func _saves() -> void:
 	_rivals()
 	_extras()
 	_japan()
+	_legends()
 	_odds()
 
 func _systems() -> void:
@@ -271,6 +272,64 @@ func _japan() -> void:
 	var money := s.money
 	OldWorld.convert(s)
 	check(h.record[0].name == "日本ダービー" and Course.LIST[h.record[0].course].name == "東京" and h.record[1].name == "大井 1勝クラス" and s.trophies[1].name == "三冠" and s.champs.has("有馬記念") and s.money == money + 40, "舊存檔換成日本的賽場與比賽")
+
+## 傳說名馬與名鑑
+func _legends() -> void:
+	var font: Font = load("res://assets/ui_font.tres")
+	for x in Legends.LIST:
+		for ch in x[0] + x[1] + x[12]:
+			check_quiet(font.has_char(ch.unicode_at(0)), "%s 缺字 %s" % [x[0], ch])
+		check_quiet(x[11].all(func(r): return RaceList.BIG.any(func(q): return q[0] == r and (q[6] == 0 or x[2]))), "%s 的比賽都存在" % x[0])
+		check_quiet(RaceHorse.COATS.has(x[3]) and x[10].all(func(t): return Traits.INFO.has(t)) and x[9].all(func(k): return Horse.ABILITIES.has(k)), "%s 的資料" % x[0])
+	var s := Stable.fresh(5)
+	s.buy(0)
+	s.set_name("銀河旅人")
+	check(s.check_name("ディープインパクト") != "", "不能取傳說名馬的名字")
+	var seen := 0
+	var all := 0
+	var hit := {}
+	for y in range(1, 9):
+		for w in range(1, 49):
+			s.year = y
+			s.week = w
+			for r in s.races():
+				if Legends.LIST.any(func(x): return x[11].has(r.name)):
+					all += 1
+				var i := Legends.at(s, r)
+				if i >= 0:
+					seen += 1
+					check_quiet(Legends.LIST[i][11].has(r.name), "只出現在成名的比賽")
+					if hit.is_empty() and r.age == 0 and not r.filly:
+						hit = {"year": y, "week": w, "race": r, "i": i}
+	check(seen > all * 0.06 and seen < all * 0.2, "傳說名馬偶爾出現：%d 場中 %d 場" % [all, seen])
+	s.year = hit.year
+	s.week = hit.week
+	var h := s.horse
+	h.age = 4
+	h.earned = 9000
+	var x := s.prepare(hit.race)
+	var n: String = Legends.LIST[hit.i][0]
+	check(x.entries.filter(func(e): return e.name == n).size() == 1 and s.me(x) >= 0 and s.prepare(hit.race).entries.any(func(e): return e.name == n), "名馬在出馬表上，重看也一樣")
+	var before: float = h.now[Legends.LIST[hit.i][9][0]]
+	var rec := s.run(hit.race, x)
+	check(s.legends.has(n) and s.report.has("legend") and h.now[Legends.LIST[hit.i][9][0]] > before, "同場後能力成長：%s" % " ".join(s.report.legend.lines))
+	check(rec.setup.story.pre[0][0] == "s_legend", "播報會介紹傳說名馬")
+	check(Dossier.open(s, n) == 2, "同場一次，名鑑解鎖兩項")
+	var foe: String = x.entries.filter(func(e): return e.name != n and e.name != h.name)[0].name
+	check(Dossier.open(s, foe) == 1 and Dossier.brief(s, foe).begins_with("擅長") and not Dossier.brief(s, foe).contains("實力"), "對手的資料解鎖一項")
+	# 打敗名馬必定學會特性，相反的缺點會被克服
+	h.traits.assign(["timid"])
+	h.known.assign(["timid"])
+	var k := Legends.find("オルフェーヴル")
+	Legends.learn(h, k, 1, true, s.rng)
+	check(h.traits.has("fighter") and h.known.has("fighter") and not h.traits.has("timid"), "打敗名馬學會特性，克服缺點")
+	var a: float = h.cap.accel
+	for q in 30:
+		Legends.learn(h, k, 1, true, s.rng)
+	check(h.traits.size() <= Legends.MAX_TRAITS and h.cap.accel <= 99.0 and h.now.accel <= h.cap.accel and h.cap.accel >= a, "重複同場不會無限成長")
+	s.save()
+	var t := Stable.load_file()
+	check(t.legends == s.legends and t.horse.mentors == h.mentors and Array(t.horse.traits) == Array(h.traits), "傳說名馬的紀錄能存檔")
 
 func check_quiet(ok: bool, text: String) -> void:
 	if not ok:

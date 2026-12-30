@@ -69,11 +69,16 @@ static func week(s: Stable) -> Array:
 		for q in pool.slice(0, g.randi_range(10, 14)):
 			var x := Odds.rating(Stable.rival_entry(q[1], g, s.rival_up(r.cls)), r.dist) * 0.72
 			run.append([x - log(-log(clampf(g.randf(), 1e-6, 1.0 - 1e-6))), q[1].name])
+		var star := Legends.at(s, r)
+		if star >= 0:
+			run[-1] = [Odds.rating(Legends.entry(star, s.rival_up(r.cls)), r.dist) * 0.72 - log(-log(clampf(g.randf(), 1e-6, 1.0 - 1e-6))), Legends.LIST[star][0]]
 		run.sort_custom(func(a, b): return a[0] > b[0])
 		if run.is_empty():
 			continue
 		var order := run.map(func(q): return q[1])
 		note(s, r, order, order)
+		if star >= 0:
+			o.push_front("傳說名馬%s現身%s，跑出第 %d 名！" % [Legends.title(star), r.name, order.find(Legends.LIST[star][0]) + 1])
 		if r.cls >= RaceCalendar.Cls.GRADED:
 			o.append("%s%s由%s獲勝" % [r.name, "（%s）" % r.grade, order[0]])
 	return o

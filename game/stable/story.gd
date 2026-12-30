@@ -57,16 +57,26 @@ static func before(s: Stable, x: RaceSetup, i: int, r: Dictionary) -> Dictionary
 	var star := stars(s, x, r, i)
 	if not star.is_empty() and not o.any(func(q): return q[0] == "s_foe"):
 		o.insert(mini(1, o.size()), star[0])
+	var big := legend(x)
+	if not big.is_empty():
+		o.push_front(big)
 	return {"pre": o.slice(0, 2), "post": [], "foes": foes}
+
+## 傳說名馬登場的介紹
+static func legend(x: RaceSetup) -> Array:
+	var k := x.entries.find_custom(func(e): return Legends.has(e.name))
+	return ["s_legend", {"a": k}] if k >= 0 else []
 
 ## 重賞裡值得介紹的對手：去年的冠軍、贏過 G1 的馬
 static func stars(s: Stable, x: RaceSetup, r: Dictionary, skip: int) -> Array:
 	var o := []
 	if r.cls < Cls.GRADED:
 		return o
+	if skip < 0 and not legend(x).is_empty():
+		o.append(legend(x))
 	for k in x.entries.size():
 		var n: String = x.entries[k].name
-		if k == skip:
+		if k == skip or Legends.has(n):
 			continue
 		if s.champs.get(r.name, []) == [s.year - 1, n, Rivals.seed_of(s, n)]:
 			o.push_front(["s_defend", {"a": k}])
@@ -82,6 +92,8 @@ static func after(s: Stable, rec: RaceRecording, i: int, r: Dictionary, place: i
 	if place != 1:
 		var w: int = rec.order[0]
 		return [["e_lost_foe", {"a": i, "b": w}]] if foes.has(w) and place > 0 else []
+	if not legend(rec.setup).is_empty():
+		return [["e_legend", a]]
 	if s.trophies.any(func(t): return t.year == s.year and t.cls == 6 and t.horse == h.name and RaceCalendar.SERIES.has(t.name) and RaceCalendar.SERIES[t.name][0].has(r.name)):
 		return [["e_crown", a]]
 	if r.cls == Cls.G1 and h.wins(Cls.G1) == 1:
