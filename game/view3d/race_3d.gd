@@ -14,6 +14,7 @@ var crowd: Crowd
 var rng := RandomNumberGenerator.new()
 var course_i := 0
 var weather := 0
+var _turned := false
 var hour_i := 0               ## 0 為依賽程
 var grade := 2
 var t := 0.0                  ## 比賽時間；負值為開賽前
@@ -61,8 +62,11 @@ func _ready() -> void:
 	add_child(sound)
 	voice = Voice.new()
 	add_child(voice)
+	voice.on = Prefs.on("voice")
+	sound.on = Prefs.on("sound")
 	career = Stable.showing != null
 	_ui()
+	b.sound.text = "音效：" + ("開" if sound.on else "關")
 	if career:
 		show_race(Stable.showing.setup, Stable.showing)
 	else:
@@ -171,9 +175,11 @@ func _toggle() -> void:
 		voice.hush()
 func _toggle_voice() -> void:
 	voice.on = not voice.on
+	Prefs.put("voice", voice.on)
 	voice.hush()
 func _toggle_sound() -> void:
 	sound.on = not sound.on
+	Prefs.put("sound", sound.on)
 	b.sound.text = "音效：" + ("開" if sound.on else "關")
 func _next_course() -> void:
 	course_i = (course_i + 1) % Course.LIST.size()
@@ -230,6 +236,7 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 	world.add_child(course)
 	course.build(r.course, r.distance, rec.n)
 	course.set_weather(r.weather, 1.0, r.wetness, r.rail_wear)
+	_turned = false
 	course.set_wind(r.wind)
 	course.set_time(r.hour)
 	cam = Camera3D.new()
@@ -403,6 +410,7 @@ func refresh(step: float, dt: float) -> void:
 	if hide >= 0:
 		rigs[hide].jockey.visible = false
 	ms = lerpf(ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.05)
+	_turn_sky(now, dt)
 	if scene == "":
 		course.gate.set_race_time(t)
 		eye.apply(cam, kind, who, t, step if p.rate < 1.0 else dt, _cut)
@@ -414,6 +422,19 @@ func refresh(step: float, dt: float) -> void:
 	sound.update(dt, t, crowd, cam.global_position.distance_to(pack), rec.sample(rec.v, rank[0], now) if t > 0.0 else 0.0, course.rain_amount(), rate * p.rate if playing else 0.0, not p.replay)
 	_talk()
 	_hud()
+
+## 比賽中變天。順著播就慢慢變，重播或重看時直接換
+func _turn_sky(now: float, dt: float) -> void:
+	var r := rec.setup
+	if r.turn_at < 0.0:
+		return
+	var on := now >= r.turn_at
+	if on != _turned:
+		_turned = on
+		var live := on and now - r.turn_at < maxf(0.5, dt * 4.0)
+		course.set_weather(r.turn_to if on else r.weather, 1.0, r.turn_wet if on else r.wetness, r.rail_wear, 14.0 if live else 0.0)
+	for h in rigs:
+		h.wetness = r.wet_at(now)
 
 func _talk() -> void:
 	var k := _line_at(air)
@@ -446,7 +467,7 @@ func _hud() -> void:
 	var photo: bool = last and t - p.t0 > 18.0 and t < p.t1      # 頒獎合照有自己的看板
 	l_card.visible = (t > -16.5 and t < -2.5) or (last and not photo)       # 看台與圍場時不擋畫面
 	if t < -2.5:
-		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [["晴", "陰", "小雨", "大雨", "霧", "強風", "雪"][r.weather], course.time_name(), rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
+		l_card.text = "%s　%s\n%d 匹出賽\n\n人氣\n%s" % [("第 %d 場　" % r.no if r.no > 0 else "") + RaceSetup.WEATHER_NAMES[r.weather], course.time_name(), rec.n, "\n".join(range(mini(5, rec.n)).map(func(k): return "%d　%d號 %s　%.1f 倍" % [k + 1, odds.by_rank[k] + 1, r.entries[odds.by_rank[k]].name, odds.odds[odds.by_rank[k]]]))]
 	elif last:
 		var w := rec.times[rec.order[0]]
 		var rows := []

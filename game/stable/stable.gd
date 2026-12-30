@@ -46,6 +46,7 @@ var offers: Array = []       ## 可以買的馬 [{horse, price}]
 var level_of := {"track": 0, "vet": 0, "barn": 0, "farm": 0}
 var bets: Array = []         ## 還沒開獎的馬券 [{race, kind, picks, amount, price}]
 var staked := 0              ## 本週已下注
+var out := {}                ## 受傷的騎師 -> 還要休養幾週
 var used: Array = []         ## 本週已跑完的比賽 id
 var log_lines: Array = []    ## 上週發生的事（助手訓練等）
 var year_log := {}
@@ -72,7 +73,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -319,6 +320,14 @@ func next_week() -> void:
 			log_lines.append("%s：%s%s" % [h.name, o.title, "　" + "".join(o.notes) if not o.notes.is_empty() else ""])
 	_pay(upkeep())
 	week += 1
+	for j in out.keys():
+		out[j] -= 1
+		if out[j] <= 0:
+			out.erase(j)
+			log_lines.append("騎師%s傷癒復出。" % j)
+	for j in Jockeys.LIST:      # 在別的比賽受傷
+		if rng.randf() < 0.004 and hurt_jockey(j, rng.randi_range(2, 6)):
+			log_lines.append("騎師%s在別場比賽受傷，休養 %d 週。" % [j, out[j]])
 	staked = 0
 	used = []
 	bets = []
@@ -402,9 +411,15 @@ func prepare(r: Dictionary, with_me := true) -> RaceSetup:
 	x.course = Course.load_index(r.course)
 	x.distance = float(r.dist)
 	x.race_seed = g.randi()
-	x.hour = x.course.pick_hour(x.race_seed)
-	x.set_weather(RaceCalendar.weather(sd, year, week, r.course), g)
-	x.rail_wear = clampf(((week - 1) % 12) / 12.0 + g.randf_range(-0.1, 0.1), 0.0, 1.0)
+	x.no = r.no
+	x.hour = RaceCalendar.hour(r)
+	var sky := RaceCalendar.sky(sd, year, r)
+	x.set_weather(sky.weather, g)
+	x.wetness = sky.wetness
+	x.rail_wear = clampf(((week - 1) % 12) / 14.0 + r.no * 0.025 - 0.1, 0.0, 1.0)      # 場次越後面，內側越差
+	var next := RaceCalendar.may_turn(sd, year, r)
+	if next >= 0 and g.randf() < 0.5:
+		x.turn(next, g)
 	x.crowd = RaceCalendar.CROWD[r.cls]
 	var n := g.randi_range(9, 12) if r.cls < RaceCalendar.Cls.OPEN else g.randi_range(12, 16)
 	var pool := []
@@ -434,6 +449,27 @@ func me(x: RaceSetup) -> int:
 		if horse and x.entries[i].name == horse.name:
 			return i
 	return -1
+
+## 讓騎師休養。至少要留一位誰都能請的騎師，否則回傳 false
+func hurt_jockey(id: String, weeks: int) -> bool:
+	if out.has(id):
+		return false
+	var free := Jockeys.LIST.keys().filter(func(j): return Jockeys.LIST[j][5] == 0 and not out.has(j) and j != id)
+	if free.is_empty():
+		return false
+	out[id] = weeks
+	return true
+
+func can_ride(id: String) -> bool:
+	return not out.has(id) and Jockeys.usable(id, horse)
+
+## 原本的騎師不能騎時換一位
+func pick_jockey() -> void:
+	if not can_ride(jockey):
+		for j in Jockeys.LIST:
+			if can_ride(j):
+				jockey = j
+				return
 
 ## 委託騎師要付的費用加報名費
 func cost(r: Dictionary) -> int:
@@ -489,6 +525,7 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 	e.timing = tactic.timing
 	e.avoid_duel = tactic.avoid_duel
 	e.condition = clampf(e.condition + rng.randfn(0.0, 0.15), -1.0, 1.0)
+	x.story = Story.before(self, x, i, r)
 	var rec := RaceSim.run(x)
 	var place := rec.order.find(i) + 1
 	var gain := RaceCalendar.prize(r.cls, place)
@@ -502,7 +539,7 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 	h.rides[jockey] = h.rides.get(jockey, 0) + 1
 	var odds := Odds.new(x)
 	h.record.append({"year": year, "week": week, "name": r.name, "cls": r.cls, "place": place, "n": x.entries.size(), "course": r.course, "dist": r.dist,
-		"time": rec.times[i], "pop": odds.rank[i], "prize": gain, "jockey": jockey})
+		"time": rec.times[i], "pop": odds.rank[i], "prize": gain, "jockey": jockey, "winner": x.entries[rec.order[0]].name})
 	report = RaceReport.make(rec, i, odds, h)
 	report.race = r.duplicate()
 	report.prize = gain
@@ -522,6 +559,7 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 		if r.cls >= RaceCalendar.Cls.GRADED:
 			trophies.append({"year": year, "name": r.name, "cls": r.cls, "horse": h.name})
 			_series(h)
+	x.story.post = Story.after(self, rec, i, r, place)
 	_after(rec, i, place)
 	used.append(r.id)
 	h.done = true
@@ -553,6 +591,11 @@ func _after(rec: RaceRecording, i: int, place: int) -> void:
 			h.known.append(t)
 			report.notes.append("發現特性「%s」：%s。" % [Traits.label(t), Traits.INFO[t][1]])
 	var st := rec.state_at(i, rec.length())
+	if st in [RaceSim.State.DOWN, RaceSim.State.LOOSE]:
+		if rng.randf() < 0.55 and hurt_jockey(jockey, rng.randi_range(2, 12)):
+			report.notes.append("騎師%s落馬受傷，要休養 %d 週。" % [jockey, out[jockey]])
+		else:
+			report.notes.append("騎師%s落馬，幸好沒有大礙。" % jockey)
 	if st == RaceSim.State.DOWN and rng.randf() < 0.6:
 		report.notes.append(Training.injure(h, rng, 3.0))
 	elif rng.randf() < (0.004 + pow(maxf(0.0, h.fatigue - 65.0), 2.0) * 0.00012) * safe():

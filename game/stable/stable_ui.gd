@@ -21,6 +21,7 @@ var foot: VBoxContainer         ## 固定在下方的按鈕
 var head_l: Label
 var head_r: Label
 var ui: Control
+var sfx: UiSound
 var pick_i := 1
 var level := 1                  ## 訓練強度
 var race := {}                  ## 準備報名的比賽
@@ -31,6 +32,8 @@ var _shown: Horse
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
+	sfx = UiSound.new()
+	add_child(sfx)
 	_world()
 	_ui()
 	s = Stable.current
@@ -264,6 +267,7 @@ func _button(p: Control, t: String, f: Callable, main := false) -> Button:
 		b.add_theme_stylebox_override("normal", _flat(Color("c8952a")))
 		b.add_theme_stylebox_override("hover", _flat(Color("c8952a")))
 		b.add_theme_stylebox_override("pressed", _flat(Color("e0b04a")))
+	b.pressed.connect(func(): sfx.play("main" if main else ("back" if t == "返回" else "tap")))
 	b.pressed.connect(f)
 	p.add_child(b)
 	return b
@@ -341,6 +345,7 @@ func title() -> void:
 		_button(body, "開始經營馬房", _new, true)
 	_button(body, "自由觀賽", func(): Stable.showing = null; get_tree().change_scene_to_file(RACE))
 	_button(body, "怎麼玩", help.bind(title))
+	_choice(body, ["音效開", "音效關"], int(not Prefs.on("sound")), func(k): Prefs.put("sound", k == 0); title())
 	_text(body, "版本 %s" % ProjectSettings.get_setting("application/config/version"), 19, SOFT)
 
 func help(back: Callable) -> void:
@@ -352,6 +357,8 @@ func help(back: Callable) -> void:
 		["距離", "短途（1400 以下）靠速度和加速，跑前面有利；長途靠耐力，後面追上來比較有利。"],
 		["出賽", "體力好、心情好才跑得出實力。剛跑完一場，通常要休息一兩週。"],
 		["戰術", "看出馬表決定。喜歡領先的馬多，前段會快，後面的馬有利；很少，跑前面有利。"],
+		["天氣", "一天有 12 場，雨可能中途開始或停。場地越濕，力量越重要；場次越後面，內側草皮越差。"],
+		["騎師", "合作越久越有默契。落馬的騎師可能受傷，要休養幾週。"],
 		["報告", "輸了先看騎師的感想和建議，再調整戰術或訓練。"],
 		["開銷", "每匹馬每週 %d 萬。資金低於 %d 萬就得賣馬。" % [Stable.UPKEEP, Stable.SOLD_OUT]],
 		["助手", "馬多的時候，可以在「馬匹資料」把訓練交給助手。比賽還是由你決定。"],
@@ -568,6 +575,10 @@ func _do_train(kind: String) -> void:
 	if hurt == 0:
 		_play_clip(kind)
 	_text(body, "%s　%s" % [h.name, o.title], 32, GOLD)
+	if o.notes.any(func(n): return n.contains("受傷")):
+		sfx.play("bad")
+	elif o.gains.values().any(func(g): return g > 0.3):
+		sfx.play("up")
 	for a in o.gains:
 		var g: float = o.gains[a]
 		_text(body, "%s　%s" % [Horse.LABELS[a], "大幅提升 ↑↑↑" if g > 2.0 else ("提升 ↑↑" if g > 1.0 else ("小幅提升 ↑" if g > 0.3 else "幾乎沒有變化，已經接近極限"))], 26, GREEN if g > 0.3 else SOFT)
@@ -598,7 +609,7 @@ func card() -> void:
 			_text(v, "已經跑完", 21, SOFT)
 			v.modulate.a = 0.6
 			continue
-		_text(v, "天氣%s%s" % [RaceSetup.WEATHER_NAMES[RaceCalendar.weather(s.sd, s.year, s.week, r.course)], "　報名費 %d 萬　對手%s" % [RaceCalendar.FEE[r.cls], _strength(r)] if can and no == "" else ""], 22)
+		_text(v, "第 %d 場　%s%s" % [r.no, _sky(r), "\n報名費 %d 萬　對手%s" % [RaceCalendar.FEE[r.cls], _strength(r)] if can and no == "" else ""], 22)
 		var w := _row(v)
 		if can and no == "":
 			_button(w, "看看對手", _choose_race.bind(r), true)
@@ -625,11 +636,18 @@ func plan() -> void:
 			var no := s.refuse(s.horse, r)
 			_text(v, "%s（%s）　%s" % ["本週" if k == 0 else "%d 週後" % k, RaceCalendar.month(r.week), "可以報名" if no == "" else no], 21, GREEN if no == "" else SOFT)
 
+func _sky(r: Dictionary) -> String:
+	var q := RaceCalendar.sky(s.sd, s.year, r)
+	var next := RaceCalendar.may_turn(s.sd, s.year, r)
+	var t := ""
+	if next >= 0:
+		t = "，隨時可能%s" % ({RaceSetup.Weather.RAIN: "下雨" if q.weather == RaceSetup.Weather.CLOUDY else "轉小雨", RaceSetup.Weather.HEAVY_RAIN: "轉大雨", RaceSetup.Weather.SNOW: "下雪"}.get(next, "放晴"))
+	return "天氣%s%s　場地%s" % [RaceSetup.WEATHER_NAMES[q.weather], t, RaceCalendar.wet_name(q.wetness)]
+
 func _choose_race(r: Dictionary) -> void:
 	race = r
 	setup = s.prepare(r)
-	if not Jockeys.usable(s.jockey, s.horse):
-		s.jockey = "小野遙"
+	s.pick_jockey()
 	prep()
 
 func _spectate(r: Dictionary) -> void:
@@ -720,7 +738,7 @@ func prep() -> void:
 	var me := s.me(setup)
 	_page(0.05, func(): s.bets = _refund(); card())      # 換比賽時退回馬券
 	_race_card(body, race)
-	_text(body, "天氣%s　場地%s　%s" % [RaceSetup.WEATHER_NAMES[setup.weather], "乾" if setup.wetness < 0.2 else ("微濕" if setup.wetness < 0.6 else "很濕"), Course.LIST[race.course].note], 23)
+	_text(body, "第 %d 場　%s\n%s" % [race.no, _sky(race), Course.LIST[race.course].note], 23)
 	# 對手
 	var odds := Odds.new(setup)
 	var v := _card(body)
@@ -734,8 +752,8 @@ func prep() -> void:
 	_text(v, "騎師", 24, GOLD)
 	for j in Jockeys.LIST:
 		var q: Array = Jockeys.LIST[j]
-		var ok := Jockeys.usable(j, h)
-		var b := _button(v, "%s　%d 萬%s\n%s" % [j, q[4], "　合作 %d 次" % h.rides[j] if h.rides.has(j) else "", q[6] if ok else "總獎金達 %s 萬才願意騎" % _num(q[5])], func(): s.jockey = j; _keep_scroll(prep))
+		var ok := s.can_ride(j)
+		var b := _button(v, "%s　%d 萬%s\n%s" % [j, q[4], "　合作 %d 次" % h.rides[j] if h.rides.has(j) else "", q[6] if ok else "受傷，休養 %d 週" % s.out[j] if s.out.has(j) else "總獎金達 %s 萬才願意騎" % _num(q[5])], func(): s.jockey = j; _keep_scroll(prep))
 		b.add_theme_font_size_override("font_size", 21)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = not ok
@@ -798,6 +816,7 @@ func report() -> void:
 	var r := s.report
 	_page(0.05)
 	head_l.text = "賽後報告"
+	sfx.play("win" if r.get("place", 0) == 1 else ("coin" if r.bets.any(func(b): return b.win) else ("bad" if r.get("place", 1) == 0 else "tap")))
 	var v: VBoxContainer
 	if r.has("place"):
 		var place: int = r.place

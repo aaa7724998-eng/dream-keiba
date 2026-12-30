@@ -14,7 +14,7 @@ func _init() -> void:
 
 func _run() -> void:
 	await process_frame
-	for k in [4336, 4339, 4448, 4830, 5134]:   # 有馬跌倒、後方的馬跳過
+	for k in [4023, 4336, 4339, 4448, 5134]:   # 有馬跌倒、後方的馬跳過
 		await _race(k, "jump_over")
 	for k in [4226, 4807, 5220]:         # 騎師落馬
 		await _race(k, "unseated")

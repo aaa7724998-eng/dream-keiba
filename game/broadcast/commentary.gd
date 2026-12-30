@@ -56,6 +56,11 @@ func _before() -> void:
 	var x := {"a": f, "o": clampi(int(odds.odds[f]), 1, 30), "odds": "%.1f" % odds.odds[f]}
 	_say(-21.6, 84, 3, [["paddock", {}]], 0.2)
 	_say(-18.8, 85, 3, [["fav1", x], ["fav2", x]], 0.35)
+	var tale: Array = r.story.get("pre", [])
+	if tale.size() > 0:
+		_say(-13.4, 87, 2, [tale[0]], 0.35)
+	if tale.size() > 1:
+		_say(-7.8, 82, 1.5, [tale[1]], 0.35)
 	if mine >= 0 and mine != f:
 		_say(-13.2, 86, 2, [["mine_fav", {"a": mine, "p": odds.rank[mine]}]], 0.35)
 	else:
@@ -67,6 +72,8 @@ func _before() -> void:
 	if note != "":
 		_say(-7.8, 81, 1.5, [[note, {}]], 0.2)
 	_say(-2.3, 88, 1.0, [["loaded", {}]], 0.4)
+	if r.turn_at > 0.0:
+		_say(r.turn_at + 3.0, 63, 9, [[{W.RAIN: "rain_on" if r.weather == W.CLOUDY else "clear_up", W.HEAVY_RAIN: "rain_hard", W.SNOW: "snow_on"}.get(r.turn_to, "clear_up"), {}]], 0.25)
 	_say(0.15, 95, 1.5, [["start1", {}], ["start2", {}]], 0.7)
 
 func _events(d: Director) -> void:
@@ -173,6 +180,8 @@ func _straight(d: Director) -> void:
 		if rem < 210.0 and not said200:
 			said200 = true
 			_say(t, 74, 1.5, [["left200", {}]], heat)
+		elif g < 1.0 and mine in [o[0], o[1]] and rec.setup.story.get("foes", []).has(o[1] if mine == o[0] else o[0]):
+			_say(t, 71, 1.8, [["foe_duel", {}], ["duel1", x], ["duel2", x]], heat)
 		elif g < 1.0:
 			_say(t, 70, 1.8, [["duel1", x], ["duel2", x], ["duel3", x]], heat)
 		elif c >= 0:
@@ -209,6 +218,8 @@ func _after(d: Director) -> void:
 		_say(t + 1.8, 98, 4, [["goal_photo", x]], 0.85)
 	else:
 		_say(t + 0.05, 100, 2, [["goal", x]], 1.0)
+	for q in rec.setup.story.get("post", []):
+		_say(t + 4.5, 89, 90, [q], 0.8 if q[0] != "e_lost_foe" else 0.5)
 	if p >= maxi(8, rec.n / 2):
 		_say(t + 3.0, 90, 5, [["upset", x]], 0.9)
 	elif p == 1:
