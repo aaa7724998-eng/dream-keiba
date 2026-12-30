@@ -209,6 +209,22 @@ t.finish()                                               # 還原馬具與姿勢
 
 兩者都自帶 `WorldEnvironment`，不要和賽場同時存在。提燈只照渲染第 2 層，馬只吃主光，避免卡通著色過曝。`RaceHorse.gallop()` 是不經比賽錄製的奔跑，可選擇從出閘動作開始。
 
+## 拍賣會場（art/stable/auction_scene.gd）
+
+```gdscript
+var s := AuctionScene.new(); add_child(s); s.build("セレクトセール")      # 自帶燈光與環境，與 StableScene 只能有一個在場景樹裡
+s.lot(horse, 3, "父 某某", "500 萬", 0.92)      # 牽馬員把馬牽進場；0.92 是 1 歲馬的體型
+s.bid(who, "550 萬", "買家名字", big)            # who 是 Auction.RIVALS 的編號，-1 是玩家；舉牌、看板更新、切鏡頭
+s.ask(次數)                                      # 0 到 2，次數越多燈光越暗，鑑定人舉槌
+s.hammer(成交, who, "600 萬")                    # 落槌；玩家得標會有彩帶
+s.update(dt); var c := s.camera()                # [Transform3D, 視角]，主角在畫面上半部，鏡頭不晃動
+s.finish()                                       # 換回馬房前呼叫
+```
+
+- 買家的座位與長相在 `BUYERS`，順序同 `Auction.RIVALS`，多一位買家就要多一列；最後一列是玩家。
+- 立體觀眾坐下時只是把身體往下沉（`SEAT`），腿要靠前面的桌子擋住。
+- 測試：`test_race.gd -- auction`。
+
 ## 近看的細節
 
 - 整體為二次元卡通渲染：兩段式明暗、暖色陰影、硬邊高光與描邊。描邊在 `jockey_outline`、`horse_outline`，由 `HorseVisual` 在鏡頭靠近時（視野約 18 m 內）才加上。角色的明暗自行計算，不吃環境光，日夜與陰雨都看得清楚。

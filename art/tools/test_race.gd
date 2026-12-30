@@ -22,6 +22,7 @@ func _init() -> void:
 	if a.is_empty() or "sky" in a: _sky()
 	if a.is_empty() or "face" in a: _face()
 	if a.is_empty() or "stable" in a: _stable()
+	if a.is_empty() or "auction" in a: _auction()
 	if a.is_empty() or "training" in a: _training()
 	if a.is_empty() or "flow" in a: await _flow()
 	if a.is_empty() or "bank" in a: _bank()
@@ -395,3 +396,36 @@ func _face() -> void:
 	check(off < 1.0 and at.call(-6.5, -3.0) < at.call(-1.0, -5.0) and at.call(-1.0, -5.0) < at.call(6.5, -1.0) and at.call(-3.4, -2.0) > at.call(-.8, -2.0) + 20.0, "臉的影形：頭骨朝向誤差 %.2f 度，遠側先暗、鼻影早於臉頰的三角" % off); eye.free()
 	v.gait = HorseVisual.Gait.STAND
 	v.goggles = true; v.refresh(.02); v.goggles = false; v.smile = 1.0; v.refresh(.02); var up: bool = v.jockey_mat.get_shader_parameter("goggles") == false and v.jockey_mat.get_shader_parameter("smile") == 1.0; v.goggles = true; v.refresh(.02); check(up and v.jockey_mat.get_shader_parameter("goggles"), "護目鏡可推高、可戴上"); v.free()
+## 拍賣會場：馬走進場不滑步、牽繩不拉長、出價的人舉牌、鏡頭平穩，離開後還原
+func _auction() -> void:
+	var rec := race(5, 0); var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[0], 1); var s := AuctionScene.new(); root.add_child(s); s.build("セレクトセール"); check(AuctionScene.BUYERS.size() == Auction.RIVALS.size() + 1, "每位買家都有座位")
+	for size: float in [1.0, .92]:
+		s.lot(h, 1, "父", "500 萬", size); var dt := 1.0 / 60; var low := INF; var slip := 0.0; var rope := 0.0; var last := {}; var jerk := 0.0; var eye := Vector3.ZERO; var was := -1; var ground := INF
+		for f in 60 * 24:
+			match f:
+				400: s.bid(3, "550 萬", "買家")
+				560: s.bid(-1, "600 萬", "你", true)
+				760: s.ask(1)
+				900: s.ask(2)
+				1040: s.hammer(true, -1, "600 萬")
+			s.update(dt); var c: Array = s.camera(); var o: Vector3 = c[0].origin; ground = minf(ground, o.y - (AuctionScene.RISE * (floorf((o.z - AuctionScene.FIRST) / AuctionScene.ROW) + 1.0) if o.z > AuctionScene.FIRST else 0.0))
+			if s.shot == was: jerk = maxf(jerk, o.distance_to(eye))
+			else: last.clear()      # 切鏡頭的瞬間才會換姿勢
+			was = s.shot; eye = o; rope = maxf(rope, s._groom.hand(0).distance_to(h.visual.bit_position(1)))
+			if f == 440: check(s._raise[3] > .9 and s._raise[8] < .1 and s.shot == AuctionScene.Shot.BUYER, "對手出價時舉牌並切到他")
+			if f == 600: check(s._raise[8] > .9 and s._raise[3] < .1 and s._price.text == "600 萬", "自己出價時舉牌，看板更新")
+			var sk: Skeleton3D = h.visual.horse_skel
+			for b in FEET:
+				var w: Vector3 = sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)) * SOLE; var y := w.y - AuctionScene.FLOOR; low = minf(low, y)
+				if y > .006: last.erase(b)
+				elif not last.has(b): last[b] = Vector2(w.x, w.z)
+				elif f > 20: slip = maxf(slip, Vector2(w.x, w.z).distance_to(last[b]))
+		check(low > -.03 and slip < .10, "體型 %.2f：蹄底最低 %.0f mm、著地位移最多 %.0f mm" % [size, low * 1000, slip * 1000]); check(rope < 1.0 and jerk < .06 and ground > .4, "牽繩最長 %.2f m、鏡頭每畫面最多動 %.1f cm、離地至少 %.2f m" % [rope, jerk * 100, ground]); check(s.shot == AuctionScene.Shot.RESULT and s._confetti.visible, "落槌後看得標的馬，自己得標有彩帶")
+	s.finish(); check(h.visual.look == 0.0 and h.visual.ears == 0.0, "離場後還原"); s.free(); h.free()
+	# 接在馬房介面上：進場時換掉馬房，離開時換回來
+	var ui: Node = load("res://game/stable/stable.tscn").instantiate(); var st := Stable.fresh(77); st.taught = Coach.TIPS.keys(); st.buy(0); st.money = 50000; st.week = 26; Stable.current = st; root.add_child(ui); ui.s = st
+	for k in 2:
+		ui.lot_page(k); ui.bid_page(k); var one: bool = ui.hall.is_inside_tree() and not ui.stage.is_inside_tree(); ui._bid(false); for f in 90: ui._process(1.0 / 30)
+		while ui.deal: ui._process(1.0 / 30)
+		var hit: bool = ui.hall != null and ui.hall._over >= 0.0; ui.sale_page(); check(one and hit and ui.hall == null and ui.stage.is_inside_tree() and ui.rig.scale.is_equal_approx(Vector3.ONE), "%d 號：競標時只有會場，離開後回到馬房" % (k + 1))
+	Stable.current = null; ui.free()
