@@ -478,7 +478,7 @@ func _choose(i: int, near: Array[int], target: float, R: float, rem: float) -> v
 	var pick := here
 	var racing := st[i] <= State.STUMBLE
 	var home := rem < c.home
-	var next_bend := R > 0.0 or (not home and rem < c.home + c.bend + 250.0)
+	var next_bend := R > 0.0 or (not home and rem < c.home + c.bend + 250.0 and c.join > c.home)      # 直線賽沒有彎道
 	for off in OFFSETS:
 		var g: float = here + off
 		if g < 0.6 or g > c.width - 0.8:

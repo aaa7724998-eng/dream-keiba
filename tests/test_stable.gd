@@ -166,6 +166,7 @@ func _saves() -> void:
 	_world()
 	_rivals()
 	_extras()
+	_japan()
 	_odds()
 
 func _systems() -> void:
@@ -211,11 +212,11 @@ func _systems() -> void:
 	# 三冠與年度代表馬
 	var x := s.horses[0]
 	s.report = {"notes": []}
-	for n in RaceCalendar.SERIES["三歲三冠"][0]:
+	for n in RaceCalendar.SERIES["三冠"][0]:
 		s.trophies.append({"year": s.year, "name": n, "cls": 5, "horse": x.name})
 	before = s.money
 	s._series(x)
-	check(s.money == before + 10000 and s.trophies[-1].name == "三歲三冠", "三冠獎金")
+	check(s.money == before + 10000 and s.trophies[-1].name == "三冠", "三冠獎金")
 	s._series(x)
 	check(s.money == before + 10000, "三冠只發一次")
 	s._awards()
@@ -226,8 +227,54 @@ func _systems() -> void:
 			for r in RaceCalendar.week(9, y, w):
 				if not Course.LIST[r.course].dists.has(r.dist):
 					check(false, "%s 的距離不存在於賽場" % r.name)
-	var all := RaceCalendar.G1S.map(func(q): return q[1])
+	var all := RaceList.BIG.map(func(q): return q[0])
 	check(RaceCalendar.SERIES.values().all(func(q): return q[0].all(func(n): return all.has(n))), "三冠賽事都在賽程上")
+
+## 日本賽程、2 歲賽、牝馬限定、舊存檔轉換
+func _japan() -> void:
+	var font: Font = load("res://assets/ui_font.tres")
+	var lost := ""
+	for x in RaceList.BIG + RaceList.OPEN:
+		check_quiet(Course.find(x[2]) >= 0 and Course.LIST[Course.find(x[2])].dists.has(x[3]), "%s 的跑道與距離" % x[0])
+		for ch in x[0]:
+			if not font.has_char(ch.unicode_at(0)):
+				lost += ch
+	check(lost == "", "賽名的字都顯示得出來 %s" % lost)
+	check(RaceList.BIG.all(func(x): return TalkBook.RACE_SAY.has(x[0])) and TalkBook.RACE_SAY.size() == RaceList.BIG.size(), "每場重賞都有讀音")
+	var low := {}
+	for w in range(1, 49):
+		for r in RaceCalendar.week(5, 1, w):
+			low[[r.cls, r.age == 2]] = low.get([r.cls, r.age == 2], 0) + 1
+	print("一年的比賽 [等級, 2 歲]：", low)
+	var s := Stable.fresh(77)
+	s.buy(0)
+	var h := s.horses[0]
+	var derby: Dictionary = RaceCalendar.week(5, 1, 20).filter(func(r): return r.name == "日本ダービー")[0]
+	check(derby.grade == "GI" and derby.no == 11 and derby.dist == 2400 and RaceCalendar.limit(derby) == "限 3 歲", "日本ダービー")
+	h.earned = 3000
+	h.age = 4
+	check(RaceCalendar.refuse(h, derby) == "只限 3 歲馬", "德比只限 3 歲")
+	h.age = 3
+	h.female = false
+	var oaks: Dictionary = RaceCalendar.week(5, 1, 19).filter(func(r): return r.name == "オークス")[0]
+	check(RaceCalendar.refuse(h, oaks) == "只限牝馬" and RaceCalendar.refuse(h, derby) == "", "オークス只限牝馬")
+	h.age = 2
+	var june := RaceCalendar.week(5, 1, 22)
+	check(june.filter(func(r): return RaceCalendar.refuse(h, r) == "").size() == 1 and RaceCalendar.week(5, 1, 20).all(func(r): return RaceCalendar.refuse(h, r) != ""), "2 歲馬 6 月出道，只能跑 2 歲賽")
+	# 舊存檔
+	h.age = 4
+	h.set("record", [{"year": 1, "week": 21, "name": "翠原德比", "cls": 5, "place": 1, "n": 16, "course": 0, "dist": 2400, "time": 146.0, "pop": 1, "prize": 12000, "jockey": "大岩剛", "winner": "甲"},
+		{"year": 1, "week": 3, "name": "星夜一勝級", "cls": 1, "place": 1, "n": 10, "course": 3, "dist": 1400, "time": 85.0, "pop": 1, "prize": 800, "jockey": "大岩剛", "winner": "甲"}])
+	s.trophies = [{"year": 1, "name": "翠原德比", "cls": 5, "horse": "甲"}, {"year": 1, "name": "三歲三冠", "cls": 6, "horse": "甲"}]
+	s.champs = {"年度大獎賽": [1, "乙", 3]}
+	s.bets = [{"race": 1, "kind": 0, "picks": [1], "amount": 40, "price": 3.0}]
+	var money := s.money
+	OldWorld.convert(s)
+	check(h.record[0].name == "日本ダービー" and Course.LIST[h.record[0].course].name == "東京" and h.record[1].name == "大井 1勝クラス" and s.trophies[1].name == "三冠" and s.champs.has("有馬記念") and s.money == money + 40, "舊存檔換成日本的賽場與比賽")
+
+func check_quiet(ok: bool, text: String) -> void:
+	if not ok:
+		check(false, text)
 
 ## 馬券機率加總正確、限額有效、開獎正確
 func _odds() -> void:
@@ -260,7 +307,7 @@ func _world() -> void:
 	var jumps := 0
 	var bad_no := 0
 	for w in range(1, 49):
-		for c in Course.LIST.size():
+		for c in RaceCalendar.VENUES.size():
 			var d := RaceCalendar.day(3, 1, w, c)
 			if d.size() != RaceCalendar.RACES:
 				check(false, "一天要有 12 場")
@@ -269,8 +316,8 @@ func _world() -> void:
 				jumps += int(absf(d[k].wetness - d[k - 1].wetness) > 0.2)
 		var seen := {}
 		for r in RaceCalendar.week(3, 1, w):
-			bad_no += int(r.no < 1 or r.no > 12 or seen.has([r.course, r.no]))
-			seen[[r.course, r.no]] = true
+			bad_no += int(r.no < 1 or r.no > 12 or seen.has([RaceCalendar.venue(r.course), r.no]))
+			seen[[RaceCalendar.venue(r.course), r.no]] = true
 	check(turned > 20 and jumps == 0, "天氣會在一天中改變 %d 次，濕度不會突然跳動" % turned)
 	check(bad_no == 0, "場次編號不重複")
 	var s := Stable.fresh(12)
@@ -291,9 +338,9 @@ func _world() -> void:
 	s.faced[x.entries[foe].name] = [4, 3]
 	var q := Story.before(s, x, i, r)
 	check(q.pre.map(func(z): return z[0]) == ["s_debut", "s_foe"] and q.foes == [foe], "介紹初次登場與宿敵")
-	s.trophies.append({"year": s.year, "name": "櫻花大賞", "cls": 5, "horse": "測試馬"})
-	s.trophies.append({"year": s.year, "name": "翠原德比", "cls": 5, "horse": "測試馬"})
-	check(Story.before(s, x, i, {"name": "北原菊花盃", "cls": 5}).pre[0][0] == "s_crown", "三冠只差一勝")
+	s.trophies.append({"year": s.year, "name": "皐月賞", "cls": 5, "horse": "測試馬"})
+	s.trophies.append({"year": s.year, "name": "日本ダービー", "cls": 5, "horse": "測試馬"})
+	check(Story.before(s, x, i, {"name": "菊花賞", "cls": 5}).pre[0][0] == "s_crown", "三冠只差一勝")
 	x.story = q
 	var rec := RaceSim.run(x)
 	x.story.post = [["e_revenge", {"a": i, "b": foe}]]

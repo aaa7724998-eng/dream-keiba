@@ -465,7 +465,7 @@ func help(back: Callable) -> void:
 		["報告", "輸了先看騎師的感想和建議，再調整戰術或訓練。"],
 		["開銷", "每匹馬每週 %d 萬。資金低於 %d 萬就得賣馬。" % [Stable.UPKEEP, Stable.SOLD_OUT]],
 		["助手", "馬多的時候，可以在「馬匹資料」把訓練交給助手。比賽還是由你決定。"],
-		["配種", "引退的馬可以留在牧場。配種後，幼駒隔年 2 歲加入，3 歲才能出賽。"],
+		["配種", "引退的馬可以留在牧場。配種後，幼駒隔年 2 歲加入，6 月開始可以跑 2 歲的比賽。"],
 		["備份", "在「設定」可以複製備份碼。移除遊戲或換手機前一定要先備份，不然進度會不見。"],
 		["馬券", "每週最多下注 %d 萬。長期一定會虧，當作看比賽的樂趣就好。" % Betting.WEEK_LIMIT]]:
 		var v := _card(body)
@@ -646,7 +646,7 @@ func _tip() -> String:
 	if h.hurt > 0:
 		return ""
 	if h.age < 3:
-		return "還是 2 歲的幼駒，先打好基礎，滿 3 歲才能出賽。"
+		return "還是 2 歲的幼駒，先打好基礎，6 月開始可以跑 2 歲的比賽。"
 	if h.fatigue > 60.0:
 		return "牠很累，繼續練容易受傷，建議休息。"
 	if s.money < 100:
@@ -705,14 +705,14 @@ func _race_card(p: Control, r: Dictionary) -> VBoxContainer:
 	var v := _card(p)
 	var c: Dictionary = Course.LIST[r.course]
 	var top := _row(v)
-	Widgets.grade(top, r.cls, RaceCalendar.NAMES[r.cls])
-	_text(top, r.name + ("　限 3 歲" if r.young else ""), 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Widgets.grade(top, r.cls, r.grade)
+	_text(top, r.name + ("　" + RaceCalendar.limit(r) if RaceCalendar.limit(r) != "" else ""), 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var mid := _row(v)
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid.add_child(left)
-	_text(left, "%s %s %d m（%s）" % [c.name, "泥地" if c.surface else "草地", r.dist, RaceCalendar.dist_name(r.dist)], 23)
+	_text(left, "%s %s %d m（%s）" % [c.name, Course.label(r.course), r.dist, RaceCalendar.dist_name(r.dist)], 23)
 	_text(left, "第一名 %s 萬" % _num(RaceCalendar.PURSE[r.cls]), 23, UiKit.HOT2)
 	Widgets.track(mid, r.course, r.dist)
 	return v

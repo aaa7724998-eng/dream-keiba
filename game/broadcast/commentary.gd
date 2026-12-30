@@ -51,10 +51,11 @@ func _say(t: float, p: float, ttl: float, opts: Array, heat := 0.3) -> void:
 func _before() -> void:
 	var r := rec.setup
 	var g := Odds.grade(r)
-	_say(-25.6, 90, 3, [["open", {"course": Course.LIST.find_custom(func(c): return c.name == r.course.name), "surf": int(r.course.surface), "dist": int(r.distance), "grade": g, "n": rec.n}]], 0.3 + g * 0.1)
+	_say(-25.6, 90, 3, [["open", {"course": RaceCalendar.VENUES.find(r.course.name), "surf": int(r.course.surface), "dist": int(r.distance), "grade": g, "n": rec.n}]], 0.3 + g * 0.1)
 	var f := odds.by_rank[0]
 	var x := {"a": f, "o": clampi(int(odds.odds[f]), 1, 30), "odds": "%.1f" % odds.odds[f]}
-	_say(-21.6, 84, 3, [["paddock", {}]], 0.2)
+	var title := TalkBook.RACE_SAY.keys().find(r.title)
+	_say(-21.6, 84, 3, [["title", {"race": title}]] if title >= 0 else [["paddock", {}]], 0.2 + 0.3 * float(title >= 0))
 	_say(-18.8, 85, 3, [["fav1", x], ["fav2", x]], 0.35)
 	var tale: Array = r.story.get("pre", [])
 	if tale.size() > 0:

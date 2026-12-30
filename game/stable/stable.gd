@@ -2,7 +2,7 @@ class_name Stable
 extends RefCounted
 ## 一份存檔：時間、資金、馬、對手、牧場與設施。畫面只呼叫這裡的函式。
 
-const VERSION := 2
+const VERSION := 3
 const PATH := "user://stable.save"
 const START_MONEY := 2000
 const UPKEEP := 15          ## 每匹現役馬每週開銷（萬）
@@ -122,6 +122,8 @@ static func _read(p: String) -> Stable:
 	for k in KEYS:
 		if d.has(k):
 			s.set(k, d[k])
+	if d.version < 3:
+		OldWorld.convert(s)
 	if not d.has("taught") and (d.get("year", 1) > 1 or d.get("week", 1) > 4):      # 加入新手提示前的存檔
 		Coach.skip_all(s)
 	s.year_log.merge(_blank_log())
@@ -455,10 +457,11 @@ func prepare(r: Dictionary, with_me := true) -> RaceSetup:
 	var g := RandomNumberGenerator.new()
 	g.seed = r.id
 	var x := RaceSetup.new()
-	x.course = Course.load_index(r.course)
+	x.course = Course.load_index(r.course, float(r.dist))
 	x.distance = float(r.dist)
 	x.race_seed = g.randi()
 	x.no = r.no
+	x.title = r.name
 	x.hour = RaceCalendar.hour(r)
 	var sky := RaceCalendar.sky(sd, year, r)
 	x.set_weather(sky.weather, g)

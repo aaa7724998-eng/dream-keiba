@@ -14,9 +14,9 @@ func _draw() -> void:
 	if rep.is_empty():
 		return
 	var font := get_theme_default_font()
-	var c := Course.load_index(rep.race.course)
+	var c := Course.load_index(rep.race.course, rep.dist)
 	var box := Rect2(26, 20, size.x - 52, 230)
-	var ext := UiKit.track_bounds(c)
+	var ext := UiKit.track_bounds(c, rep.dist)
 	var k := minf(box.size.x / ext.size.x, box.size.y / ext.size.y)
 	var mid := ext.get_center()
 	var WIDE := 2.2      # 橫向誇張畫，才看得出內外側
@@ -28,7 +28,8 @@ func _draw() -> void:
 	for la: float in [0.0, c.width]:
 		var ring := PackedVector2Array()
 		for q in 121:
-			ring.append(at.call(c.lap * q / 120.0, la))
+			var e: Vector2 = c.loop(c.lap * q / 120.0, la * WIDE)[0] - mid
+			ring.append(box.get_center() + Vector2(e.x, -e.y) * k * 0.94)
 		draw_polyline(ring, Color(1, 1, 1, 0.45), 2.5, true)
 	draw_line(at.call(0.0, 0.0), at.call(0.0, c.width), Color.WHITE, 3.0)
 	var pts := PackedVector2Array()

@@ -17,6 +17,7 @@ var crowd := 0.3         ## 觀眾密度 0 到 1
 var turn_at := -1.0      ## 比賽中變天的時刻（開閘後秒數），負數代表不變
 var turn_to := Weather.CLEAR
 var turn_wet := 0.0      ## 變天後的濕度
+var title := ""          ## 比賽名稱，自由觀賽時為空字串
 var no := 0              ## 當天第幾場，0 代表沒有
 var story := {}          ## 自己的馬的背景：{pre: [[台詞, 參數]], post: [...], foes: [馬的位置]}
 var wind := 0.0          ## 最後直線的順風(+)或逆風(-)，m/s
@@ -25,6 +26,7 @@ static func random(rng: RandomNumberGenerator, course_i := -1) -> RaceSetup:
 	var r := RaceSetup.new()
 	r.course = Course.load_index(course_i if course_i >= 0 else rng.randi() % Course.LIST.size())
 	r.distance = r.course.dists[rng.randi() % r.course.dists.size()]
+	r.course.start_from(r.distance)
 	r.race_seed = rng.randi()
 	r.hour = r.course.pick_hour(r.race_seed)
 	r.set_weather([0, 0, 0, 1, 1, 2, 3, 4, 5, 6][rng.randi() % 10], rng)
