@@ -10,8 +10,8 @@ const ROWS := 7                   ## 觀眾排數
 const LOOP := 4.0 * HALF + TAU * R
 var crowd: CrowdVisual
 var _mats := {}
-var _grooms: MultiMesh
-var _groom_mat: ShaderMaterial
+var _grooms: PeopleSet
+var _leads: MultiMesh
 var _board: Label3D
 
 ## 步道上的位置與朝向（世界座標）
@@ -54,27 +54,34 @@ func build(mats: Dictionary, id := "") -> void:
 	_board = Label3D.new(); _board.font_size = 110; _board.pixel_size = .0105; _board.outline_size = 0; _board.modulate = Color(.95,.93,.80); _board.double_sided = false; _board.position = Vector3(0, 6.2, -R - 10.72); add_child(_board)
 	# 人潮：越前排越先站滿
 	crowd = CrowdVisual.new(); add_child(crowd); var origin := global_transform; var parts := {}
-	var ready := true; for k in 8: ready = crowd.reuse("%s_paddock_%d" % [id, k], 1.0) and ready
+	var ready := true; for k in 16: ready = crowd.reuse("%s_paddock_%d" % [id, k], 1.0) and ready
 	for k in 0 if ready else ROWS:
 		var lane := o0 + stepw * (k + .45); var u := 0.0
 		while u < LOOP:
-			u += rng.randf_range(.50, .74) * R / (R + lane * .55); var t := local(u, lane + rng.randf_range(-.16, .16)); var key := int(clampf(u / LOOP * 8.0, 0.0, 7.0))
+			u += rng.randf_range(.50, .74) * R / (R + lane * .55); var t := local(u, lane + rng.randf_range(-.16, .16)); var key := int(clampf(u / LOOP * 8.0, 0.0, 7.0)) + (0 if k < 3 else 8)      # 前三排用模型，後面用圖卡
 			if absf(t.origin.x) < 6.8 and t.origin.z < -R - 7.6: continue      # 看板下方
 			if not parts.has(key): parts[key] = []
 			parts[key].append([origin * (t.origin + Vector3(0, .12 + rise * (k + 1), 0)), (k + rng.randf() * 2.2) / (ROWS + 2.2)])
 	crowd.top_level = true; crowd.global_transform = Transform3D.IDENTITY     # 位置已是世界座標，朝向也以世界座標計算
-	for key in parts: crowd.add_group(parts[key], false, false, 1.0, true, "%s_paddock_%d" % [id, key])
+	for key in parts: crowd.add_group(parts[key], false, false, 1.0, key < 8, "%s_paddock_%d" % [id, key])
 	crowd.set_density(.3)
 	# 牽馬人員
-	_groom_mat = ShaderMaterial.new(); _groom_mat.shader = load("res://art/course/crowd_body.gdshader"); _groom_mat.set_shader_parameter("guided", 1.0)
-	_grooms = MultiMesh.new(); _grooms.transform_format = MultiMesh.TRANSFORM_3D; _grooms.use_colors = true; _grooms.use_custom_data = true; _grooms.mesh = CrowdVisual._person; _grooms.instance_count = 18; _grooms.visible_instance_count = 0
-	for i in 18: _grooms.set_instance_color(i, [Color(.03,.06,.16), Color(.05,.16,.10), Color(.22,.04,.05), Color(.30,.30,.30)][i % 4]); _grooms.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0, 0))
-	var gn := MultiMeshInstance3D.new(); gn.multimesh = _grooms; gn.material_override = _groom_mat; gn.custom_aabb = AABB(Vector3(-40, 0, -30), Vector3(80, 4, 60)); add_child(gn)
+	_grooms = PeopleSet.new(); add_child(_grooms); var list := []
+	for i in 18: list.append({kind = [4, 10, 3, 11, 0, 4, 5, 10][i % 8], style = [0, 1, 0, 1, 1, 0, 0, 1][i % 8], colour = [Color(.03,.06,.16), Color(.05,.16,.10), Color(.22,.04,.05), Color(.10,.10,.11)][(i * 5 + i / 8) % 4], r = rng.randf(), g = rng.randf()})
+	_grooms.build(list, 1.0); _grooms.set_count(0)
+	_leads = MultiMesh.new(); _leads.transform_format = MultiMesh.TRANSFORM_3D; var bar := BoxMesh.new(); bar.size = Vector3(.018, .018, 1.0); _leads.mesh = bar; _leads.instance_count = 36; _leads.visible_instance_count = 0
+	var ln := MultiMeshInstance3D.new(); ln.multimesh = _leads; ln.top_level = true; ln.custom_aabb = AABB(Vector3(-4000, -100, -4000), Vector3(8000, 200, 8000)); var lm := StandardMaterial3D.new(); lm.albedo_color = Color(.42, .10, .08); lm.roughness = 1.0; ln.material_override = lm; add_child(ln)
 
 func set_board(text: String) -> void: _board.text = text
 ## 馬匹目前的 u 與 lane；牽馬人員走在馬頭內側。walked 為累計步行公尺，用來擺腿
 func set_grooms(us: Array, lane := 0.0, walked := 0.0) -> void:
-	_grooms.visible_instance_count = us.size(); _groom_mat.set_shader_parameter("walk", 1.0); _groom_mat.set_shader_parameter("clock", fposmod(walked / 1.45 * TAU, TAU * 64.0))
-	for i in us.size(): _grooms.set_instance_transform(i, local(us[i] + 1.25, lane - .78))
+	_leads.visible_instance_count = 0; _grooms.set_count(us.size()); _grooms.walk(walked)
+	for i in us.size(): _grooms.put(i, local(us[i] + 1.10, lane - .66))
+## 牽繩：從牽馬人員的手到銜鐵環，微微下垂。馬匹 refresh() 之後呼叫，horses 順序與 set_grooms 相同
+func set_leads(horses: Array) -> void:
+	_leads.visible_instance_count = horses.size() * 2
+	for i in horses.size():
+		var a: Vector3 = _grooms.hand(i); var b: Vector3 = horses[i].visual.bit_position(1); var m := (a + b) * .5 - Vector3(0, .05, 0)
+		for q in [[0, a, m], [1, m, b]]: var d: Vector3 = q[2] - q[1]; _leads.set_instance_transform(i * 2 + q[0], Transform3D(Basis.looking_at(d, Vector3.UP).scaled_local(Vector3(1, 1, d.length())), (q[1] + q[2]) * .5))
 func _add(m: Mesh, mat: Material) -> void:
 	var n := MeshInstance3D.new(); n.mesh = m; n.material_override = mat; add_child(n)

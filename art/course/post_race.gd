@@ -16,7 +16,7 @@ var win := 0
 var _stage := -1
 var _u := -1.0
 var _set: Node3D                  ## 頒獎區：看板、地毯、獎盃、人員、彩帶
-var _people: ShaderMaterial
+var _people: PeopleSet
 var _paper: ShaderMaterial
 var _wreath: BoneAttachment3D
 
@@ -52,7 +52,7 @@ func apply(u: float, dt: float) -> void:
 			h.transform = _facing(38.0, w - 10.6 + s, PI * .5); v.jockey = J.CRUISE if x < STOP + .2 else (J.SALUTE if x < STOP + 2.5 else J.WAVE); h.stroll(V.WALK if left > .15 else V.STAND, s, WALK, dt, cut)
 		Stage.PHOTO:
 			v.look = .15 * sin(u * .8); v.head_height = .40 + .10 * sin(u * .9); h.transform = _facing(30.0, w - 6.0, -.62); v.jockey = J.WAVE if x > 1.5 else J.CRUISE; h.stroll(V.STAND, 0.0, 0.0, dt, cut)
-			_people.set_shader_parameter("clock", u); _paper.set_shader_parameter("t", x)
+			_people.clock(u); _paper.set_shader_parameter("t", x)
 			_paper.set_shader_parameter("light", clampf(course.sun.light_energy * .8, .55, 1.0))
 
 func _front(x: float) -> float: return 125.0 - CANTER * x
@@ -92,9 +92,11 @@ func _build() -> void:
 	# 馬主、練馬師、牽馬人員與團隊：左右兩群，馬身前方留空
 	var P := [[-2.25, .55, .2, 0, 0], [-2.65, -.45, .1, 0, 0], [-1.75, -.75, .1, 1, 0], [-2.75, .95, .15, 0, 1], [2.30, .55, -.25, 0, 0], [2.65, -.40, -.1, 1, 0], [1.85, -.80, -.1, 0, 0], [2.75, 1.00, -.2, 0, 1], [1.95, 1.35, -.15, 0, 0]]
 	var K := [Color(.030,.035,.060), Color(.42,.05,.10), Color(.10,.12,.16), Color(.55,.50,.42), Color(.02,.10,.07), Color(.50,.20,.32), Color(.035,.035,.045), Color(.12,.20,.42), Color(.32,.30,.28)]
-	_people = ShaderMaterial.new(); _people.shader = load("res://art/course/crowd_body.gdshader"); _people.set_shader_parameter("guided", 2.0); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = CrowdVisual._person; mm.instance_count = P.size()
-	for i in P.size(): mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, P[i][2]).scaled(Vector3.ONE * (.95 + .04 * (i % 3))), Vector3(P[i][0], .04, P[i][1]))); mm.set_instance_color(i, K[i]); mm.set_instance_custom_data(i, Color(fposmod(i * .37 + .1, 1.0), fposmod(i * .53 + .2, 1.0), P[i][3], P[i][4]))
-	var pn := MultiMeshInstance3D.new(); pn.multimesh = mm; pn.material_override = _people; pn.custom_aabb = AABB(Vector3(-6, 0, -4), Vector3(12, 4, 8)); _set.add_child(pn)
+	# 種類、款式：馬主夫婦、祖孫、練馬師、廄務員，高矮老少都有
+	var W := [[2, 0], [1, 0], [6, 1], [8, 1], [4, 0], [5, 0], [2, 1], [10, 0], [9, 0]]; var list := []
+	for i in P.size(): list.append({kind = W[i][0], style = W[i][1], colour = K[i], r = fposmod(i * .37 + .1, 1.0), g = fposmod(i * .53 + .2, 1.0), right = P[i][3], left = P[i][4], size = .98 + .03 * (i % 3)})
+	_people = PeopleSet.new(); _set.add_child(_people); _people.build(list, 2.0)
+	for i in P.size(): _people.put(i, Transform3D(Basis(Vector3.UP, P[i][2]), Vector3(P[i][0], .04, P[i][1])))
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rng := RandomNumberGenerator.new(); rng.seed = 5
 	for i in 420:
 		var p := Vector3(rng.randf(), rng.randf(), rng.randf()); var r := Vector2(rng.randf(), rng.randf())

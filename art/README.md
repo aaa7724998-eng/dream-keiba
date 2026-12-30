@@ -215,6 +215,7 @@ t.finish()                                               # 還原馬具與姿勢
 - 技法參考米哈遊 Jack He 在 Unite Tokyo 2018 的公開演講：減弱臉部陰影、依視線偏移虹膜、條狀鋸齒的頭髮光環、可調粗細的背面描邊。只取技法與一般比例，造型與模型皆自製。
 - 造型依據與比例量測見 [STYLE.md](STYLE.md)。
 - 髮型由種子組合：瀏海四款；男生短髮、偶有束髮；女生及肩、鮑伯、馬尾、雙馬尾或辮子。要指定時在 `set_face()` 後呼叫 `set_hair(瀏海, 側後髮, 髮束)`。
+- 過彎傾斜由 `RaceHorse.bank()` 依里程與速度計算，入彎前 38 m 開始漸漸傾斜、出彎後 38 m 內回正，馬頭微看彎內。綁定錄製（`bind()`）後不使用 `HorseMotion.Sample.lean`，因為它在彎道端點會分三階跳動。
 - 頭髮、緞帶、領巾與外套下擺會隨速度、煞車、轉向與風飄動，`refresh()` 內自動計算，玩法端不用設定。風取自 `HorseVisual.air`（世界座標，公尺/秒），`CourseVisual` 與訓練場會依天氣設好；自製場景要風時自行指定。鏡頭遠時每 0.4 秒才更新一次。`refresh(0)` 會停住。
 - 表情自動跟著比賽狀態：`effort` 高時壓眉、`fatigue` 高時張口喘氣冒汗、`smile` 時笑，平時會眨眼，玩法端不用另外設定。眼睛、眉毛與嘴由 `jockey.gdshader` 的 `face()` 畫出。勝負服的底色、副色、圖案與帽色仍由 `set_silks()` 決定。
 - `RaceHorse.setup()` 會依馬名決定騎師長相。若要讓同一位騎師在不同馬上長相一致，請在 setup 後呼叫 `visual.set_face(hash(騎師名), 性別)`，性別 0 男、1 女、-1 由種子決定；`RaceEntry` 若有 `jockey` 物件且含 `name`，會自動使用該名字。
@@ -263,6 +264,9 @@ course.set_mood(CrowdVisual.Mood.CHEER)      # CALM 平靜 EXPECT 期待 TENSE �
 course.set_banners([{number = 7, name = "馬名", count = 9, a = h.silk_a, b = h.silk_b}])   # fan_banners；count 為手搖旗數
 ```
 
+- 路人共 12 種（青年、上班族、學生、中年、老先生老太太、男女童、高個、壯碩），各兩款髮型與配件，身高 0.9 到 1.97 m；服裝、髮色、膚色、眼鏡、鬍子再各自隨機。比例在 `CrowdVisual.SHARE`，造型在 `tools/build_crowd.py`（改完重跑，會一併重烘模型與遠景圖卡）。
+- 欄邊與圍場前三排在 55 m 內用模型（每人約 850 面），其餘用圖卡（2 面）。圖卡由同一批模型烘出，切換時長相不變。
+- 近看的人（牽馬人員、合照）用 `PeopleSet`，每人約 3,000 面並有描邊，可指定種類、款式、衣服顏色。
 - 情緒約 0.5 秒內漸變，每個人反應時間不同。馬群經過時，附近的人會多起身、舉手、舉手機。
 - 每匹有應援的馬掛兩幅布條（跑道欄邊與圍場），建議最多 9 匹。
 - 下雨時欄邊和圍場的人會撐傘。人數不會自動減少，由 `r.crowd` 決定。
@@ -273,6 +277,7 @@ course.set_banners([{number = 7, name = "馬名", count = 9, a = h.silk_a, b = h
 var p := course.paddock
 h.visual.global_transform = p.place(u, 0.35)          # u 為沿步道的公尺，每秒加 1.45；第二個參數為離步道中心的距離
 p.set_grooms([每匹馬的 u], 0.35, 累計步行公尺)         # 牽馬人員
+p.set_leads(馬匹陣列)                                # 牽繩，馬匹 refresh() 之後呼叫；PreRace 已接好
 p.set_board("第 11 場\n出走馬")
 p.crowd.set_mood(...); p.crowd.update(dt, p.global_position)   # 只在鏡頭切到圍場時需要
 ```
