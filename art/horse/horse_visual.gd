@@ -321,8 +321,17 @@ func _outline() -> void:
 	var on := c == null or c.global_position.distance_to(global_position) * tan(deg_to_rad(c.fov) * .5) < OUTLINE_M * .5
 	if on != _line: _line = on; jockey_mat.next_pass = outline_mat if on else null; horse_mat.next_pass = horse_outline if on else null
 
+## 把環境的霧交給馬與騎師的著色器，理由見 haze.gdshaderinc
+var _fog := Color(0, 0, 0, 0)
+func _haze() -> void:
+	var e := get_world_3d().environment if is_inside_tree() else null; var on := e != null and e.fog_enabled
+	var f := Color(e.fog_light_color, e.fog_density) if on else Color(0, 0, 0, 0)
+	if f == _fog: return
+	_fog = f; var c := f.srgb_to_linear()
+	for m in [horse_mat, jockey_mat]: m.set_shader_parameter("fog_col", Vector3(c.r, c.g, c.b) * (e.fog_light_energy if on else 0.0)); m.set_shader_parameter("fog_d", f.a)
+
 func refresh(delta: float) -> void:
-	_outline()
+	_outline(); _haze()
 	var run := gait in [Gait.GALLOP, Gait.STUMBLE, Gait.FALL, Gait.JUMP, Gait.START]; var moving := run or gait in [Gait.WALK, Gait.TROT, Gait.CANTER]
 	if gait == Gait.DOWN or gait == Gait.RISE: _w.walk = 0.0; _w.trot = 0.0; _w.canter = 0.0; _w.gallop = 0.0
 	var k := 1.0 - exp(-delta * 8.0)

@@ -18,6 +18,7 @@ uniform float breath = 0.0;                      // 吸氣量 0 到 1，胸腹�
 uniform int number = 1;
 uniform sampler2D number_tex : source_color, filter_linear_mipmap, repeat_disable;
 const vec3 LIGHT_GLINT = vec3(0.9, 0.92, 0.95);
+#include "haze.gdshaderinc"
 varying flat int part; varying float v_ao; varying float v_gloss;
 uniform bool bare = false;         // 卸下馬鞍、號碼布、肚帶與銜鐵，只留籠頭
 
@@ -110,6 +111,7 @@ void fragment() {
 	}
 	ALBEDO = c * mix(0.62, 1.0, smoothstep(0.1, 0.9, ao)); ROUGHNESS = 1.0; v_ao = ao; v_gloss = part == 0 ? (1.0 - r) * 0.9 : (part == 2 ? 0.25 : (part == 8 ? 1.0 : (part >= 5 && part <= 6 ? 0.45 : 0.0)));
 	if (part == 3) EMISSION = LIGHT_GLINT * smoothstep(0.115, 0.07, length((UV - vec2(0.16, 0.24)) * vec2(1.0, 1.3)));
+	haze = 1.0 - exp(-length(VERTEX) * fog_d); FOG = vec4(0.0);
 }
 void light() {
 	float h = dot(NORMAL, LIGHT) * 0.5 + 0.5 - (1.0 - v_ao) * 0.10; float m = max(max(LIGHT_COLOR.r, LIGHT_COLOR.g), max(LIGHT_COLOR.b, 0.001)); vec3 hue = LIGHT_COLOR / m; float level = clamp(0.66 + 0.30 * m, 0.0, 1.05);
@@ -117,4 +119,5 @@ void light() {
 	DIFFUSE_LIGHT += mix(tone * mix(vec3(1.0), hue, 0.5), hue * 1.30, k) * level;
 	float s = dot(NORMAL, normalize(LIGHT + VIEW)); DIFFUSE_LIGHT += hue * (smoothstep(0.90, 0.94, s) * 0.35 + smoothstep(0.972, 0.982, s) * 0.45) * v_gloss * k;      // 毛皮的光澤帶
 	DIFFUSE_LIGHT += hue * smoothstep(0.62, 0.72, 1.0 - dot(NORMAL, VIEW)) * smoothstep(0.42, 0.62, h) * 0.30;
+	DIFFUSE_LIGHT *= 1.0 - haze; SPECULAR_LIGHT += fog_col * haze;
 }

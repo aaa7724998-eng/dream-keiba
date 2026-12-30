@@ -22,6 +22,7 @@ uniform int pattern = 0;          // 0 素 1 橫條 2 直條 3 圓點 4 一字 5
 uniform bool sleeve_stripe = false;
 uniform bool whip = true;          // 落馬時鞭子脫手
 #include "mud.gdshaderinc"
+#include "haze.gdshaderinc"
 varying flat int part; varying vec3 tone; varying float edge; varying float recv; varying float gloss; varying float under; varying float fair;
 uniform sampler2D shade_tex : filter_linear_mipmap, repeat_disable;      // 臉的影形，見 tools/make_face_shade.py
 varying vec3 head_x; varying vec3 head_y; varying vec3 head_z;      // 頭部的左右、上下、前方（視空間）
@@ -132,6 +133,7 @@ void fragment() {
 	ALBEDO = c; ROUGHNESS = 1.0; edge += 0.0; gloss *= 1.0;
 	tone *= part == 9 ? 1.0 : mix(0.80, 1.0, smoothstep(0.25, 0.6, COLOR.a));      // 深縫處再暗一階
 	EMISSION = c * glow;
+	haze = 1.0 - exp(-length(VERTEX) * fog_d); FOG = vec4(0.0);
 }
 // 臉的明暗不看法線，依光線相對頭部的方向取手繪影形。回傳 0 影 1 光
 float face_light(vec2 p, vec3 l) {
@@ -152,4 +154,5 @@ void light() {
 	DIFFUSE_LIGHT += mix(dark * mix(vec3(1.0), hue, 0.5), hue, k) * level;
 	vec3 hv = normalize(LIGHT + VIEW); float s = smoothstep(0.955, 0.975, dot(NORMAL, hv)) * gloss * k; DIFFUSE_LIGHT += hue * s * 0.9;      // 硬邊高光
 	float rim = smoothstep(0.62, 0.70, 1.0 - dot(NORMAL, VIEW)) * smoothstep(0.45, 0.65, h) * (part == 9 ? 0.0 : 1.0); DIFFUSE_LIGHT += hue * rim * 0.28;
+	DIFFUSE_LIGHT *= 1.0 - haze; SPECULAR_LIGHT += fog_col * haze;
 }
