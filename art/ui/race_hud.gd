@@ -45,6 +45,7 @@ var _leads: Array = []
 var _home_t := 0.0
 var _win_t := 0.0
 var _mini := PackedVector2Array()
+var _bounds := Rect2()
 var _live := true
 var _pulse := 0.0
 var _mark := 9999
@@ -66,11 +67,9 @@ func setup(r: RaceRecording, o: Odds, home_t: float, my: int, name_: String, rig
 	_y.resize(n); _on.resize(n); _oy.resize(n); _glow.resize(n); _px.resize(n); _on.fill(0.0); _oy.fill(0.0); _glow.fill(0.0); for i in n: _y[i] = i
 	visible = false; seg = {}; rank = []
 	_leads = r.events.filter(func(e): return e.type == "lead" and e.t > home_t - 25.0 and e.t < _win_t - 1.0)
-	var c := r.setup.course; _mini.clear(); for k in 49: _mini.append(c.locate(c.lap * k / 48.0, c.width * .5)[0])
+	var c := r.setup.course; _bounds = UiKit.track_bounds(c); _mini.clear(); for k in 97: _mini.append(c.locate(c.lap * k / 96.0, c.width * .5)[0])
 
-func mini_point(q: Vector2, box: Rect2) -> Vector2:
-	var c := rec.setup.course; var mid := Vector2(c.straight * .5 - c.home, c.radius * c.dir); var ext := Vector2(c.straight + 2.0 * (c.radius + c.width), 2.0 * (c.radius + c.width))
-	return box.get_center() + (q - mid) * Vector2(1, -1) * minf(box.size.x / ext.x, box.size.y / ext.y)
+func mini_point(q: Vector2, box: Rect2) -> Vector2: return UiKit.track_at(q, _bounds, box)
 
 ## live：不是重播，也不是頒獎
 func update(dt: float, time: float, order: Array, p: Dictionary, kind: String, cam: Camera3D, is_last: bool, line: String, who: int, real: bool) -> void:

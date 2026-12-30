@@ -74,6 +74,14 @@ static func chip(c: CanvasItem, r: Rect2, i: int, n: int, z := 0) -> void:
 static func arrow(c: CanvasItem, p: Vector2, s: float, k: int, col: Color) -> void:
 	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s * k), p + Vector2(s, s * .15 * k), p + Vector2(s * .42, s * .15 * k), p + Vector2(s * .42, s * k), p + Vector2(-s * .42, s * k), p + Vector2(-s * .42, s * .15 * k), p + Vector2(-s, s * .15 * k)]), col)
 
+## 賽道外框（賽道平面座標），由實際路線取樣，不假設形狀
+static func track_bounds(c: Course) -> Rect2:
+	var r := Rect2(c.locate(0.0, c.width)[0], Vector2.ZERO)
+	for k in 97: for la: float in [0.0, c.width]: r = r.expand(c.locate(c.lap * k / 96.0, la)[0])
+	return r
+## 賽道平面座標換成 box 裡的畫面座標
+static func track_at(q: Vector2, b: Rect2, box: Rect2) -> Vector2: return box.get_center() + (q - b.get_center()) * Vector2(1, -1) * minf(box.size.x / b.size.x, box.size.y / b.size.y)
+
 static func clock(x: float) -> String: return "%d:%04.1f" % [int(x) / 60, fmod(x, 60.0)]
 ## 著差，說法與播報相同。m 為公尺
 static func margin(m: float) -> String: return "同著" if m < .02 else TalkBook.GAP_ZH[Commentary.gap_i(m)]
