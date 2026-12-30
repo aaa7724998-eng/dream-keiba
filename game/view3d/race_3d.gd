@@ -38,6 +38,9 @@ var cam: Camera3D
 var eye: RaceCamera
 var sound: RaceSound
 var voice: Voice
+var music: Music
+var smooth: Smooth
+var _sung := {}
 var ms := 0.0                 ## 動作計算耗時，平滑後的毫秒
 var _line := -1
 var _s := HorseMotion.Sample.new()
@@ -63,6 +66,10 @@ func _ready() -> void:
 	voice = Voice.new()
 	add_child(voice)
 	voice.on = Prefs.on("voice")
+	music = Music.new()
+	add_child(music)
+	smooth = Smooth.new()
+	add_child(smooth)
 	sound.on = Prefs.on("sound")
 	career = Stable.showing != null
 	_ui()
@@ -120,9 +127,9 @@ func _ui() -> void:
 		b_out.pressed.connect(_leave)
 		bot.add_child(b_out)
 	_row(more, [["course", "", _next_course], ["weather", "", _next_weather], ["hour", "", _next_hour], ["grade", "", _next_grade], ["new", "新比賽", new_race]])
-	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["out", "離開賽場", _leave], ["lab", "跑姿比較", _open.bind("res://game/view3d/gait_lab.tscn")], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
+	_row(more, [["voice", "語音：開", _toggle_voice], ["sound", "音效：開", _toggle_sound], ["music", "音樂：開", _toggle_music], ["out", "離開賽場", _leave], ["bench", "跑分", _open.bind("res://art/demo/race_preview.tscn")]])
 	if career:      # 賽事已經決定，不能更換
-		for k in ["course", "weather", "hour", "grade", "new", "lab", "bench"]:
+		for k in ["course", "weather", "hour", "grade", "new", "bench"]:
 			b[k].visible = false
 	_row(bot, [["cam", "鏡頭：導播", _next_cam], ["rate", "1 倍", _next_rate], ["play", "暫停", _toggle], ["again", "跳過", _skip], ["more", "選單", func(): more.visible = not more.visible]])
 	l_perf = _label(more, 16)
@@ -181,6 +188,8 @@ func _toggle_sound() -> void:
 	sound.on = not sound.on
 	Prefs.put("sound", sound.on)
 	b.sound.text = "音效：" + ("開" if sound.on else "關")
+func _toggle_music() -> void:
+	Prefs.put("music", not Prefs.on("music"))
 func _next_course() -> void:
 	course_i = (course_i + 1) % Course.LIST.size()
 	new_race()
@@ -313,6 +322,9 @@ func pick(i: int) -> void:
 		_seek()
 
 func restart() -> void:
+	_sung = {}
+	music.stop()
+	smooth.pause()
 	t = -Director.INTRO
 	air = t
 	_line = -1
@@ -420,6 +432,7 @@ func refresh(step: float, dt: float) -> void:
 	var pack := rigs[rank[0]].position
 	sound.duck = voice.talking()
 	sound.update(dt, t, crowd, cam.global_position.distance_to(pack), rec.sample(rec.v, rank[0], now) if t > 0.0 else 0.0, course.rain_amount(), rate * p.rate if playing else 0.0, not p.replay)
+	_sing()
 	_talk()
 	_hud()
 
@@ -435,6 +448,18 @@ func _turn_sky(now: float, dt: float) -> void:
 		course.set_weather(r.turn_to if on else r.weather, 1.0, r.turn_wet if on else r.wetness, r.rail_wear, 14.0 if live else 0.0)
 	for h in rigs:
 		h.wetness = r.wet_at(now)
+
+## 重賞以上開場有號角；頒獎時放音樂
+func _sing() -> void:
+	music.quiet = voice.talking()
+	if not playing or rate != 1.0:
+		return
+	if _scene == "pre" and t < -Director.INTRO + 2.0 and Odds.grade(rec.setup) >= 2 and not _sung.has("fanfare"):
+		_sung.fanfare = true
+		music.once("fanfare", -9.0)
+	if _scene == "post" and not _sung.has("ceremony"):
+		_sung.ceremony = true
+		music.once("ceremony", -8.0)
 
 func _talk() -> void:
 	var k := _line_at(air)
@@ -479,6 +504,7 @@ func _hud() -> void:
 		l_card.text = "比賽結果\n" + "\n".join(rows)
 	if more.visible:
 		b.voice.text = "語音：" + ("開" if voice.on else "關")
+		b.music.text = "音樂：" + ("開" if Prefs.on("music") else "關")
 		l_perf.text = "%d fps　動作 %.1f ms　觀眾 %d 人　%s" % [Engine.get_frames_per_second(), ms, stands.count, Crowd.MOOD_NAMES[crowd.mood(t)]]
 
 ## 賽前、賽後的演出由美術端擺放馬匹並建議鏡頭

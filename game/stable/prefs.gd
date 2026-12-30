@@ -14,3 +14,12 @@ static func put(id: String, v: bool) -> void:
 	on(id)
 	_c.set_value("audio", id, v)
 	_c.save(PATH)
+
+static func num(id: String, d: int) -> int:
+	on("")
+	return _c.get_value("num", id, d)
+
+static func put_num(id: String, v: int) -> void:
+	on("")
+	_c.set_value("num", id, v)
+	_c.save(PATH)

@@ -22,6 +22,7 @@ var head_l: Label
 var head_r: Label
 var ui: Control
 var sfx: UiSound
+var music: Music
 var pick_i := 1
 var level := 1                  ## 訓練強度
 var race := {}                  ## 準備報名的比賽
@@ -34,6 +35,10 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	sfx = UiSound.new()
 	add_child(sfx)
+	music = Music.new()
+	add_child(music)
+	music.barn()
+	add_child(Smooth.new())
 	_world()
 	_ui()
 	s = Stable.current
@@ -347,8 +352,65 @@ func title() -> void:
 		_button(body, "開始經營馬房", _new, true)
 	_button(body, "自由觀賽", func(): Stable.showing = null; get_tree().change_scene_to_file(RACE))
 	_button(body, "怎麼玩", help.bind(title))
-	_choice(body, ["音效開", "音效關"], int(not Prefs.on("sound")), func(k): Prefs.put("sound", k == 0); title())
+	_button(body, "設定與存檔備份", options.bind(title))
 	_text(body, "版本 %s" % ProjectSettings.get_setting("application/config/version"), 19, SOFT)
+
+func options(back: Callable, told := "") -> void:
+	_page(0.05, back)
+	_text(body, "設定", 32, GOLD)
+	var again := func(): options(back)
+	for q in [["music", "音樂"], ["sound", "音效"], ["voice", "日語播報"]]:
+		_text(body, q[1], 23, SOFT)
+		_choice(body, ["開", "關"], int(not Prefs.on(q[0])), func(k): Prefs.put(q[0], k == 0); again.call())
+	_text(body, "3D 畫面", 23, SOFT)
+	_choice(body, ["自動", "最清楚", "省電"], Prefs.num("quality", 0), func(k):
+		Prefs.put_num("quality", k)
+		Prefs.put_num("auto_level", 0)
+		Smooth.auto = -1
+		for n in get_children():
+			if n is Smooth:
+				n.apply()
+		again.call())
+	_text(body, "自動：手機跑不動時會降低 3D 畫面的細緻度，文字不受影響。", 20, SOFT)
+	if s:
+		_button(body, "重新顯示新手提示", func(): s.taught = []; s.save(); options(back, "好，接下來會再出現提示。"))
+	_text(body, "存檔備份", 32, GOLD)
+	_text(body, "移除遊戲或換手機前，先複製備份碼，貼到備忘錄或傳給自己。之後把整段複製起來，再按還原就能接著玩。", 22)
+	var r := _row(body)
+	var c := _button(r, "複製備份碼", func():
+		if s:
+			s.save()
+		var t := Stable.backup_code()
+		DisplayServer.clipboard_set(t)
+		options(back, "已複製，共 %s 個字。請馬上貼到備忘錄。" % _num(t.length()) if t != "" else "還沒有存檔可以備份。"))
+	c.disabled = not Stable.exists()
+	_button(r, "用備份碼還原", func():
+		var x := Stable.read_code(DisplayServer.clipboard_get())
+		if x == null:
+			options(back, "剪貼簿裡沒有完整的備份碼。請把整段複製起來再試一次。")
+		else:
+			_confirm("備份內容：第 %d 年 %s，資金 %s 萬，%d 匹馬。\n還原後會取代現在的進度，確定嗎？" % [x.year, RaceCalendar.month(x.week), _num(x.money), x.horses.size()], func():
+				s = x
+				Stable.current = s
+				s.save()
+				route(), options.bind(back)))
+	if told != "":
+		_text(body, told, 24, GREEN if told.begins_with("已") or told.begins_with("好") else RED)
+
+## 第一次看到這個畫面時，在最上面放一張說明
+func _teach(at: String) -> void:
+	var id := Coach.pick(s, at)
+	if id == "":
+		return
+	var v := _card(body)
+	body.move_child(v.get_parent(), 0)
+	var box := _flat(Color("4a3a12"), 14, 16)
+	box.set_border_width_all(3)
+	box.border_color = GOLD
+	v.get_parent().add_theme_stylebox_override("panel", box)
+	_text(v, Coach.TIPS[id][0], 26, GOLD)
+	_text(v, Coach.TIPS[id][1], 23)
+	_button(v, "知道了", func(): s.taught.append(id); s.save(); v.get_parent().queue_free())
 
 func help(back: Callable) -> void:
 	_page(0.05, back)
@@ -365,6 +427,7 @@ func help(back: Callable) -> void:
 		["開銷", "每匹馬每週 %d 萬。資金低於 %d 萬就得賣馬。" % [Stable.UPKEEP, Stable.SOLD_OUT]],
 		["助手", "馬多的時候，可以在「馬匹資料」把訓練交給助手。比賽還是由你決定。"],
 		["配種", "引退的馬可以留在牧場。配種後，幼駒隔年 2 歲加入，3 歲才能出賽。"],
+		["備份", "在「設定」可以複製備份碼。移除遊戲或換手機前一定要先備份，不然進度會不見。"],
 		["馬券", "每週最多下注 %d 萬。長期一定會虧，當作看比賽的樂趣就好。" % Betting.WEEK_LIMIT]]:
 		var v := _card(body)
 		_text(v, q[0], 24, GOLD)
@@ -439,6 +502,7 @@ func offers() -> void:
 	_show_horse(h)
 	_page(0.5, office if s.horse else Callable())
 	_text(body, "挑一匹馬", 32, GOLD)
+	_teach("offers")
 	_choice(body, s.offers.map(func(q): return "%s 萬" % _num(q.price)), pick_i, func(k): pick_i = k; offers())
 	_text(body, h.describe())
 	_text(body, "體重 %d kg，%s" % [h.weight, "步幅大，適合長直線" if h.stride > 0.35 else ("步頻快，過彎靈活" if h.stride < -0.35 else "步伐均衡")], 23, SOFT)
@@ -498,6 +562,7 @@ func home() -> void:
 	var h := s.horse
 	_show_horse(h)
 	_page(0.52)
+	_teach("home")
 	if s.horses.size() > 1:
 		_choice(body, s.horses.map(func(q): return ("✓" if q.done else "") + _name(q)), s.cur, func(k): s.cur = k; route())
 	var r := _row(body)
@@ -555,6 +620,7 @@ func train() -> void:
 	var h := s.horse
 	_page(0.3, home)
 	_text(body, "這週練什麼", 32, GOLD)
+	_teach("train")
 	_choice(body, ["輕", "中", "強"], level, func(k): level = k; train())
 	for k in Training.KINDS:
 		var q: Array = Training.KINDS[k]
@@ -602,6 +668,7 @@ func card() -> void:
 	var can := not h.done and h.hurt == 0
 	_page(0.05, home)
 	_text(body, "本週的比賽", 32, GOLD)
+	_teach("card")
 	if can and h.fatigue > 45.0:
 		_text(body, "%s還很累，現在出賽跑不出實力，也比較容易受傷。" % h.name, 23, RED)
 	var all := s.races()
@@ -751,6 +818,7 @@ func prep() -> void:
 	var h := s.horse
 	var me := s.me(setup)
 	_page(0.05, func(): s.bets = _refund(); card())      # 換比賽時退回馬券
+	_teach("prep")
 	_race_card(body, race)
 	_text(body, "第 %d 場　%s\n%s" % [race.no, _sky(race), Course.LIST[race.course].note], 23)
 	# 對手
@@ -830,6 +898,8 @@ func report() -> void:
 	var r := s.report
 	_page(0.05)
 	head_l.text = "賽後報告"
+	if s.report.has("place"):
+		_teach("report")
 	sfx.play("win" if r.get("place", 0) == 1 else ("coin" if r.bets.any(func(b): return b.win) else ("bad" if r.get("place", 1) == 0 else "tap")))
 	var v: VBoxContainer
 	if r.has("place"):
@@ -954,6 +1024,7 @@ func _legacy(p: Control) -> void:
 func office() -> void:
 	_page(0.05, home)
 	_text(body, "馬房", 32, GOLD)
+	_teach("office")
 	_text(body, "今年　出賽 %d 場　贏 %d 場　收入 %s 萬　支出 %s 萬" % [s.year_log.starts, s.year_log.wins, _num(s.year_log.earned), _num(s.year_log.spent)], 22)
 	_text(body, "現役 %d／%d 匹　每週開銷 %d 萬　自動存檔" % [s.horses.size(), s.stalls(), s.upkeep()], 22, SOFT)
 	var a := _row(body)
@@ -972,6 +1043,7 @@ func office() -> void:
 	_legacy(body)
 	var c := _row(foot)
 	_button(c, "怎麼玩", help.bind(office))
+	_button(c, "設定", options.bind(office))
 	_button(c, "回標題畫面", func(): s.save(); Stable.current = null; s = null; title())
 
 var dad_i := 0

@@ -237,6 +237,7 @@ var _tail := 0.0
 ## 落馬的騎師會往前滾一小段才停下，後面的馬要繞開
 const ROLL := 0.97           ## 以落馬時的速度再滑幾秒的距離
 const JOCKEY_ROOM := 1.9     ## 馬身中線要離騎師多遠
+var leapt := {}              ## 馬 -> [剛跳過哪匹, 時間]
 var fallen: Array = []       ## 地上的騎師 [里程, 橫向位置, 馬]
 
 var wet_now := 0.0
@@ -617,9 +618,11 @@ func _fall(i: int, by: int) -> void:
 
 ## 後方的馬 b 遇到倒地的馬 a：跳過或被絆倒
 func _hurdle(b: int, a: int) -> void:
-	if cool[b] > 0.0 or v[b] < 4.0 or st[b] == State.DONE:
+	var last: Array = leapt.get(b, [-1, -9.0])      # 連續遇到兩匹倒地的馬時會再跳一次，但要等落地
+	if (cool[b] > 0.0 and (last[0] == a or t - last[1] < 0.9)) or v[b] < 4.0 or st[b] == State.DONE:
 		return
 	cool[b] = 2.0
+	leapt[b] = [a, t]
 	if rng.randf() < 0.80 + agi[b] * 0.18:
 		_event("jump_over", b, a)
 		v[b] *= 0.9

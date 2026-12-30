@@ -8,25 +8,6 @@ func check(ok: bool, what: String) -> void:
 		bad += 1
 
 func _init() -> void:
-	var src: Node = load("res://game/placeholder/horse.gltf").instantiate()
-	var lib := GaitLibrary.new(src.find_children("*", "Skeleton3D", true, false)[0], src.find_children("*", "AnimationPlayer", true, false)[0])
-	src.free()
-	for stride in [6.5, 7.1, 7.7]:
-		var t := lib.gallop(stride, 0.5, 1)
-		var slip := 0.0
-		var lift := 0.0
-		for leg: String in GaitLibrary.CONTACT:
-			var u0: float = GaitLibrary.CONTACT[leg]
-			# 著地中段：蹄相對地面應靜止
-			var a := lib.hoof(t, leg, u0 + GaitLibrary.DUTY * 0.15)
-			var b := lib.hoof(t, leg, u0 + GaitLibrary.DUTY * 0.85)
-			slip = maxf(slip, absf((b.z - a.z) + stride * GaitLibrary.DUTY * 0.7))
-			lift = maxf(lift, maxf(absf(a.y), absf(b.y)))
-		check(slip < 0.16, "步幅 %.1f m 著地滑步 %.2f m" % [stride, slip])
-		check(lift < 0.09, "步幅 %.1f m 著地時蹄離地 %.2f m" % [stride, lift])
-	var l := lib.gallop(7.1, 0.5, 1)
-	var r := lib.gallop(7.1, 0.5, -1)
-	check(lib.hoof(l, "FL", 0.6).distance_to(lib.hoof(r, "FR", 0.6) * Vector3(-1, 1, 1)) < 0.05, "左右領先腳互為鏡像")
 	_race()
 	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
 	quit(1 if bad else 0)

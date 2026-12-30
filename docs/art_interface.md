@@ -111,7 +111,7 @@
 - `state`：跑動、踉蹌、倒地、空馬、已衝線。
 - 事件 `type`：`lead`、`kick`、`trait`、`blocked`、`contact`、`clip`、`cut_off`、`interference`、`stumble`、`unseated`、`fall`、`pileup`、`jump_over`、`demoted`。
 
-## 8. 跑姿資料與佔位模型（M2）
+## 8. 跑姿資料
 
 `HorseMotion.new(recording).sample(馬的索引, 時間)` 回傳第 4 節的欄位，任意時間都能取，可重播和慢動作。與第 4 節不同之處：
 
@@ -121,11 +121,11 @@
 
 **步伐相位的約定**：左領先腳時，右後腳 0.00、左後腳 0.15、右前腳 0.35、左前腳 0.52 著地，每腳著地約占週期 0.18，之後四腳騰空。右領先腳左右對調。正式奔跑動作請對齊這個相位。
 
-**替換方式**：正式的馬做好後，只需提供與 `game/view3d/horse_rig.gd` 相同的 `setup()` 和 `apply()`；步幅規則在 `HorseMotion.stride_at()`。`gait_library.gd` 與 `jockey_mesh.gd` 只服務佔位模型，屆時可移除。
+步幅規則在 `HorseMotion.stride_at()`。
 
 ## 9. 正式的馬與賽場已接入（玩法端現況）
 
-`race_3d.gd` 直接使用美術端的 `RaceHorse` 與 `CourseVisual`，用法見 `art/README.md`。佔位的 `horse_rig.gd`、`track_view.gd` 只剩跑姿比較頁使用。
+`race_3d.gd` 直接使用美術端的 `RaceHorse` 與 `CourseVisual`，用法見 `art/README.md`。早期的佔位模型與跑姿比較頁已刪除。
 
 - 鏡頭、馬匹高度都由 `course.point()`、`course.place()` 取得，含坡度。
 - 跌倒方向由 `HorseMotion.fall_side(馬)` 提供：0 為絆到前馬向前跌，-1／1 為被擦撞倒向左／右。玩法端在 `setup()` 後寫入 `visual.fall_kind`、`visual.fall_side`。
@@ -133,7 +133,7 @@
 
 先前請美術端補的跑姿效果、夜間照明、雪地、起身後步行都已收到並啟用。
 
-玩法端待處理：後方的馬不會閃避落馬的騎師；短時間內經過第二匹倒地的馬時不會再跳一次。
+後方的馬會繞開落馬的騎師；接連遇到兩匹倒地的馬會各跳一次（間隔至少 0.9 秒）。
 
 ## 10. 轉播已使用的美術功能
 

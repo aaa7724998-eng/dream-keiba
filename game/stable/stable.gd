@@ -53,6 +53,7 @@ var used: Array = []         ## 本週已跑完的比賽 id
 var log_lines: Array = []    ## 上週發生的事（助手訓練等）
 var year_log := {}
 var summary := {}            ## 上一年的總結，看過後清空
+var taught: Array = []       ## 看過的新手提示，見 Coach
 var rng := RandomNumberGenerator.new()
 
 static func _blank_log() -> Dictionary:
@@ -75,7 +76,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news", "taught"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -121,6 +122,8 @@ static func _read(p: String) -> Stable:
 	for k in KEYS:
 		if d.has(k):
 			s.set(k, d[k])
+	if not d.has("taught") and (d.get("year", 1) > 1 or d.get("week", 1) > 4):      # 加入新手提示前的存檔
+		Coach.skip_all(s)
 	s.year_log.merge(_blank_log())
 	s.rng.seed = d.rng[0]
 	s.rng.state = d.rng[1]
@@ -137,6 +140,44 @@ static func _read(p: String) -> Stable:
 		s.make_public_studs()
 	if s.offers.is_empty():
 		s.make_offers()
+	return s
+
+# ---------- 備份碼 ----------
+## 把存檔變成一段文字，貼到備忘錄保管；換手機或重裝後可以貼回來
+const CODE := "DREAMKEIBA1."
+
+static func backup_code() -> String:
+	var b := FileAccess.get_file_as_bytes(path)
+	if b.is_empty():
+		return ""
+	var z := PackedByteArray()
+	z.resize(4)
+	z.encode_u32(0, b.size())
+	z.append_array(b.compress(FileAccess.COMPRESSION_DEFLATE))
+	var t := Marshalls.raw_to_base64(z)
+	return CODE + t + "." + t.md5_text().left(8)
+
+## 檢查備份碼並讀出內容，不會動到現在的存檔。有問題回傳 null
+static func read_code(text: String) -> Stable:
+	var t := ""
+	for x in text.split("\n"):      # 有些備忘錄會換行或補空白
+		t += x.strip_edges().replace(" ", "")
+	var at := t.find(CODE)
+	if at < 0:
+		return null
+	var q := t.substr(at + CODE.length()).split(".")
+	if q.size() < 2 or q[0].md5_text().left(8) != q[1].left(8):
+		return null
+	var z := Marshalls.base64_to_raw(q[0])
+	if z.size() < 12 or z.decode_u32(0) > 8000000:
+		return null
+	var f := FileAccess.open(path + ".code", FileAccess.WRITE)
+	if f == null:
+		return null
+	f.store_buffer(z.slice(4).decompress(z.decode_u32(0), FileAccess.COMPRESSION_DEFLATE))
+	f.close()
+	var s := _read(path + ".code")
+	DirAccess.remove_absolute(path + ".code")
 	return s
 
 # ---------- 買賣與取名 ----------

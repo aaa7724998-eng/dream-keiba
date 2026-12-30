@@ -165,6 +165,7 @@ func _saves() -> void:
 	_systems()
 	_world()
 	_rivals()
+	_extras()
 	_odds()
 
 func _systems() -> void:
@@ -355,3 +356,47 @@ func _rivals() -> void:
 	check(not Story.stars(s, x, r, -1).has(["s_defend", {"a": 2}]), "同名的下一代不會被當成冠軍")
 	var rec := s.watch(r, x)
 	check(s.champs[r.name].slice(0, 2) == [s.year, x.entries[rec.order[0]].name], "看過的比賽會更新冠軍")
+
+## 備份碼、新手提示、順暢度保險、音樂檔
+func _extras() -> void:
+	var s := Stable.fresh(55)
+	s.buy(1)
+	s.set_name("備份小馬")
+	for w in 30:
+		s.train("rest", 1)
+		s.summary = {}
+	s.save()
+	var code := Stable.backup_code()
+	var was := FileAccess.get_file_as_bytes(Stable.path)
+	var b := Stable.read_code("我的備份：\n" + code.insert(200, "\n").insert(500, "  \n ") + "\n謝謝")
+	check(b != null and b.horse.name == "備份小馬" and b.week == s.week and b.money == s.money and b.rng.state == s.rng.state, "備份碼能還原（%d 字，換行與空白不影響）" % code.length())
+	check(Stable.read_code(code.left(-30)) == null and Stable.read_code("") == null and Stable.read_code("DREAMKEIBA1.") == null, "不完整的備份碼會被拒絕")
+	check(Stable.read_code(code.substr(0, 300) + ("A" if code[300] != "A" else "B") + code.substr(301)) == null, "改壞一個字會被拒絕")
+	check(FileAccess.get_file_as_bytes(Stable.path) == was and not FileAccess.file_exists(Stable.path + ".code"), "檢查備份碼不會動到存檔")
+	var n := Stable.fresh(56)
+	check(Coach.pick(n, "offers") == "offers", "新遊戲會出現提示")
+	n.buy(1)
+	n.taught = ["offers", "home"]
+	n.horse.age = 3
+	n.horse.fatigue = 60.0
+	check(Coach.pick(n, "home") == "tired", "累的時候提示休息")
+	n.horse.fatigue = 0.0
+	check(Coach.pick(n, "home") == "race", "狀態好時提示出賽")
+	Coach.skip_all(n)
+	check(Coach.TIPS.keys().all(func(k): return Coach.pick(n, k) == ""), "看過的提示不再出現")
+	var q := Smooth.new()
+	q.view = root
+	Smooth.auto = 0
+	Prefs.put_num("quality", 0)
+	q.apply()
+	for k in 60 * 20:
+		q.watch(1.0 / 60)
+	check(Smooth.auto == 0, "跑得順時不降畫質")
+	for k in 30 * 12:
+		q.watch(1.0 / 30 if k != 5 else 0.6)
+	check(Smooth.auto >= 1 and root.scaling_3d_scale < 0.9, "跑不動時會降低解析度")
+	Prefs.put_num("auto_level", 0)
+	Smooth.auto = -1
+	q.free()
+	root.scaling_3d_scale = 1.0
+	check(Music.BARN.all(func(m): return ResourceLoader.exists("res://assets/music/%s.ogg" % m)) and ResourceLoader.exists("res://assets/music/fanfare.ogg") and ResourceLoader.exists("res://assets/music/ceremony.ogg"), "音樂檔齊全")

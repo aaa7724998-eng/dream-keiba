@@ -18,6 +18,7 @@ func _init() -> void:
 	_style_spread()
 	_tactics()
 	_fallen_jockey()
+	_two_jumps()
 	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
 	quit(1 if bad else 0)
 
@@ -140,3 +141,22 @@ func _tactics() -> void:
 			pos[m] += x.ranking(45.0).find(k % x.n) / 40.0
 	check(lat[1] > lat[0] + 1.0, "走外戰術比貼內更靠外 %.1f / %.1f m" % [lat[1], lat[0]])
 	check(pos[1] > pos[0] + 3.0, "殿後戰術比搶前更靠後 %.1f / %.1f 名" % [pos[1], pos[0]])
+
+## 前方接連兩匹倒地：每一匹都要處理，不能直接穿過第二匹；同一匹只算一次
+func _two_jumps() -> void:
+	var sim := RaceSim.new()
+	sim._prepare(make(4226))
+	while sim.t < 20.0:
+		sim._step()
+	var b: int = sim.ord[sim.n - 1]
+	sim.agi[b] = 1.2
+	sim.v[b] = 16.0
+	var count := func() -> int: return sim.rec.events.filter(func(e): return e.a == b and e.type in ["jump_over", "pileup"]).size()
+	sim._hurdle(b, sim.ord[0])
+	sim._hurdle(b, sim.ord[0])
+	var one: int = count.call()
+	sim._hurdle(b, sim.ord[1])
+	var early: int = count.call()
+	sim.t += 1.0
+	sim._hurdle(b, sim.ord[1])
+	check(one == 1 and early == 1 and count.call() == 2, "連續兩匹倒地的馬會各跳一次")
