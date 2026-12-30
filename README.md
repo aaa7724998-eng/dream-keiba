@@ -43,6 +43,7 @@ godot --headless --path . -s tests/test_motion.gd       # 跑姿測試
 godot --headless --path . -s tests/test_art_link.gd     # 比賽資料與美術銜接測試
 godot --headless --path . -s tests/test_broadcast.gd    # 導播、播報、觀眾測試
 godot --headless --path . -s tests/test_show.gd         # 從頭到尾播完一場
+godot --headless --path . -s tests/test_name_call.gd    # 自取名的讀音與合成
 godot --headless --path . -s tests/test_voice.gd        # 日語錄音與台詞本一致
 godot --headless --path . -s tests/test_stable.gd       # 電腦玩家玩多年，檢查存檔與難度
 godot --headless --path . -s tests/test_career.gd       # 從標題按到賽後報告的完整流程
@@ -51,5 +52,6 @@ GODOT=/path/to/godot python3 tools/batch.py 1000        # 平衡與事故統計
 
 日語播報以 [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base)（Apache-2.0）產生，聲音為自行設計，不是真人。
 台詞在 `game/broadcast/talk_book.gd`，改了日文或馬名後照 [tools/voice/README.md](tools/voice/README.md) 重錄。
+自取的馬名在手機上即時合成，做法見 [tools/voice/name/README.md](tools/voice/name/README.md)，使用的模型與辭典授權見 `assets/voice/CREDITS.md`。
 
 字型 Noto Sans TC 採用 OFL 授權，見 `assets/NotoSansTC_OFL.txt`。

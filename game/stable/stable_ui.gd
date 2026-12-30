@@ -762,14 +762,22 @@ func naming() -> void:
 	edit.custom_minimum_size.y = 68
 	body.add_child(edit)
 	var warn := _text(body, "", 22, SOFT)
+	var how := SayEditor.new(self)
+	body.add_child(how)
 	var tell := func(t: String) -> void:
+		t = t.strip_edges()
 		var bad := s.check_name(t)
-		if t.strip_edges() == "":
-			warn.text = "名單上的名字，播報員會喊出來。"
+		warn.modulate = Color.WHITE
+		warn.visible = t == "" or bad != "" or TalkBook.NAMES.has(t)
+		how.visible = not warn.visible
+		if t == "":
+			warn.text = "用中文、日文、假名都可以。日文讀音會自動查出來，播報員就會喊牠的名字。"
 		elif bad != "":
 			warn.text = bad
+		elif TalkBook.NAMES.has(t):
+			warn.text = "播報員會喊「%s」。" % t
 		else:
-			warn.text = "播報員會喊「%s」。" % t.strip_edges() if TalkBook.NAMES.has(t.strip_edges()) else "這個名字沒有錄音，播報員會喊馬號，字幕會顯示名字。"
+			how.open(t, [])
 	edit.text_changed.connect(tell)
 	tell.call("")
 	var grid := GridContainer.new()
@@ -787,10 +795,27 @@ func naming() -> void:
 		if bad != "":
 			warn.text = bad
 			warn.modulate = RED
+			warn.visible = true
 			return
 		s.set_name(edit.text)
+		s.horse.keep_say(how.value() if how.visible else [])
 		s.save()
 		route(), true)
+
+## 改讀音與重音
+func say_page() -> void:
+	_back_to = home
+	_page(0.05)
+	_text(body, "播報員怎麼喊牠", 32, GOLD)
+	_text(body, s.horse.name, 40)
+	var how := SayEditor.new(self)
+	body.add_child(how)
+	how.open(s.horse.name, s.horse.say)
+	_button(foot, "取消", home)
+	_button(foot, "就這樣喊", func():
+		s.horse.keep_say(how.value())
+		s.save()
+		home(), true)
 
 func home() -> void:
 	var h := s.horse
@@ -803,6 +828,11 @@ func home() -> void:
 	var nm := _text(r, h.name, 44, UiKit.IVORY)
 	nm.add_theme_font_override("font", UiKit.slant())
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not TalkBook.NAMES.has(h.name):
+		var say := _button(r, "讀音", say_page)
+		say.size_flags_horizontal = Control.SIZE_SHRINK_END
+		say.custom_minimum_size = Vector2(84, 48)
+		say.add_theme_font_size_override("font_size", 22)
 	_text(r, "%s　%d 戰 %d 勝" % [h.age_name(), h.record.size(), h.wins()], 23, SOFT)
 	if h.hurt > 0:
 		_text(body, "%s，還要休養 %d 週" % [h.hurt_name, h.hurt], 27, RED)
@@ -991,6 +1021,8 @@ func _choose_race(r: Dictionary) -> void:
 	race = r
 	setup = s.prepare(r)
 	s.pick_jockey()
+	if not TalkBook.NAMES.has(s.horse.name):
+		NameCall.warm(s.horse.name)
 	prep()
 
 func _spectate(r: Dictionary) -> void:
