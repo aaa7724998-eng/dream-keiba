@@ -165,9 +165,9 @@ func _express(delta: float) -> void:
 		if absf(e[k] - _look[k]) > .02: _look[k] = e[k]; jockey_mat.set_shader_parameter(["grit", "pant", "sweat", "blink"][k], e[k])
 ## 頭髮、衣襬、領巾的飄動。每一組是一個單擺：想垂向「重力＋風阻＋慣性」的合力方向，用彈簧追上去，所以加速、起伏、轉彎時會落後與回彈
 static var air := Vector3.ZERO        ## 場地的風（世界座標，m/s），由 CourseVisual 等場景設定
-const FLOW := [[13.0, .42, .95], [7.5, .30, 1.25], [12.0, .34, .60], [14.0, .45, .40]]      ## 髮根、髮尾、衣襬、領巾：角頻率、阻尼比、受風
-var _fl_d: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
-var _fl_v: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+## 角頻率、阻尼比、受風、跟著哪根骨頭（0 頭 1 臀 2 胸）。0 髮根，1 到 3 髮尾慢中快，4 到 7 四片下擺，8 領巾
+const FLOW := [[13.0, .36, .95, 0], [5.8, .20, 1.40, 0], [7.8, .24, 1.22, 0], [10.5, .28, 1.05, 0], [10.4, .26, .62, 1], [12.6, .22, .58, 1], [11.0, .22, .66, 1], [13.6, .26, .56, 1], [14.0, .38, .40, 2]]
+var _fl_d := PackedVector3Array(); var _fl_v := PackedVector3Array()
 var _fl_at := Vector3.INF; var _fl_vel := Vector3.ZERO; var _fl_acc := Vector3.ZERO; var _fl_clock := 0.0; var _fl_far := 1.0
 var _fl_bones := PackedInt32Array()
 func _flow(delta: float) -> void:
@@ -177,31 +177,34 @@ func _flow(delta: float) -> void:
 		_fl_far = 0.0
 	if _fl_bones.is_empty(): for n in ["Head", "Hips", "Chest"]: _fl_bones.append(jockey_skel.find_bone(n))
 	var xf := jockey_skel.global_transform; var P: Array[Transform3D] = []; for b in _fl_bones: P.append(jockey_skel.get_bone_global_pose(b))
-	jockey_mat.set_shader_parameter("head_rot", P[0].basis.orthonormalized())
+	_jm("head_rot", P[0].basis.orthonormalized())
 	var at: Vector3 = xf * P[0].origin; var jump := at.distance_to(_fl_at); var snap := not _line or jump > maxf(1.0, delta * 45.0)
 	if delta <= 0.0 and not snap: return
 	if snap: _fl_vel = global_basis.z.normalized() * speed * float(not _unseated); _fl_acc = Vector3.ZERO
 	else:
 		var vel := (at - _fl_at) / delta; _fl_acc = _fl_acc.lerp(((vel - _fl_vel) / delta).limit_length(22.0), 1.0 - exp(-delta * 25.0)); _fl_vel = vel
-	_fl_at = at; var rel := air - _fl_vel; var inv := xf.basis.orthonormalized().inverse(); var out: Array[Vector3] = []
-	for i in 4:
-		var rest: Vector3 = (xf.basis * P[[0, 0, 1, 2][i]].basis * Vector3.DOWN).normalized(); var F: Array = FLOW[i]
-		var goal: Vector3 = (Vector3.DOWN * 9.8 + rel * F[2] - _fl_acc * .55).normalized() - rest
+	_fl_at = at; var rel := air - _fl_vel; var inv := xf.basis.orthonormalized().inverse(); var out := PackedVector3Array(); out.resize(FLOW.size())
+	if _fl_d.is_empty(): _fl_d.resize(FLOW.size()); _fl_v.resize(FLOW.size())
+	var rest: Array[Vector3] = []; for p in P: rest.append(-(xf.basis * p.basis).y.normalized())
+	var pull := Vector3.DOWN * 9.8 - _fl_acc * .55; var steps := ceili(minf(delta, .1) * 45.0); var h := minf(delta, .1) / maxf(steps, 1.0)
+	for i in FLOW.size():
+		var F: Array = FLOW[i]; var goal: Vector3 = (pull + rel * float(F[2])).normalized() - rest[F[3]]
 		if snap: _fl_d[i] = goal; _fl_v[i] = Vector3.ZERO
-		else:
-			var left := minf(delta, .1)
-			while left > 0.0:      # 固定小步，低幀率時也不會發散
-				var h := minf(left, 1.0 / 90.0); left -= h; _fl_v[i] += ((goal - _fl_d[i]) * F[0] * F[0] - _fl_v[i] * 2.0 * F[1] * F[0]) * h; _fl_d[i] = (_fl_d[i] + _fl_v[i] * h).limit_length(1.5)
-		out.append(inv * _fl_d[i])
-	var front: Vector3 = P[2].basis.z.normalized(); out[3] -= front * minf(front.dot(out[3]), 0.0)      # 領巾不陷進胸口
-	front = P[1].basis.z.normalized(); out[2] = (out[2] - front * maxf(front.dot(out[2]) - .22, 0.0)).limit_length(.8)      # 衣襬不翻到大腿前面
+		else:      # 隱式積分：任何幀率都不會發散，60 fps 時一步就夠
+			var w2: float = F[0] * F[0] * h; var den: float = 1.0 + 2.0 * F[1] * F[0] * h + w2 * h; var d := _fl_d[i]; var v := _fl_v[i]
+			for k in steps: v = (v + (goal - d) * w2) / den; d = (d + v * h).limit_length(1.5)
+			_fl_d[i] = d; _fl_v[i] = v
+		out[i] = inv * _fl_d[i]
+	var front: Vector3 = P[2].basis.z.normalized(); out[8] -= front * minf(front.dot(out[8]), 0.0)      # 領巾不陷進胸口
+	front = P[1].basis.z.normalized(); var up := P[1].basis.y.normalized()
+	for i in range(4, 8): var o := out[i]; o -= front * maxf(front.dot(o) - .22, 0.0); out[i] = (o - up * maxf(up.dot(o) - .28, 0.0)).limit_length(.8)      # 衣襬不翻到大腿前面，也不翻到背上
 	var gust := smoothstep(1.0, 17.0, rel.length()) * float(_line); _fl_clock = fposmod(_fl_clock + delta * (1.0 + 1.6 * gust), TAU); var side := (inv * rel).cross(Vector3.UP); side = side.normalized() if side.length() > .1 else Vector3.RIGHT
 	var fl := (side + Vector3(0, .55, 0)) * gust * .17
-	for q in [["flow1", out[0]], ["flow2", out[1]], ["hem", out[2]], ["scarf", out[3]], ["flutter", Vector4(fl.x, fl.y, fl.z, _fl_clock)], ["head_c", P[0] * Vector3(0, .085, -.01)], ["back_a", P[1].origin], ["back_b", P[2] * Vector3(0, .12, 0)], ["back_n", -front], ["hip_a", P[1] * Vector3(.075, -.022, -.010)], ["hip_b", P[1] * Vector3(-.075, -.022, -.010)]]: _jm(q[0], q[1])
+	for q in [["flow1", out[0]], ["flow2", out.slice(1, 4)], ["hem", out.slice(4, 8)], ["scarf", out[8]], ["flutter", Vector4(fl.x, fl.y, fl.z, _fl_clock)], ["head_c", P[0] * Vector3(0, .085, -.01)], ["back_a", P[1].origin], ["back_b", P[2] * Vector3(0, .12, 0)], ["back_n", -front], ["hip_a", P[1] * Vector3(.075, -.022, -.010)], ["hip_b", P[1] * Vector3(-.075, -.022, -.010)]]: _jm(q[0], q[1])
 ## 本體與描邊共用的參數
 func _jm(n: String, v: Variant) -> void:
 	jockey_mat.set_shader_parameter(n, v)
-	if n in ["skin", "hair", "silk", "cap", "goggles", "side_hair", "female", "jaw", "flow1", "flow2", "hem", "scarf", "flutter", "head_c", "back_a", "back_b", "back_n", "hip_a", "hip_b"]: outline_mat.set_shader_parameter(n, v)
+	if n in ["skin", "hair", "silk", "cap", "goggles", "side_hair", "female", "jaw", "flow1", "flow2", "hem", "scarf", "flutter", "head_rot", "head_c", "back_a", "back_b", "back_n", "hip_a", "hip_b"]: outline_mat.set_shader_parameter(n, v)
 
 ## 位移由玩法端控制；若玩法端只給速度，可用這個推進相位。
 func advance_phase(delta: float) -> void:
