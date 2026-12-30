@@ -24,6 +24,9 @@ var silk_b := Color.WHITE
 var wetness := 0.0                ## 場地濕度，影響蹄後的泥水量
 static var snow := 0.0            ## 積雪量，由 CourseVisual.set_weather() 設定
 var spray := 1.0                  ## 草屑與泥水的數量，0 關閉
+var surface := 0                  ## 0 草地 1 沙地。bind() 後取自賽場；決定泥漬與揚土的顏色和種類
+var _soil := Vector3(-1, 0, 0)
+var _mess := Vector2.ZERO
 var _spray: MeshInstance3D
 var _mat: ShaderMaterial
 var _rec: Object
@@ -44,7 +47,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 	visual.set_silks(num, Color(.93,.93,.93), a, b, FRAMES[clampi((num - 1) * 8 / maxi(field, 8), 0, 7)], rng.randi() % 7, rng.randf() < .5)
 	visual.set_face(hash([e.jockey.name if "jockey" in e and e.jockey else e.name, "face"]))
 	visual.fall_kind = rng.randi() % 2 as HorseVisual.Fall; visual.fall_side = -1 if rng.randf() < .5 else 1
-	_phase = rng.randf() * .9; visual._ht.advance(rng.randf() * 3.0)
+	_mess = Vector2(rng.randf(), rng.randf()); _phase = rng.randf() * .9; visual._ht.advance(rng.randf() * 3.0)
 	if not _spray_mesh: _spray_mesh = _make_spray()
 	_mat = ShaderMaterial.new(); _mat.shader = load(get_script().resource_path.get_base_dir() + "/hoof_spray.gdshader")
 	_spray = MeshInstance3D.new(); _spray.mesh = _spray_mesh; _spray.material_override = _mat; _spray.custom_aabb = AABB(Vector3(-2, -.1, -9), Vector3(4, 3, 10)); _spray.visibility_range_end = 45.0
@@ -52,7 +55,7 @@ func setup(e: Object, num: int, field := 18) -> void:
 
 ## rec 為 RaceRecording，i 為馬的索引。提供里程與未來事件。
 func bind(rec: Object, i: int) -> void:
-	_rec = rec; _i = i; _hurdles.clear(); _t = -1.0; visual.sweat = PaddockManner.nerves(rec.setup.entries[i], rec.setup.crowd) * .85      # 怕吵的馬賽前就流汗
+	_rec = rec; _i = i; surface = rec.setup.course.surface; _hurdles.clear(); _t = -1.0; visual.sweat = PaddockManner.nerves(rec.setup.entries[i], rec.setup.crowd) * .85      # 怕吵的馬賽前就流汗
 	for e in rec.events:
 		if e.type == "jump_over" and e.a == i and e.b >= 0: 
 			var x: float = e.t      # 倒地的馬還會往前滑，以真正越過的時刻與位置為準
@@ -69,9 +72,16 @@ static func bank(c: Object, rem: float, speed: float, feel := 1.0) -> float:
 	return tanh(speed * speed * k / (c.radius * 9.8) * 2.6 * feel) * c.dir
 static func smootherstep(a: float, b: float, x: float) -> float: var t := clampf((x - a) / (b - a), 0.0, 1.0); return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
+## 場地、濕度或積雪改變時才更新顏色
+func _soil_colour() -> void:
+	var key := Vector3(surface, snappedf(wetness, .05), snappedf(snow, .05))
+	if key == _soil: return
+	_soil = key; var c := (Color(.105, .068, .036) if surface == 0 else Color(.235, .165, .100)) * lerpf(1.0, .52, wetness)
+	visual.set_mud(c.lerp(Color(.60, .64, .70), snow * .75), wetness * (1.0 - snow), _mess); _mat.set_shader_parameter("soil", Vector3(c.r, c.g, c.b)); _mat.set_shader_parameter("grass", 1.0 - float(surface))
+
 ## m 為 HorseMotion.Sample，t 為比賽時間（請直接傳 t，不要加偏移）
 func apply(m: Object, t: float) -> void:
-	var v := visual; var G := HorseVisual.Gait; var dt := t - _t; var cut := _t < 0.0 or dt < -0.001 or dt > 0.6; _t = t
+	_soil_colour(); var v := visual; var G := HorseVisual.Gait; var dt := t - _t; var cut := _t < 0.0 or dt < -0.001 or dt > 0.6; _t = t
 	var s: float = _rec.sample(_rec.s, _i, t) if _rec else _s + m.speed * maxf(dt, 0.0); var ds := 0.0 if cut else maxf(s - _s, 0.0); _s = s
 	if cut: dt = 0.0
 	v.speed = m.speed; v.lead = HorseVisual.Lead.LEFT if m.lead > 0.0 else HorseVisual.Lead.RIGHT
@@ -99,23 +109,23 @@ func apply(m: Object, t: float) -> void:
 	v.refresh(maxf(dt, 0.0))
 	var on: bool = spray > 0.0 and m.speed > 5.0 and v.gait in [G.GALLOP, G.CANTER, G.STUMBLE, G.START, G.JUMP]; _spray.visible = on
 	if on:
-		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.35, 1.0, maxf(wetness, snow)) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
+		for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", m.speed], ["stride", v.stride_length], ["right_lead", float(v.lead)], ["amount", spray * lerpf(.62, 1.0, maxf(wetness, snow)) * clampf(m.speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 
 ## 不經比賽錄製的移動（賽前進場、賽後）。moved 為這段路已走的公尺數，步伐由它決定，不會滑步。
 func stroll(gait: int, moved: float, speed: float, dt: float, cut := false) -> void:
-	var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)
+	_soil_colour(); var v := visual; v.gait = gait as HorseVisual.Gait; v.speed = speed; v.stride_length = 6.0; _phase = moved / HorseVisual.stride_of(v.gait, 6.0)
 	if gait != HorseVisual.Gait.STAND: v.stride_phase = fposmod(_phase, 1.0)
 	if cut: v.reset(); jockey.visible = not v.bare
 	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = false
 ## 不經比賽錄製的奔跑（訓練短片）。from_gate 為真時 moved 從閘門起算，前 19 公尺用出閘動作
 func gallop(moved: float, speed: float, dt: float, cut := false, from_gate := false) -> void:
-	var v := visual; var G := HorseVisual.Gait; var L := HorseVisual.START_LENGTH; var own := 6.0 if from_gate else 7.0; v.speed = speed; v.stride_length = own; v.start_distance = moved if from_gate else 1000.0
+	_soil_colour(); var v := visual; var G := HorseVisual.Gait; var L := HorseVisual.START_LENGTH; var own := 6.0 if from_gate else 7.0; v.speed = speed; v.stride_length = own; v.start_distance = moved if from_gate else 1000.0
 	if from_gate and moved < L: v.gait = G.START if moved > .01 else G.STAND; _phase = HorseVisual.start_phase(moved)
 	else: v.gait = G.GALLOP; _phase = HorseVisual.start_phase(L) + (moved - L) / own if from_gate else moved / own
 	v.stride_phase = fposmod(_phase, 1.0)
 	if cut: v.reset(); jockey.visible = not v.bare
 	v.rotation.y = 0.0; v.refresh(maxf(dt, 0.0)); _t = -1.0; _spray.visible = spray > 0.0 and speed > 4.0
-	for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", speed], ["stride", own], ["right_lead", float(v.lead)], ["amount", spray * .6 * clampf(speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
+	for q in [["stride_count", fposmod(_phase, 512.0)], ["speed", speed], ["stride", own], ["right_lead", float(v.lead)], ["amount", spray * .75 * clampf(speed / 14.0, 0.0, 1.0)], ["wet", wetness], ["snow", snow]]: _mat.set_shader_parameter(q[0], q[1])
 var _jump_stride := 7.1
 var _side_prev := -1.0
 func _approach(s: float, t: float, own: float) -> void:
@@ -140,7 +150,7 @@ func _fallen(gt: float) -> void:
 
 static func _make_spray() -> ArrayMesh:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var r := RandomNumberGenerator.new(); r.seed = 9
-	for i in 80:
+	for i in 116:
 		var p := Vector3(r.randf(), r.randf(), r.randf()); var k := Vector2(i % 4, r.randf())
 		for u in [Vector2(0,0), Vector2(1,0), Vector2(1,1), Vector2(0,0), Vector2(1,1), Vector2(0,1)]: st.set_uv(u); st.set_uv2(k); st.add_vertex(p)
 	return st.commit()

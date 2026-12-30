@@ -221,6 +221,9 @@ t.finish()                                               # 還原馬具與姿勢
 - `RaceHorse.setup()` 會依馬名決定騎師長相。若要讓同一位騎師在不同馬上長相一致，請在 setup 後呼叫 `visual.set_face(hash(騎師名), 性別)`，性別 0 男、1 女、-1 由種子決定；`RaceEntry` 若有 `jockey` 物件且含 `name`，會自動使用該名字。
 - `visual.goggles`：平時推到帽上露出臉，濕地或雪地比賽才戴上。`visual.smile` 為 0 到 1，勝利慶祝與賽後會張嘴笑。
 - 臉、頸與頭髮不沾泥，臉也不接收投影。
+- 泥漬由 `horse/mud.png`（`tools/make_mud.py` 產生）與 `horse/mud.gdshaderinc` 畫出，馬與騎師共用。`dirt` 是門檻：增加時泥塊一塊一塊冒出來。腿、胸前與腹部較多，騎師正面比背面多，小腿另有一層薄泥。
+- 泥與蹄後揚土的顏色由 `RaceHorse` 依 `surface`（`bind()` 後取自賽場）、`wetness` 與 `snow` 自動設定。沒有 `bind()` 的馬要自己設 `surface`。不用 `RaceHorse` 時呼叫 `HorseVisual.set_mud()`。
+- 蹄後揚起四種東西：土塊、草葉（草地）、塵團（乾燥的沙地最多）、水滴（濕地）。
 
 ## 跑分怎麼看
 
@@ -263,6 +266,8 @@ course.set_crowd(r.crowd, 圍場密度)          # 0 到 1；圍場省略時與�
 course.set_mood(CrowdVisual.Mood.CHEER)      # CALM 平靜 EXPECT 期待 TENSE 緊張 CHEER 歡呼 STUNNED 錯愕 GASP 驚呼
 course.set_banners([{number = 7, name = "馬名", count = 9, a = h.silk_a, b = h.silk_b}])   # fan_banners；count 為手搖旗數
 ```
+
+看台是真正的階梯與座椅，觀眾坐在椅子上，激動時站起來。圖卡 `crowd_a/b.png` 上半是站姿、下半是坐姿，各有放鬆、舉手、拍照、驚訝四種手勢；平靜時約兩成的人轉頭聊天。
 
 - 路人共 12 種（青年、上班族、學生、中年、老先生老太太、男女童、高個、壯碩），各兩款髮型與配件，身高 0.9 到 1.97 m；服裝、髮色、膚色、眼鏡、鬍子再各自隨機。比例在 `CrowdVisual.SHARE`，造型在 `tools/build_crowd.py`（改完重跑，會一併重烘模型與遠景圖卡）。
 - 欄邊與圍場前三排在 55 m 內用模型（每人約 850 面），其餘用圖卡（2 面）。圖卡由同一批模型烘出，切換時長相不變。

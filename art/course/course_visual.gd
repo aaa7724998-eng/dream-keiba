@@ -201,6 +201,7 @@ func _poles(distance: float) -> void:
 func _stands() -> void:
 	var z0 := _w + 34.0; var a := _stand_a(); var b := _stand_b(); var main_end := b + (a - b) * 0.64
 	_block(-main_end, -b, z0, true); _block(-a, -main_end - 12.0, z0 + 3.0, false)
+const ROW := .92                 ## 看台每排的斜距
 ## 沿直線擠出看台剖面。x 為世界座標，z0 為前緣離內欄的距離
 func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
 	var m := MeshKit.new(); var W: Color = scenery.t.wall; var D := Color(.34,.35,.36); var C := Color(.40,.41,.41); var G := Color(1,1,1)
@@ -209,12 +210,12 @@ func _block(x0: float, x1: float, z0: float, tall: bool) -> void:
 		var len := p.distance_to(q)
 		m.quad(P.call(x0, p.x, p.y), P.call(x1, p.x, p.y), P.call(x1, q.x, q.y), P.call(x0, q.x, q.y), col, kind, [Vector2(x0, u), Vector2(x1, u), Vector2(x1, u + len), Vector2(x0, u + len)])
 	var V := func(x: float, y: float) -> Vector2: return Vector2(x, y)
-	strip.call(V.call(0, 0), V.call(0, 1.5), W); strip.call(V.call(0, 1.5), V.call(21, 10.6), C, 1)
+	strip.call(V.call(0, 0), V.call(0, 1.5), W); _steps(m, x0, x1, z0, V.call(0, 1.5), V.call(21, 10.6), C)
 	var top := 0.0; var back := 0.0
 	if tall:
 		back = 40.0; top = 33.0
 		strip.call(V.call(21, 10.6), V.call(21, 14.0), G * Color(.8,.8,.8), 2); strip.call(V.call(15, 14.0), V.call(21, 14.0), D * .55)
-		strip.call(V.call(15, 14.0), V.call(14.6, 15.4), W); strip.call(V.call(14.6, 15.4), V.call(33, 26.2), C, 1); strip.call(V.call(33, 26.2), V.call(33, 32.4), G, 2)
+		strip.call(V.call(15, 14.0), V.call(14.6, 15.4), W); _steps(m, x0, x1, z0, V.call(14.6, 15.4), V.call(33, 26.2), C); strip.call(V.call(33, 26.2), V.call(33, 32.4), G, 2)
 	else:
 		back = 27.0; top = 17.5
 		strip.call(V.call(21, 10.6), V.call(21, 17.0), G, 2)
@@ -295,14 +296,26 @@ func _weather_nodes() -> void:
 		else: _splash = n
 
 # ---------- 觀眾 ----------
+## 看台的階梯與整排座椅，每 11 m 留一條走道。p、q = 剖面的下端與上端 (深度, 高度)
+func _steps(m: MeshKit, x0: float, x1: float, z0: float, p: Vector2, q: Vector2, col: Color) -> void:
+	var rows := int(p.distance_to(q) / ROW); var d := (q - p) / rows; var bays := []; var b := floorf(x0 / 11.0) * 11.0
+	while b < x1:
+		var l := maxf(b + 1.43, x0); var h := minf(b + 11.0, x1); if h - l > .5: bays.append([l, h])
+		b += 11.0
+	var strip := func(l: float, h: float, a: Vector2, c: Vector2, tint: Color, kind: int, v0: float, v1: float) -> void:
+		m.quad(Vector3(l, a.y, (z0 + a.x) * _dir), Vector3(h, a.y, (z0 + a.x) * _dir), Vector3(h, c.y, (z0 + c.x) * _dir), Vector3(l, c.y, (z0 + c.x) * _dir), tint, kind, [Vector2(l, v0), Vector2(h, v0), Vector2(h, v1), Vector2(l, v1)])
+	for j in rows:
+		var o := p + d * j; var e := Vector2(o.x + d.x, o.y); strip.call(x0, x1, o, e, col, 0, 0.0, 0.0); strip.call(x0, x1, e, o + d, col * .72, 0, 0.0, 0.0)
+		for s: Array in bays:      # 椅面與椅背
+			var f := o + Vector2(d.x * .50, .44); var g := o + Vector2(d.x * .93, .42); strip.call(s[0], s[1], f, g, Color.WHITE, 1, j + .0, j + .45); strip.call(s[0], s[1], g, g + Vector2(.06, .40), Color.WHITE, 1, j + .5, j + .99)
 func _seats(x0: float, x1: float, z0: float, p: Vector2, q: Vector2, tier: int) -> void:
-	var rows := int(p.distance_to(q) / .92); var n := maxi(1, int(round((x1 - x0) / 22.0))); var r := RandomNumberGenerator.new(); r.seed = int(x0) + tier * 91
+	var rows := int(p.distance_to(q) / ROW); var step := (q - p) / rows; var n := maxi(1, int(round((x1 - x0) / 22.0))); var r := RandomNumberGenerator.new(); r.seed = int(x0) + tier * 91
 	for k in n:
 		var a := lerpf(x0, x1, float(k) / n); var b := lerpf(x0, x1, float(k + 1) / n); var spots := []; var key := "%s_%d_%d_%d" % [course.name, x0, tier, k]; var heat := _heat((a + b) * .5) * (1.0 if tier == 0 else .82)
 		if crowd.reuse(key, heat): continue
 		for i in int((b - a) / .55):
 			var x := a + (i + .5) * .55; if fposmod(x / 11.0, 1.0) < .13: continue
-			for j in rows: var u := (j + .62) / (p.distance_to(q) / .92); spots.append([Vector3(x, lerpf(p.y, q.y, u), (z0 + lerpf(p.x, q.x, u)) * _dir), clampf(r.randf() * .86 + .14 * absf(float(j) / rows - .35) + .10 * sin(x * .9 + j * .5), 0.0, 1.0)])
+			for j in rows: spots.append([Vector3(x, p.y + step.y * j, (z0 + p.x + step.x * (j + .42)) * _dir), clampf(r.randf() * .86 + .14 * absf(float(j) / rows - .35) + .10 * sin(x * .9 + j * .5), 0.0, 1.0)])
 		crowd.add_group(spots, true, true, heat, false, key)
 ## 越靠近終點越熱門
 func _heat(x: float) -> float: return 1.25 - .60 * smoothstep(20.0, 260.0, absf(x + 20.0))

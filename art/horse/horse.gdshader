@@ -12,10 +12,9 @@ uniform int socks = 0;             // 位元：左前 右前 左後 右後
 uniform int face_mark = 0;         // 0 無 1 流星 2 白鼻樑 3 星
 uniform float gloss = 0.5;
 uniform vec3 iris : source_color = vec3(0.17, 0.075, 0.03);
-uniform float dirt : hint_range(0, 1) = 0.0;
+#include "mud.gdshaderinc"
 uniform float sweat : hint_range(0, 1) = 0.0;   // 疲勞出汗：毛色變深、發亮，鞍邊與腿間起白沫
 uniform float breath = 0.0;                      // 吸氣量 0 到 1，胸腹與鼻孔起伏
-uniform vec3 dirt_color : source_color = vec3(0.30, 0.22, 0.14);
 uniform int number = 1;
 uniform sampler2D number_tex : source_color, filter_linear_mipmap, repeat_disable;
 const vec3 LIGHT_GLINT = vec3(0.9, 0.92, 0.95);
@@ -35,11 +34,6 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
 float noise(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-float splat(vec2 p) {
-	// 濺點：每格一滴，大小不一
-	vec2 i = floor(p); vec2 o = vec2(hash(i), hash(i + 7.3)) * 0.5 + 0.25; float r = 0.12 + 0.30 * hash(i + 3.1);
-	return 1.0 - smoothstep(r * 0.75, r, length(fract(p) - o));
 }
 void fragment() {
 	vec3 c = coat; float r = 0.55; float s = 0.35; float ao = COLOR.a;
@@ -102,11 +96,17 @@ void fragment() {
 	else if (part == 8) { c = vec3(0.50, 0.50, 0.52); r = 0.25; s = 0.9; }
 	else { c = vec3(0.012, 0.009, 0.009); r = 0.8; }
 	if (part != 3 && dirt > 0.0) {
-		vec2 q = part == 4 ? UV * vec2(0.6, 1.2) : UV; float low = clamp(1.3 - UV.y * 0.6, 0.0, 1.0); if (part == 4) low = 0.5;
-		float film = dirt * low * low * (0.35 + 0.65 * noise(q * 14.0));
-		float spots = step(hash(floor(q * 26.0) + 1.7), dirt * (0.25 + 0.5 * low)) * splat(q * 26.0);
-		spots = max(spots, step(hash(floor(q * 60.0) + 5.1), dirt * 0.4) * splat(q * 60.0) * 0.8);
-		float k = clamp(film + (part == 2 ? 0.0 : spots * 0.85), 0.0, 0.92); c = mix(c, dirt_color, k); r = mix(r, 0.95, k);
+		float k = 0.0; vec4 m = vec4(0.0);
+		if (part == 0) {      // 依靜止姿勢的朝向取投影，胸前與臀後才不會拉成長條
+			vec3 P = vec3(UV2.x, UV.y, UV.x); vec3 n = abs(normalize(cross(dFdx(P), dFdy(P)) + vec3(1e-9))); float y = P.y; float z = P.z;
+			float legs = smoothstep(1.02, 0.55, y); float chest = smoothstep(0.30, 0.62, z) * smoothstep(1.75, 1.25, y); float belly = smoothstep(1.22, 0.98, y); float face = smoothstep(1.05, 1.35, z) * smoothstep(1.3, 1.5, y);
+			float a = dirt * clamp(0.26 + 0.60 * max(max(legs, chest), belly * 0.8) + 0.10 * face, 0.0, 1.0); vec2 side = vec2(z, y) + (P.x > 0.0 ? vec2(0.0) : vec2(0.43, 0.27));
+			m = mud(side, a * smoothstep(0.22, 0.48, n.x)); vec4 f = mud(P.xy + vec2(0.7, 0.1), a * smoothstep(0.42, 0.66, n.z)); m = f.a > m.a ? f : m;
+			k = mud_film(side, dirt * (0.80 * smoothstep(0.62, 0.10, y) + 0.34 * belly * (1.0 - legs))) * 0.78;
+		} else if (part == 2) k = mud_film(UV * 0.3, dirt * 0.25) * 0.5;
+		else if (part == 4) { m = mud(UV * vec2(0.52, 0.42) + 0.2, dirt * (0.42 + 0.30 * UV.x)); k = mud_film(UV * 0.5, dirt * 0.42 * smoothstep(0.55, 0.0, min(UV.y, 1.0 - UV.y) * 2.0)) * 0.55; }
+		else k = mud_film(UV, dirt * 0.30) * 0.45;
+		vec3 under_c = c; c = mix(c, on_dark(soil * 1.12, under_c), k); c = mix(c, on_dark(m.rgb, under_c), m.a * 0.96); r = mix(r, mix(0.95, 0.35, soil_wet), max(k, m.a));
 	}
 	ALBEDO = c * mix(0.62, 1.0, smoothstep(0.1, 0.9, ao)); ROUGHNESS = 1.0; v_ao = ao; v_gloss = part == 0 ? (1.0 - r) * 0.9 : (part == 2 ? 0.25 : (part == 8 ? 1.0 : (part >= 5 && part <= 6 ? 0.45 : 0.0)));
 	if (part == 3) EMISSION = LIGHT_GLINT * smoothstep(0.115, 0.07, length((UV - vec2(0.16, 0.24)) * vec2(1.0, 1.3)));

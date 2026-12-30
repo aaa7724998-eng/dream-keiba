@@ -154,18 +154,27 @@ def person(q, hi):
 
 # ---------- 姿勢：與 crowd_body.gdshader 的 pose_arm() 相同 ----------
 POSES = {'idle': (.06, .07, -.22, 0.), 'cheer': (-2.80, -.24, -.30, 0.), 'phone': (-.90, .02, -1.45, .115), 'shock': (-.72, .02, -2.38, .10)}      # 肩前後、肩外張、肘、往內
+SIT = {'idle': ((-.26, .10, -1.02, .06), (-.20, .16, -1.22, .22))}      # 坐著時不同的手勢：手放膝上、雙手交握；其他沿用 POSES
+def seat_y(j): return max(.53, j['knee'] + .05)      # 坐著時髖部的高度：椅面 0.44 m，個子小的腳會懸空
 def rx(a): s, c = np.sin(a), np.cos(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 def rz(a): s, c = np.sin(a), np.cos(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-def posed(g, j, pose, var):
-    V, N = g['V'].copy(), g['N'].copy(); part = np.round(g['col'][:, 0] * 25.5).astype(int); vr = np.round(g['col'][:, 1] * 4).astype(int); limb = g['uv2'][:, 0]; t = g['uv2'][:, 1]; a, o, e, i = POSES[pose]; sx, sy, sz = j['sh']; u = j['h'] / 1.70
+def posed(g, j, pose, var, sit=False):
+    V, N = g['V'].copy(), g['N'].copy(); part = np.round(g['col'][:, 0] * 25.5).astype(int); vr = np.round(g['col'][:, 1] * 4).astype(int); limb = g['uv2'][:, 0]; t = g['uv2'][:, 1]; a, o, e, i = SIT[pose][var] if sit and pose in SIT else POSES[pose]; sx, sy, sz = j['sh']; u = j['h'] / 1.70
     for s in (1, -1):
         k = (limb == 1) & (np.sign(V[:, 0]) == s); w = np.clip((t[k] - .42) / .16, 0, 1); w = w * w * (3 - 2 * w); c = np.array([sx * s, j['elbow'], sz]); v = V[k] - c; n = N[k]; ca, sa = np.cos(e * w), np.sin(e * w); R = lambda q: np.stack([q[:, 0], ca * q[:, 1] - sa * q[:, 2], sa * q[:, 1] + ca * q[:, 2]], 1)
         v = R(v) + c; n = R(n); c = np.array([sx * s, sy, sz]); m = rz(o * s) @ rx(a); V[k] = (v - c) @ m.T + c; N[k] = n @ m.T; V[k, 0] -= s * i * t[k] * u
-    show = ((vr == 0) | (vr == var + 1)) & (part != 10) & (part != 11) & ((part != 9) | (pose == 'phone')); F = g['F'][show[g['F']].all(1)]; return V, N, F, part
-CELL = (48, 96); SS = 3; COLS = 42; WORLD = (1.2, 2.4)
+    if sit:      # 大腿往前、小腿垂下，裙子跟著大腿轉折，整個人降到椅面高度
+        hy, hz, kn = j['hip'][1], .004, j['knee']; tuck = (1.42, 1.62)[var]
+        k = ((limb == 2) | (limb == 3) | (part == 13)) & (V[:, 1] < hy + .06); y0 = V[k, 1]; w = lambda a, b: (lambda q: q * q * (3 - 2 * q))(np.clip((a - y0) / (a - b), 0, 1))
+        def turn(v, n, ang, y): ca, sa = np.cos(ang), np.sin(ang); c = np.array([0, y, hz]); R = lambda q: np.stack([q[:, 0], ca * q[:, 1] - sa * q[:, 2], sa * q[:, 1] + ca * q[:, 2]], 1); return R(v - c) + c, R(n)
+        r = (limb == 3) | (part == 13) & (V[:, 1] < hy); f = np.clip((hy + .06 - V[r, 1]) / .22, 0, 1); V[r, 2] = hz + (V[r, 2] - hz) * (1 - .52 * f); V[r, 0] *= 1 - .20 * f      # 裙子坐下時壓扁
+        v, n = turn(V[k], N[k], tuck * w(kn + .05, kn - .05), kn); v, n = turn(v, n, -1.42 * w(hy + .06, hy - .06), hy); V[k] = v; N[k] = n; V[:, 1] -= hy - seat_y(j); V[:, 2] -= .20
+    show = ((vr == 0) | (vr == var + 1)) & (part != 10) & (part != 11) & ((limb != 4) | (not sit)) & ((part != 9) | (pose == 'phone')); F = g['F'][show[g['F']].all(1)]; return V, N, F, part
+CELL = (48, 96); LOWCELL = 72; SS = 3; COLS = 42; WORLD = (1.2, 2.4)      # 站姿 48 x 96 像素，坐姿 48 x 72（高 1.8 m）
 def cell(args):
-    ti, var, pose, view = args; g, j = LOW[ti]; q = T[ti]; V, N, F, part = posed(g, j, pose, var); a = (0, 60, 120, 180)[view] * np.pi / 180; R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]); V = V @ R.T; N = N @ R.T
-    W, Hh = CELL[0] * SS, CELL[1] * SS; px = (V[:, 0] / WORLD[0] + .5) * W; py = (1 - V[:, 1] / WORLD[1]) * Hh; Zb = np.full((Hh, W), -9.); out = np.zeros((Hh, W, 8))
+    ti, var, pose, view, sit = args; tall = LOWCELL if sit else CELL[1]; g, j = LOW[ti]; q = T[ti]; V, N, F, part = posed(g, j, pose, var, sit); a = (0, 60, 120, 180)[view] * np.pi / 180; R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]); V = V @ R.T; N = N @ R.T
+    if sit: V = V @ rx(.24).T + [0, .06, 0]; N = N @ rx(.24).T      # 略微俯看，正面才看得出大腿
+    W, Hh = CELL[0] * SS, tall * SS; px = (V[:, 0] / WORLD[0] + .5) * W; py = (1 - V[:, 1] / (tall / 40)) * Hh; Zb = np.full((Hh, W), -9.); out = np.zeros((Hh, W, 8))
     for f in F:
         x, y = px[f], py[f]; d = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])
         if abs(d) < 1e-6: continue
@@ -189,7 +198,7 @@ def cell(args):
         lit = np.clip(n @ np.array([.30, .62, .72]) * .5 + .5, 0, 1); sh = (.70 + .30 * np.clip((lit - .50) / .12, 0, 1)) * (.75 + .25 * ao) * (1.12 if pt == 5 else 1.); r = out[y0:y1 + 1, x0:x1 + 1]; r[ok] = np.concatenate([w[:, :3], np.ones((len(w), 1)), w[:, 3:5], np.clip(sh * .85, 0, 1)[:, None], w[:, 5:6]], 1)
     # 外緣一圈深色，遠看輪廓才清楚
     cov = out[..., 3] > 0; e = cov & ~(np.roll(cov, 1, 0) & np.roll(cov, -1, 0) & np.roll(cov, 1, 1) & np.roll(cov, -1, 1)); out[e, 6] *= .55
-    return out.reshape(CELL[1], SS, CELL[0], SS, 8).mean((1, 3))
+    return out.reshape(tall, SS, CELL[0], SS, 8).mean((1, 3))
 def paint_top(w, uv, ti, var):
     x = np.abs(uv[:, 0]); y = uv[:, 1]
     if ti == 2: v = x < .02 + .13 * np.clip((y - .42) / .6, 0, 1); w[v] = 0; w[v, 5] = 1; k = v & (x < .035); w[k] = 0; w[k, 4] = 1
@@ -206,11 +215,11 @@ if __name__ == '__main__':
     from multiprocessing import Pool; from PIL import Image
     HI = [person(q, True) for q in T]; glb(OUT + 'crowd.glb', [('H%d' % i, x[0]) for i, x in enumerate(HI)] + [('L%d' % i, x[0]) for i, x in enumerate(LOW)])
     arr = lambda n, f: 'const vec4 %s[%d] = { %s };\n' % (n, len(T), ', '.join('vec4(%s)' % ', '.join('%.4f' % v for v in f(q, j)) for q, (_, j) in zip(T, LOW)))
-    open(OUT + 'crowd_types.gdshaderinc', 'w').write('// 由 tools/build_crowd.py 產生，請勿手改\n' + arr('ARM', lambda q, j: (*j['sh'], j['elbow'])) + arr('LEG', lambda q, j: (j['hip'][0], j['hip'][1], j['knee'], j['eye'])) + arr('WEAR', lambda q, j: (q['slv'], q['pan'], j['h'], j['hd'])))
-    jobs = [(t, v, p, w) for t in range(len(T)) for v in (0, 1) for p in POSES for w in range(4)]
+    open(OUT + 'crowd_types.gdshaderinc', 'w').write('// 由 tools/build_crowd.py 產生，請勿手改\n' + arr('ARM', lambda q, j: (*j['sh'], j['elbow'])) + arr('LEG', lambda q, j: (j['hip'][0], j['hip'][1], j['knee'], j['eye'])) + arr('WEAR', lambda q, j: (q['slv'], q['pan'], j['h'], j['hd'])) + 'const float SEAT[%d] = { %s };\n' % (len(T), ', '.join('%.4f' % (j['hip'][1] - seat_y(j)) for _, j in LOW)))
+    jobs = [(t, v, p, w, s) for s in (False, True) for t in range(len(T)) for v in (0, 1) for p in POSES for w in range(4)]
     with Pool() as pool: C = pool.map(cell, jobs, 8)
-    rows = -(-len(C) // COLS); im = np.zeros((rows * CELL[1], COLS * CELL[0], 8))
-    for i, c in enumerate(C): y, x = divmod(i, COLS); im[y * CELL[1]:(y + 1) * CELL[1], x * CELL[0]:(x + 1) * CELL[0]] = c
+    half = len(C) // 2; rows = -(-half // COLS); im = np.zeros((rows * (CELL[1] + LOWCELL), COLS * CELL[0], 8))      # 上半站姿、下半坐姿
+    for i, c in enumerate(C): y, x = divmod(i % half, COLS); y = y * CELL[1] if i < half else rows * CELL[1] + y * LOWCELL; im[y:y + len(c), x * CELL[0]:(x + 1) * CELL[0]] = c
     im = (np.clip(im, 0, 1) * 255 + .5).astype('u1'); Image.fromarray(im[..., :4], 'RGBA').save(OUT + 'crowd_a.png'); Image.fromarray(im[..., 4:], 'RGBA').save(OUT + 'crowd_b.png')
     for i, q in enumerate(T): print(q['n'], '近', len(HI[i][0]['F']), '群', len(LOW[i][0]['F']))
     print('圖卡', im.shape)
