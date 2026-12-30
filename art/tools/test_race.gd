@@ -245,6 +245,9 @@ func _sky() -> void:
 		for w in [W.CLEAR, W.FOG, W.WIND, W.SNOW, W.HEAVY_RAIN]:
 			for mps in [0.0, 9.0, -9.0]:
 				v.set_weather(w, 1.0, .3); v.set_wind(mps); v.update(.1, cam, 200.0); ok = ok and (mps == 0.0 or signf(v.wind.x) == signf(mps)) and v._mist.visible == (w == W.FOG) and (not v._leaves.visible or w not in [W.SNOW, W.HEAVY_RAIN])
+		var hz := HorseVisual.new(); v.add_child(hz); hz.refresh(0.0); var same := true
+		for w in [W.FOG, W.SNOW, W.CLEAR]: v.set_weather(w); hz.refresh(0.0); for m in [hz.horse_mat, hz.jockey_mat]: same = same and is_equal_approx(m.get_shader_parameter("fog_d"), v.env.fog_density) and absf((m.get_shader_parameter("fog_col") as Vector3).x - v.env.fog_light_color.srgb_to_linear().r) < .001
+		check(same, "%s 馬與騎師的霧和環境一致" % c.name); hz.free()
 		v.set_weather(W.CLEAR); v.set_wind(0.0); var calm := v.wind.length(); v.set_weather(W.WIND); var windy := v.wind.length(); check(ok and calm < .12 and windy > calm * 3.0, "%s 風向同錄製，平時 %.1f m/s、強風天 %.1f m/s，霧團與落葉只在該出現時出現" % [c.name, calm * 10.0, windy * 10.0])
 		var fl := v.flag_spots; var near := INF; var lat := INF
 		for p in fl:
