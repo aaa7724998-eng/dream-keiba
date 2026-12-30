@@ -615,7 +615,7 @@ func home() -> void:
 	var power := 100.0 - h.fatigue
 	Widgets.ring(g, "體力", power, "%d" % roundi(power), GREEN if h.fatigue < 40.0 else (GOLD if h.fatigue < 65.0 else RED), "充足" if h.fatigue < 40.0 else ("普通" if h.fatigue < 65.0 else "疲勞"))
 	Widgets.ring(g, "心情", h.mood, "%d" % roundi(h.mood), GREEN if h.mood > 50.0 else (GOLD if h.mood > 30.0 else RED), "愉快" if h.mood > 50.0 else ("普通" if h.mood > 30.0 else "低落"))
-	Widgets.ring(g, "狀態", 50.0 + h.form() * 50.0, h.form_name(), GREEN if h.form() > 0.15 else (GOLD if h.form() > -0.3 else RED), "%d kg %s" % [h.weight + roundi(h.fat), "剛好" if absf(h.fat) < 5.0 else ("太重" if h.fat > 0.0 else "太輕")])
+	Widgets.ring(g, "狀態", 50.0 + h.form() * 50.0, h.form_name(), GREEN if h.form() > 0.15 else (GOLD if h.form() > -0.3 else RED), h.form_why())
 	var note := _tip()
 	if note != "":
 		var goal := _card(body)
@@ -646,8 +646,8 @@ func _tip() -> String:
 	var h := s.horse
 	if h.hurt > 0:
 		return ""
-	if h.age < 3:
-		return "還是 2 歲的幼駒，先打好基礎，6 月開始可以跑 2 歲的比賽。"
+	if h.age < 3 and s.week < RaceCalendar.DEBUT:
+		return "2 歲馬 6 月才能出道，還有 %d 週。先把底子打好，出道前一週練輕的。" % (RaceCalendar.DEBUT - s.week)
 	if h.fatigue > 60.0:
 		return "牠很累，繼續練容易受傷，建議休息。"
 	if s.money < 100:
@@ -666,19 +666,36 @@ func train() -> void:
 	_page(0.3, home)
 	_text(body, "這週練什麼", 32, GOLD)
 	_teach("train")
+	_text(body, "現在　體力 %d　心情 %d　狀態 %s（%s）" % [roundi(100.0 - h.fatigue), roundi(h.mood), h.form_name(), h.form_why()], 23)
+	_text(body, "進步速度 %d%%。體力和心情越好，進步越快。" % roundi(Training.zest(h) * 100.0), 21, SOFT)
 	_choice(body, ["輕", "中", "強"], level, func(k): level = k; train())
+	_text(body, ["輕：邊恢復體力邊維持狀態，適合出賽前一週。", "中：體力幾乎不減，穩定進步。", "強：進步最多、狀態提升最快，但很耗體力和心情。"][level], 21, SOFT)
 	for k in Training.KINDS:
 		var q: Array = Training.KINDS[k]
 		var what := "、".join(q[2].keys().map(func(a): return Horse.LABELS[a]))
 		var t: String = "%s　%s" % [q[0], q[1]]
 		if k != "rest":
 			t = "%s　提升%s\n%s　受傷機會：%s" % [q[0], what, q[1], Training.risk_name(Training.risk(h, k, level, s.safe()))]
+		t += "\n" + _change(h, k)
 		var b := _button(body, t, _do_train.bind(k))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 23)
 		Widgets.badge(b, TRAIN_ICON[k][0], TRAIN_ICON[k][1])
 		if k != "rest" and Training.risk(h, k, level, s.safe()) >= 0.04:
 			b.add_theme_color_override("font_color", RED if Training.risk(h, k, level, s.safe()) >= 0.1 else GOLD)
+
+## 練完會變成什麼樣子：體力、心情、狀態
+func _change(h: Horse, kind: String) -> String:
+	var d := Training.change(h, kind, level)
+	var after := Horse.new()
+	for k in ["fatigue", "mood", "sharp", "fat", "idle"]:
+		after.set(k, h.get(k))
+	after.fatigue -= d.power
+	after.mood += d.mood
+	after.sharp += d.sharp
+	after.fat = h.fat + 3.5 if kind == "rest" else h.fat * 0.9 + Training.LEVELS[level][4]
+	var x := after.form() - h.form()
+	return "體力 %+d　心情 %+d　狀態 %s→ %s" % [roundi(d.power), roundi(d.mood), "↑ " if x > 0.04 else ("↓ " if x < -0.04 else ""), after.form_name()]
 
 func _do_train(kind: String) -> void:
 	var h := s.horse

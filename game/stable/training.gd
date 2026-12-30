@@ -1,6 +1,7 @@
 class_name Training
 extends RefCounted
-## 每週訓練。效果隨離上限的距離、心情、年齡改變；疲勞累積會提高受傷風險。
+## 每週訓練。效果隨離上限的距離、體力、心情、年齡改變；疲勞累積會提高受傷風險。
+## 三個數字的分工：體力越少進步越慢也越容易受傷；心情影響進步；狀態靠操練變銳利，賽前要收操讓體力回來。
 
 ## [名稱, 說明, {能力: 比重}, 疲勞]
 const KINDS := {
@@ -11,13 +12,16 @@ const KINDS := {
 	"gate": ["閘門", "練習出閘", {"gate": 1.1, "obedience": 0.4}, 8.0],
 	"pair": ["並走", "和別的馬並排跑", {"spirit": 0.8, "obedience": 0.6, "speed": 0.3}, 12.0],
 	"rest": ["休息", "放牧，恢復體力和心情", {}, 0.0]}
-## [名稱, 效果倍率, 疲勞倍率, 心情, 體重]
-const LEVELS := [["輕", 0.55, 0.5, 1.0, 0.0], ["中", 1.0, 1.0, -2.0, -1.5], ["強", 1.45, 1.75, -6.0, -4.0]]
-const RATE := 0.085
+## [名稱, 效果倍率, 疲勞倍率, 心情, 體重, 銳利]
+const LEVELS := [["輕", 0.5, 0.4, 2.0, 0.0, 8.0], ["中", 0.95, 1.0, -2.0, -1.0, 13.0], ["強", 1.7, 1.9, -6.0, -2.5, 27.0]]
+const REST := 35.0           ## 休息一週恢復的體力
+const DAILY := 14.0          ## 訓練週自然恢復的體力
+const DULL := 5.0            ## 每週自然變鈍
+const RATE := 0.081
 const AGE := {2: 0.8, 3: 1.0, 4: 0.95, 5: 0.7, 6: 0.3, 7: 0.1}
 ## 訓練時較容易看出的特性
 const SHOWS := {"speed": ["burst", "puller"], "stamina": ["grinder", "loafer"], "hill": ["dirt_tank", "mudder"], "corner": ["corner", "threader"],
-	"gate": ["rocket", "slow_start"], "pair": ["fighter", "timid", "loafer"]}
+	"gate": ["rocket", "slow_start", "runaway"], "pair": ["fighter", "timid", "loafer"]}
 
 ## safe：獸醫室降低受傷機會的倍率
 static func risk(h: Horse, kind: String, level: int, safe := 1.0) -> float:
@@ -29,16 +33,31 @@ static func risk(h: Horse, kind: String, level: int, safe := 1.0) -> float:
 static func risk_name(x: float) -> String:
 	return "幾乎沒有" if x < 0.01 else ("低" if x < 0.04 else ("中" if x < 0.10 else "高"))
 
+## 練完之後的變化，介面會先顯示出來
+static func change(h: Horse, kind: String, level: int) -> Dictionary:
+	if kind == "rest":
+		return {"power": minf(h.fatigue, REST), "mood": minf(100.0 - h.mood, 10.0), "sharp": -minf(h.sharp, 12.0)}
+	var lv: Array = LEVELS[level]
+	var same := h.same + 1 if h.last_kind == kind else 1
+	return {"power": h.fatigue - clampf(h.fatigue + KINDS[kind][3] * lv[2] - DAILY, 0.0, 100.0),
+		"mood": clampf(h.mood + lv[3] - (4.0 if same >= 3 else 0.0), 0.0, 100.0) - h.mood, "sharp": clampf(h.sharp + lv[5] - DULL, 0.0, 100.0) - h.sharp}
+
+## 體力與心情對進步的影響
+static func zest(h: Horse) -> float:
+	return lerpf(1.2, 0.45, clampf((h.fatigue - 15.0) / 60.0, 0.0, 1.0)) * lerpf(0.65, 1.25, h.mood / 100.0)
+
 ## 回傳 {title, gains: {能力: 增加量}, notes: [文字]}
 static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator, boost := 1.0, safe := 1.0) -> Dictionary:
 	var o := {"title": "", "gains": {}, "notes": []}
+	var d := change(h, kind, level)
 	h.same = h.same + 1 if h.last_kind == kind else 1
 	h.last_kind = kind
 	h.idle += 1
 	if kind == "rest":
 		o.title = "放牧休息"
-		h.fatigue = maxf(0.0, h.fatigue - 34.0)
-		h.mood = minf(100.0, h.mood + 9.0)
+		h.fatigue -= d.power
+		h.mood += d.mood
+		h.sharp += d.sharp
 		h.fat += 3.5
 		if h.fat > 8.0:
 			o.notes.append("休息太久，體重增加了。")
@@ -47,9 +66,8 @@ static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator
 	var lv: Array = LEVELS[level]
 	o.title = "%s訓練（%s）" % [k[0], lv[0]]
 	var great := rng.randf() < 0.05 + h.mood * 0.001
-	var mult: float = lv[1] * lerpf(0.75, 1.2, h.mood / 100.0) * AGE.get(h.age, 0.1) * (1.6 if great else 1.0) * boost
-	if h.fatigue > 65.0:
-		mult *= 0.6
+	var mult: float = lv[1] * zest(h) * AGE.get(h.age, 0.1) * (1.6 if great else 1.0) * boost
+	if h.fatigue > 60.0:
 		o.notes.append("太累了，效果打折。")
 	if great:
 		o.notes.append("動作特別好，效果大增！")
@@ -58,8 +76,9 @@ static func apply(h: Horse, kind: String, level: int, rng: RandomNumberGenerator
 		h.now[a] += g
 		o.gains[a] = g
 	var p := risk(h, kind, level, safe)
-	h.fatigue = clampf(h.fatigue + k[3] * lv[2] - 9.0, 0.0, 100.0)
-	h.mood = clampf(h.mood + lv[3] - (4.0 if h.same >= 3 else 0.0), 0.0, 100.0)
+	h.fatigue -= d.power
+	h.mood += d.mood
+	h.sharp += d.sharp
 	if h.same >= 3:
 		o.notes.append("連續三週以上做同樣的訓練，牠有點膩了。")
 	h.fat = h.fat * 0.9 + lv[4]
@@ -115,6 +134,7 @@ static func heal(h: Horse) -> Dictionary:
 	h.hurt -= 1
 	h.idle += 1
 	h.fatigue = maxf(0.0, h.fatigue - 25.0)
+	h.sharp = maxf(15.0, h.sharp - 7.0)
 	h.mood = move_toward(h.mood, 55.0, 4.0)
 	h.fat = minf(14.0, h.fat + 1.0)
 	return {"title": "休養中", "gains": {}, "notes": ["%s痊癒了，可以重新訓練。" % h.hurt_name if h.hurt == 0 else "還需要休養 %d 週。" % h.hurt]}

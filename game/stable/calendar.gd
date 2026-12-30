@@ -42,9 +42,9 @@ static func week(sd: int, year: int, w: int) -> Array:
 	rng.seed = hash([sd, year, w, "card"])
 	var at: Array = OPEN_AT[(w - 1) / 4] + ["大井"]
 	var low := [Cls.TWO, Cls.ONE, Cls.ONE, Cls.MAIDEN, Cls.MAIDEN]
-	for k in low.size() + (2 if w >= DEBUT else 0):
+	for k in low.size() + (4 if w >= DEBUT else 0):
 		var kid := k >= low.size()
-		var cls: int = low[k] if not kid else (Cls.MAIDEN if k == low.size() else Cls.ONE)
+		var cls: int = low[k] if not kid else (Cls.MAIDEN if k in [low.size(), low.size() + 3] else Cls.ONE)
 		# 同級的兩場排在不同賽場、一場草地一場泥地
 		var name: String = at[(rng.randi() + k) % at.size()]
 		var dirt := k % 2 == 1 or name == "大井"

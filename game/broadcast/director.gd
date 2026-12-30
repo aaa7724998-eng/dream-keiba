@@ -84,6 +84,11 @@ func _base(win: int) -> void:
 		_shot(t, minf(t + span, turn), kind, who, "mine" if who >= 0 and who == mine else "")
 		t += span
 		k += 1
+	for e in rec.events:      # 大逃時用遠景交代差距
+		if e.type == "runaway":
+			for from: float in [e.t + 0.2, e.t + 19.0, e.t + 40.0]:
+				if from + 5.0 < turn:
+					_shot(from, from + 6.0, "gap", -1, "gap")
 	_shot(turn, home + 1.2, "sweep", -1)
 	_home(home + 1.2, line, fog)
 	_shot(rec.times[win] + 2.6, live_end + 1.0, "close", win, "winner")

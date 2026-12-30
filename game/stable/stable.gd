@@ -60,11 +60,13 @@ var rng := RandomNumberGenerator.new()
 static func _blank_log() -> Dictionary:
 	return {"starts": 0, "wins": 0, "earned": 0, "spent": 0, "bet": 0, "back": 0}
 
+const START := 17          ## 新遊戲從 5 月開始，一個月後就是 2 歲馬出道的時候
 static func fresh(seed_value: int) -> Stable:
 	var s := Stable.new()
 	s.sd = seed_value
 	s.rng.seed = seed_value
 	s.year_log = _blank_log()
+	s.week = START
 	for k in RIVALS:
 		s.rivals.append({"name": HorseNames.NAMES[k], "seed": s.rng.randi(), "level": 37.0 + 34.0 * k / (RIVALS - 1)})
 	for k in range(RIVALS - 1, 0, -1):      # 名字和實力不要固定對應
@@ -192,9 +194,11 @@ func full() -> bool:
 
 func make_offers() -> void:
 	offers.clear()
-	# [價格, 現在的實力, 成長空間]
-	for q in [[200, 38.0, 26.0], [450, 41.0, 29.0], [800, 43.0, 33.0], [3000, 47.0, 37.0]]:
-		offers.append({"horse": Horse.create(rng, q[1], q[2]), "price": q[0]})
+	# [價格, 現在的實力, 成長空間, 年齡]。大多是 2 歲新馬，另有一匹馬上能出賽的 3 歲馬
+	for q in [[200, 37.0, 27.0, 2], [450, 42.0, 27.0, 3], [800, 41.0, 35.0, 2], [3000, 45.0, 39.0, 2]]:
+		var h := Horse.create(rng, q[1], q[2])
+		h.age = q[3]
+		offers.append({"horse": h, "price": q[0]})
 
 func buy(i: int) -> void:
 	horses.append(offers[i].horse)
@@ -642,8 +646,9 @@ func _series(h: Horse) -> void:
 func _after(rec: RaceRecording, i: int, place: int) -> void:
 	var h := horse
 	var hard := 1.0 - rec.sample(rec.reserve, i, rec.times[i] if rec.times[i] > 0.0 else rec.length())
-	h.fatigue = minf(100.0, h.fatigue + 26.0 + 12.0 * hard + rec.setup.distance * 0.003)
-	h.fat = h.fat * 0.9 - 5.0
+	h.fatigue = minf(100.0, h.fatigue + 20.0 + 12.0 * hard + rec.setup.distance * 0.003)
+	h.fat = h.fat * 0.9 - 4.0
+	h.sharp = maxf(0.0, h.sharp - 18.0)
 	h.idle = 0
 	h.last_kind = ""
 	h.same = 0

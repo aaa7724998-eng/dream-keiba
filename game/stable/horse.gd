@@ -22,6 +22,7 @@ var traits: Array[String] = []
 var known: Array[String] = []       ## 已發現的特性
 var fatigue := 0.0         ## 0 到 100
 var mood := 65.0           ## 0 到 100
+var sharp := 55.0          ## 仕上：0 鈍、100 銳利。操練會提高，休息與時間會降低
 var fat := 0.0             ## 比理想體重多幾公斤
 var weight := 480          ## 理想體重
 var hurt := 0              ## 還要休養幾週
@@ -41,7 +42,7 @@ var mated := 0             ## 最近一次配種的年份
 var mentors := {}          ## 同場過的傳說名馬 -> 次數
 var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
 
-const SAVED := ["name", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "fat", "weight",
+const SAVED := ["name", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "sharp", "fat", "weight",
 	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated", "mentors"]
 
 static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
@@ -71,7 +72,7 @@ static func foal(rng: RandomNumberGenerator, dad: Horse, mum: Horse, bonus: floa
 		if h.traits.size() < 3 and rng.randf() < 0.45 and not Traits.clashes(h.traits, t):
 			h.traits.append(t)
 	if h.traits.is_empty() or rng.randf() < 0.2:
-		var t: String = Traits.INFO.keys()[rng.randi() % Traits.INFO.size()]
+		var t: String = Traits.common()[rng.randi() % Traits.common().size()]
 		if not Traits.clashes(h.traits, t):
 			h.traits.append(t)
 	var like := dad if rng.randf() < 0.5 else mum
@@ -113,10 +114,16 @@ func entry() -> RaceEntry:
 
 ## 當日狀態 -1 到 1，不含比賽當天的運氣
 func form() -> float:
-	var x := (mood - 60.0) / 70.0 + 0.35 - maxf(0.0, fatigue - 20.0) / 50.0 - maxf(0.0, absf(fat) - 4.0) / 22.0
+	var x := (sharp - 50.0) / 55.0 + (mood - 60.0) / 120.0 - maxf(0.0, fatigue - 30.0) / 45.0 - maxf(0.0, absf(fat) - 7.0) / 25.0
 	if idle > 10:      # 太久沒出賽，比賽感覺生疏
 		x -= 0.15
 	return clampf(x, -1.0, 1.0)
+
+## 目前最拖累狀態的原因
+func form_why() -> String:
+	var o := [[(65.0 - sharp) / 55.0, "動作鈍"], [(50.0 - mood) / 120.0, "心情差"], [(fatigue - 32.0) / 45.0, "太累"], [(absf(fat) - 8.0) / 25.0, "太重" if fat > 0.0 else "太輕"]]
+	o.sort_custom(func(a, b): return a[0] > b[0])
+	return o[0][1] if o[0][0] > 0.05 else "調整到位"
 
 func form_name() -> String:
 	var x := form()

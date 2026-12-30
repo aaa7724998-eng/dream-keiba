@@ -107,6 +107,7 @@ static func _moments(rec: RaceRecording, i: int, f: Dictionary) -> Array:
 		if e.a == i:
 			match e.type:
 				"lead": text = "取得領先"
+				"runaway": text = "大逃，甩開馬群"; w = 7
 				"kick": text = "剩 %d 公尺開始衝刺" % snappedi(int(r.distance - e.s), 10)
 				"blocked": text = "被 %s 擋住，等不到出路" % b; w = 6
 				"cut_off": text = "%s 切進來，被迫收韁" % b; w = 6

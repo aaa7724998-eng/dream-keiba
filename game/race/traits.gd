@@ -16,11 +16,18 @@ const INFO := {
 	"star": ["大舞台巨星", "觀眾越多越賣力，小賽事提不起勁"],
 	"nervous": ["怕吵", "觀眾多時賽前就消耗體力"],
 	"slow_start": ["慢半拍", "偶爾出閘慢"],
+	"runaway": ["大逃", "跑法為逃時，會遠遠甩開馬群；撐不住就在直線腿軟"],
 }
+
+## 很少見的特性，不會隨機抽到
+const RARE := ["runaway"]
+
+static func common() -> Array:
+	return INFO.keys().filter(func(k): return not RARE.has(k))
 
 ## 性格相反、不會同時出現的組合
 const CLASH := [["rocket", "slow_start"], ["burst", "grinder"], ["fighter", "timid"], ["threader", "timid"],
-	["star", "nervous"], ["puller", "loafer"], ["mudder", "dirt_tank"]]
+	["star", "nervous"], ["puller", "loafer"], ["mudder", "dirt_tank"], ["runaway", "loafer"], ["runaway", "slow_start"]]
 
 static func clashes(have: Array, id: String) -> bool:
 	for p in CLASH:

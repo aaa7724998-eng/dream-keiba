@@ -103,8 +103,40 @@ func _events(d: Director) -> void:
 			"blocked":
 				if e.t > _home - 6.0 and (pos < 9 or e.a == mine):
 					_say(e.t + 0.3, 52 + my, 2, [["blocked1", x], ["blocked2", x], ["blocked3", x]], 0.7)
+			"runaway":
+				_away(e, d)
 			"trait":
 				_trait(e, pos, my)
+
+var _runner := -1            ## 這場大逃的馬
+
+## 大逃：甩開馬群、兩邊的盤算、直線撐不撐得住
+func _away(e: Dictionary, d: Director) -> void:
+	_runner = e.a
+	var x := {"a": e.a}
+	_say(e.t + 0.3, 79, 6, [["away1", x]], 0.7)
+	_say(e.t + 5.5, 58, 6, [["away3", {}]], 0.25)
+	var turn := d.time_at(rec.setup.course.home + 150.0)
+	var t: float = e.t + 13.0
+	while t < turn - 3.0:
+		var g := _lead_of(e.a, t) / LEN
+		if g >= 10.0:
+			_say(t, 57, 4, [["away2", {"a": e.a, "far": mini(int(g / 5.0) * 5, 30)}]], 0.45)
+		t += 14.0
+	var win_t := rec.times[rec.finish_order[0]]
+	t = _home + 1.0
+	if _lead_of(e.a, t) > 5.0 * LEN:
+		_say(t, 76, 2, [["away4", x]], 0.8)
+	while t < win_t - 2.0:
+		if rec.sample(rec.reserve, e.a, t) < 0.06 and _lead_of(e.a, t) < 4.0 * LEN and _lead_of(e.a, t) > 0.0:
+			_say(t, 77, 2, [["away5", x]], 0.95)
+			break
+		t += 0.4
+
+## 領先第二名幾公尺，不是第一時為負
+func _lead_of(i: int, t: float) -> float:
+	var o := rec.ranking(t)
+	return rec.sample(rec.s, i, t) - rec.sample(rec.s, o[1] if o[0] == i else o[0], t)
 
 const TRAITS := {"rocket": ["rocket"], "slow_start": ["slow1", "slow2"], "burst": ["burst1", "burst2"], "grinder": ["grinder"],
 	"fighter": ["fighter1", "fighter2"], "timid": ["timid"], "threader": ["threader"], "puller": ["puller"], "loafer": ["loafer"], "corner": ["corner"]}
@@ -130,7 +162,11 @@ func _running(d: Director) -> void:
 		var s0 := rec.sample(rec.s, o[0], t)
 		var x := {"a": o[0], "b": o[1], "c": o[2], "gap": gap_i(s0 - rec.sample(rec.s, o[1], t))}
 		match k % 3:
-			0: _say(t, 40, 3, [["run1", x], ["run2", x], ["run3", x], ["run4", x], ["run5", x]], 0.35)
+			0:
+				var opts := [["run1", x], ["run3", x], ["run4", x], ["run5", x]]
+				if x.gap < 8:      # 差太多時不說「緊跟在後」
+					opts.insert(1, ["run2", x])
+				_say(t, 40, 3, opts, 0.35)
 			1:
 				var opts := [["mid2", {"a": o[h - 1], "b": o[h]}], ["mid3", {"a": o[3], "b": o[4]}]]
 				if not fav in [o[h], o[h + 1]] and _up(fav, t):
@@ -190,7 +226,7 @@ func _straight(d: Director) -> void:
 		else:
 			_say(t, 66, 1.8, [["hold1", x], ["hold2", x], ["hold3", x]], heat)
 		# 大勢已定時容易重複說過的話，改報前三名
-		_say(t + 0.1, 50, 1.8, [["bend1", {"a": o[0], "b": o[1], "c": o[2]}], ["bend2", {"a": o[0], "b": o[1], "c": o[2]}], ["bend3", {"a": o[0], "b": o[1], "c": o[2]}], ["run2", {"a": o[0], "b": o[1], "c": o[2], "gap": gap_i(g)}]], heat)
+		_say(t + 0.1, 50, 1.8, [["bend1", {"a": o[0], "b": o[1], "c": o[2]}], ["bend2", {"a": o[0], "b": o[1], "c": o[2]}], ["bend3", {"a": o[0], "b": o[1], "c": o[2]}], ["run2" if g < 10.0 else "run5", {"a": o[0], "b": o[1], "c": o[2], "gap": gap_i(g)}]], heat)
 		if _up(mine, t) and mine != o[0] and o.find(mine) < 6 and fmod(t - _home, 7.0) < 2.4:
 			_say(t + 0.3, 72, 1.6, [["mine_go1", {"a": mine, "p": o.find(mine) + 1}], ["mine_go2", {"a": mine}]], heat)
 		t += 2.3
@@ -231,8 +267,10 @@ func _after(d: Director) -> void:
 		var k := f.find(mine)
 		_say(t + 3.4, 87, 8, [["mine_end", {"a": mine, "p": k + 1}] if k >= 0 else ["mine_out", {"a": mine}]], 0.4)
 	_say(t + 7.0, 70, 90, [reason(w)], 0.3)
+	if _runner >= 0 and _runner != w and _up(_runner, t):
+		_say(t + 7.1, 69, 90, [["lost_away", {"a": _runner}]], 0.25)
 	var fav := odds.by_rank[0]
-	if fav != w and (f.find(fav) > 2 or f.find(fav) < 0):
+	if fav != w and fav != _runner and (f.find(fav) > 2 or f.find(fav) < 0):
 		_say(t + 7.2, 68, 90, [[why_lost(fav), {"a": fav}]], 0.25)
 	_say(d.post_air + 0.6, 97, 6, [["lap", {"a": w}]], 0.6)
 	_say(d.post_air + 18.6, 97, 8, [["award", {}]], 0.6)
@@ -248,6 +286,8 @@ func reason(w: int) -> Array:
 	for k in range(2, 10):
 		led += int(rec.ranking(rec.times[w] * k * 0.1)[0] == w)
 	var x := {"a": w, "p": pos}
+	if w == _runner:
+		return ["why_away", x]
 	if led >= 7:
 		return ["why_led" + fast, x]
 	if pos <= 3:

@@ -4,7 +4,7 @@ extends SceneTree
 ## 抖動＝連續三格「馬在鏡頭裡的位置」的加速度，換算成畫面高度 1280 的像素
 ## 進彎瞬間鏡頭會跟著轉向，所以容許單次較大的變化，但平均值必須很小。pass 是馬從定點鏡頭前掠過，本來就轉得快
 
-const KINDS := ["side", "front", "rear", "aerial", "low", "duel", "chase", "face", "pass", "sweep", "rider", "close", "incident", "tv", "finish"]
+const KINDS := ["side", "front", "rear", "aerial", "low", "duel", "chase", "face", "pass", "sweep", "rider", "close", "incident", "tv", "finish", "gap"]
 var bad := 0
 
 func _init() -> void:

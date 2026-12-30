@@ -30,13 +30,14 @@ func tap(t: String) -> bool:
 	return true
 
 func _init() -> void:
+	seed(3)      # 開場第一次訓練偶爾會受傷，固定亂數才不會時過時不過
 	Stable.path = "user://career_test_%d.save" % OS.get_process_id()
 	for x in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(Stable.path + x)
 	change_scene_to_file("res://game/stable/stable.tscn")
 	await _wait()
 	await tap("開始經營馬房")
-	await tap("200 萬")
+	await tap("450 萬")
 	await tap("買下這匹")
 	await tap("就叫這個名字")
 	check(Stable.current.horse.name == "", "沒輸入名字不能繼續")
@@ -50,7 +51,7 @@ func _init() -> void:
 	await tap("訓練")
 	await tap("強")
 	await tap("速度")
-	check(Stable.current.week == 2, "訓練後過一週")
+	check(Stable.current.week == Stable.START + 1, "訓練後過一週")
 	await tap("下一週")
 	await tap("出賽")
 	await tap("看看對手")

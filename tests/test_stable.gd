@@ -94,17 +94,17 @@ func _init() -> void:
 		var n := maxf(1.0, q.n)
 		print("第 %d 年：出賽 %.1f　勝 %.1f　重賞以上 %.2f　其中 G1 %.2f　榮譽 %.2f　獎金 %d　年底資金 %d　實力 %.1f" % [y, q.starts / n, q.wins / n, q.big / n, q.g1 / n, q.honor / n, q.earned / n, q.money / n, q.level / n])
 	check(yr.has(years) and yr[years].n > 0, "能玩完 %d 年" % years)
-	check(yr[1].starts / maxf(1.0, yr[1].n) >= 6.0, "第一年出賽場數足夠")
+	check(yr[1].starts / maxf(1.0, yr[1].n) >= 4.0, "第一年出賽場數足夠")
 	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
 	quit(1 if bad else 0)
 
-## 電腦玩家：累了就休息，狀態好就選最有勝算的比賽，其餘練最弱的能力
+## 電腦玩家：累了就休息，體力滿就練強的，狀態調整好才選最有勝算的比賽，其餘練最弱的能力
 func _play(s: Stable) -> void:
 	var h := s.horse
 	if h.done or h.auto:
 		s.next_week()
 		return
-	if h.hurt == 0 and h.age >= 3 and h.fatigue < 30.0 and h.mood >= 40.0 and h.idle >= 1:
+	if h.hurt == 0 and h.form() > 0.15 and h.idle >= 2:
 		var ok := s.races().filter(func(r): return s.refuse(h, r) == "" and s.money > 200)
 		ok = ok.filter(func(r): return h.overall() > r.level + s.rival_up(r.cls) - 6.0 and (r.dist < 2300 or h.now.stamina > 50.0))
 		if not ok.is_empty():
@@ -118,7 +118,8 @@ func _play(s: Stable) -> void:
 				s.bet(r, Odds.new(x), s.week % 4, [0, 1, 2].slice(0, Betting.PICKS[s.week % 4]), 10)
 			_check_report(s, s.run(r, x))
 			return
-	s.train("rest" if h.hurt > 0 else Training.choose(h), 1)
+	var kind := Training.choose(h)
+	s.train("rest" if h.hurt > 0 or h.fatigue > 38.0 else kind, 2 if h.fatigue < 14.0 else 1)
 
 var said := {}
 func _check_report(s: Stable, rec: RaceRecording) -> void:
@@ -167,6 +168,7 @@ func _saves() -> void:
 	_rivals()
 	_extras()
 	_japan()
+	_plans()
 	_legends()
 	_odds()
 
@@ -180,16 +182,16 @@ func _systems() -> void:
 	check(s.horses.size() == 2 and s.full(), "同時養兩匹，馬房滿")
 	s.cur = 0
 	s.train("speed", 1)
-	check(s.week == 1 and s.horse.name == "乙", "第一匹行動後輪到第二匹，還沒換週")
+	check(s.week == Stable.START and s.horse.name == "乙", "第一匹行動後輪到第二匹，還沒換週")
 	s.train("rest", 1)
-	check(s.week == 2 and s.horses.all(func(h): return not h.done), "全部行動後進入下一週")
+	check(s.week == Stable.START + 1 and s.horses.all(func(h): return not h.done), "全部行動後進入下一週")
 	s.horses[1].auto = true
 	s.cur = 0
 	s.train("speed", 1)
-	check(s.week == 3 and s.log_lines.size() == 1, "助手自動訓練")
+	check(s.week == Stable.START + 2 and s.log_lines.size() == 1, "助手自動訓練")
 	s.horses[0].auto = true
 	s.next_week()
-	check(s.week == 4 and s.log_lines.size() == 2, "全部交給助手也能推進")
+	check(s.week == Stable.START + 3 and s.log_lines.size() == 2, "全部交給助手也能推進")
 	check(s.upgrade("barn") and not s.full() and s.level_of.barn == 1, "升級馬房")
 	var before := s.money
 	check(s.refuse_breed(s.public_studs[0], s.public_studs[3]) != "", "不能只用外面的馬配種")
@@ -261,7 +263,7 @@ func _japan() -> void:
 	check(RaceCalendar.refuse(h, oaks) == "只限牝馬" and RaceCalendar.refuse(h, derby) == "", "オークス只限牝馬")
 	h.age = 2
 	var june := RaceCalendar.week(5, 1, 22)
-	check(june.filter(func(r): return RaceCalendar.refuse(h, r) == "").size() == 1 and RaceCalendar.week(5, 1, 20).all(func(r): return RaceCalendar.refuse(h, r) != ""), "2 歲馬 6 月出道，只能跑 2 歲賽")
+	check(june.filter(func(r): return RaceCalendar.refuse(h, r) == "").size() == 2 and RaceCalendar.week(5, 1, 20).all(func(r): return RaceCalendar.refuse(h, r) != ""), "2 歲馬 6 月出道，只能跑 2 歲賽")
 	# 舊存檔
 	h.age = 4
 	h.set("record", [{"year": 1, "week": 21, "name": "翠原德比", "cls": 5, "place": 1, "n": 16, "course": 0, "dist": 2400, "time": 146.0, "pop": 1, "prize": 12000, "jockey": "大岩剛", "winner": "甲"},
@@ -272,6 +274,51 @@ func _japan() -> void:
 	var money := s.money
 	OldWorld.convert(s)
 	check(h.record[0].name == "日本ダービー" and Course.LIST[h.record[0].course].name == "東京" and h.record[1].name == "大井 1勝クラス" and s.trophies[1].name == "三冠" and s.champs.has("有馬記念") and s.money == money + 40, "舊存檔換成日本的賽場與比賽")
+
+## 訓練：規劃過的練法要勝過助手和硬操，賽前狀態也要更好
+func _plans() -> void:
+	var o := {}
+	for p in ["plan", "helper", "hard", "light"]:
+		var grew := 0.0
+		var form := 0.0
+		var hurt := 0
+		for q in 150:
+			var g := RandomNumberGenerator.new()
+			g.seed = q
+			var h := Horse.create(g, 43.0, 33.0)
+			var was := h.overall()
+			for w in 60:
+				var left := 4 - w % 5      # 每五週比賽一次
+				if h.retired:
+					break
+				if h.hurt > 0:
+					hurt += 1
+					Training.heal(h)
+				elif left == 0:
+					form += h.form() / (150.0 * 12.0)
+					h.fatigue = minf(100.0, h.fatigue + 34.0)
+					h.sharp = maxf(0.0, h.sharp - 18.0)
+					h.idle = 0
+				else:
+					var k: String = ["speed", "stamina", "hill", "corner", "pair", "gate"][w % 6]
+					match p:
+						"plan": Training.apply(h, "rest" if left == 4 else k, [0, 0, 1, 2, 0][left], g)
+						"helper": Training.apply(h, Training.choose(h), 1, g)
+						"hard": Training.apply(h, k, 2, g)
+						"light": Training.apply(h, k, 0, g)
+			grew += (h.overall() - was) / 150.0
+		o[p] = [grew, form, hurt / 150.0]
+	print("練法 [成長, 賽前狀態, 傷休週數]：", o)
+	check(o.plan[0] > o.helper[0] and o.plan[1] > o.helper[1], "有規劃的練法勝過助手")
+	check(o.plan[0] > o.hard[0] and o.hard[2] > o.plan[2] * 5.0 and o.plan[0] > o.light[0], "硬操會受傷，只練輕的進步慢")
+	check(o.plan[1] > 0.5, "認真調整可以到絕佳")
+	var h := Horse.create(RandomNumberGenerator.new(), 43.0, 33.0)
+	h.fatigue = 20.0
+	for k in ["speed", "rest"]:
+		var d := Training.change(h, k, 2)
+		var was := [h.fatigue, h.mood, h.sharp]
+		Training.apply(h, k, 2, RandomNumberGenerator.new())
+		check(h.hurt > 0 or (is_equal_approx(h.fatigue, was[0] - d.power) and is_equal_approx(h.mood, was[1] + d.mood) and is_equal_approx(h.sharp, was[2] + d.sharp)), "按鈕上的預告和實際相同")
 
 ## 傳說名馬與名鑑
 func _legends() -> void:

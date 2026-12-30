@@ -65,6 +65,14 @@ var said := {}
 var demote: Array = []              ## [加害馬, 受害馬]
 var leader := -1
 var escapes := 0
+var away := PackedByteArray()       ## 正在大逃的馬
+var pack := -1                      ## 馬群的領頭馬。沒有大逃時就是 leader
+var chase := PackedFloat32Array()   ## 有大逃時騎師的判斷：負的是放著不追，正的是太早去追
+var told := false
+const AWAY_FROM := 1400.0           ## 太短的比賽拉不開
+const TAX := 0.08                   ## 獨自頂風跑多花的體力比例
+const LIMP := 0.9                   ## 體力用完時腿軟的程度（公尺／秒）
+const AWAY_MAX := 75.0              ## 領先馬群到這個距離就不再加碼
 
 static func run(setup_: RaceSetup) -> RaceRecording:
 	var sim := RaceSim.new()
@@ -162,7 +170,25 @@ func _prepare(r: RaceSetup) -> void:
 			judge[i] *= 0.88
 		lat[i] = 1.0 + i * 1.15
 		goal[i] = lat[i]
+	_plan_away()
 	_record()
+
+## 有馬要大逃時，其他騎師賽前就有各自的打算；判斷力越好，誤判越小
+func _plan_away() -> void:
+	away.resize(n)
+	chase.resize(n)
+	for i in n:
+		away[i] = int(tr[i].has("runaway") and rs[i] == 0 and D >= AWAY_FROM)
+	if not away.has(1):
+		return
+	for i in n:
+		if away[i]:
+			w0[i] *= 1.0 - TAX
+			w[i] = w0[i]
+	var mood := rng.randfn(0.0, 0.7)      # 全場的氣氛：互相牽制，或是一起去追
+	for i in n:
+		if not away[i]:
+			chase[i] = clampf(mood + rng.randfn(0.0, 0.5), -1.5, 1.5) * (1.3 - setup.entries[i].j_judge * 0.008)
 
 func _event(type: String, a: int, b := -1, sev := 0.0, extra := "") -> void:
 	rec.events.append({"t": t, "type": type, "a": a, "b": b, "sev": sev, "s": s[a], "trait": extra})
@@ -249,7 +275,18 @@ func _lead() -> void:
 			if leader != i and s[i] > 60.0 and (leader < 0 or s[i] > s[leader] + 0.4 or st[leader] == State.DOWN or st[leader] == State.LOOSE):
 				_event("lead", i, leader)
 				leader = i
-			return
+			break
+	pack = leader
+	if not away.has(1):
+		return
+	for i in ord:
+		if st[i] <= State.STUMBLE and not away[i]:
+			pack = i
+			break
+	if not told and leader >= 0 and away[leader] and s[leader] - s[pack] > 10.0 * LEN and D - s[leader] > 500.0:
+		told = true
+		_event("runaway", leader, pack)
+		_trait(leader, "runaway")
 
 ## 騎師與馬當下想跑的速度
 func _wish(i: int) -> float:
@@ -274,6 +311,7 @@ func _wish(i: int) -> float:
 			kick[i] = 1
 			_event("kick", i)
 	var target := 0.0
+	var ref := leader if away[i] else pack      # 馬群以自己的領頭馬為準，不跟著大逃的馬
 	if kick[i] == 1:
 		target = top
 		if q.has("burst") and rem < c.home and rem < 420.0:
@@ -288,22 +326,29 @@ func _wish(i: int) -> float:
 			_trait(i, "loafer")
 	else:
 		var style := rs[i]
-		var lead_v := v[leader] if leader >= 0 else 16.0
-		var gap := s[leader] - s[i] if leader >= 0 else 0.0
+		var lead_v := v[ref] if ref >= 0 else 16.0
+		var gap := s[ref] - s[i] if ref >= 0 else 0.0
 		if style == 0 and e.avoid_duel and escapes > 1:
 			style = 1
 		if s[i] < 320.0:
-			target = cs[i] + EARLY[style] + clampf((1600.0 - D) / 1000.0, -0.6, 0.6)
+			target = cs[i] + EARLY[style] + clampf((1600.0 - D) / 1000.0, -0.6, 0.6) + 0.35 * away[i]
 			# 位置已經超前就不再搶
-			if i != leader and gap < GAP[style] * 0.5 and style > 0:
+			if i != ref and gap < GAP[style] * 0.5 and style > 0:
 				target = minf(target, lead_v - [0.0, 0.1, 0.7, 1.1][style])
 		else:
 			var plan := _even(i, rem, KEEP[style] + (50.0 - e.j_pace) * 0.0015)
-			if i == leader:
-				target = plan
+			if away[i]:
+				# 不留末腳：配速好的騎師留一點給直線，暴衝的馬早早用光
+				var wild := q.has("puller")
+				var till := 700.0 if wild else 420.0
+				target = _even(i, maxf(rem - till, 250.0), (0.98 if wild else 0.80) - (e.j_pace - 50.0) * 0.001)
+				if s[i] - s[pack] > AWAY_MAX:
+					target = minf(target, cs[i])
+			elif i == ref:
+				target = plan + chase[i] * 0.10
 				if s[i] < 1000.0 and _should_yield(i, style):
 					target = minf(plan, cs[i] - 0.1)
-			elif style == 0 and gap < 14.0 and s[i] < 900.0 and rs[leader] > 0:
+			elif style == 0 and gap < 14.0 and s[i] < 900.0 and rs[ref] > 0:
 				target = minf(lead_v + 0.8, cs[i] + 1.7)
 			elif style == 0 and gap < 5.0 and s[i] < 700.0:
 				target = minf(lead_v + 0.3, cs[i] + 1.4)
@@ -311,7 +356,7 @@ func _wish(i: int) -> float:
 				var want: float = GAP[style] * (0.75 + n * 0.018)
 				if style == 0:
 					want = 2.5
-				target = clampf(lead_v + (gap - want) * 0.12, cs[i] - [0.5, 0.7, 1.1, 1.3][style], plan + 0.12)
+				target = clampf(lead_v + (gap - want) * 0.12, cs[i] - [0.5, 0.7, 1.1, 1.3][style], plan + 0.12 + chase[i] * 0.10)
 		if q.has("rocket") and s[i] < 400.0:
 			target += 0.20
 			_trait(i, "rocket")
@@ -332,12 +377,14 @@ func _wish(i: int) -> float:
 			_trait(i, "timid")
 	# 力竭
 	var cap := lerpf(cs[i] * (0.935 + e.spirit * 0.0002), top + 0.6, smoothstep(0.0, 0.10, frac))
+	if away[i]:
+		cap -= LIMP * (1.0 - smoothstep(0.0, 0.08, frac))
 	return minf(target, cap)
 
 ## 領先的馬不是逃馬，而後面有更想領放的馬時，讓出位置
 func _should_yield(i: int, style: int) -> bool:
 	for j in n:
-		if j != i and st[j] == State.RUN and rs[j] < style and s[i] - s[j] < 14.0:
+		if j != i and not away[j] and st[j] == State.RUN and rs[j] < style and s[i] - s[j] < 14.0:
 			return true
 	return false
 

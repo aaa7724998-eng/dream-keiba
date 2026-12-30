@@ -19,6 +19,7 @@ func _init() -> void:
 	_tactics()
 	_fallen_jockey()
 	_two_jumps()
+	_runaway()
 	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
 	quit(1 if bad else 0)
 
@@ -154,6 +155,50 @@ func _tactics() -> void:
 			pos[m] += x.ranking(45.0).find(k % x.n) / 40.0
 	check(lat[1] > lat[0] + 1.0, "走外戰術比貼內更靠外 %.1f / %.1f m" % [lat[1], lat[0]])
 	check(pos[1] > pos[0] + 3.0, "殿後戰術比搶前更靠後 %.1f / %.1f 名" % [pos[1], pos[0]])
+
+## 大逃：中途遠遠甩開，結局有好有壞，而且只有願意領放時才會發生
+func _runaway() -> void:
+	var far := 0
+	var won := 0
+	var sunk := 0
+	var plain := 0
+	var total := 0
+	for k in range(1, 41):
+		for m in 2:
+			var r := make(k)
+			if r.distance < RaceSim.AWAY_FROM:
+				break
+			for q in r.entries:
+				q.traits.erase("runaway")
+			var e := r.entries[3]
+			e.traits.assign(["runaway"])
+			e.style = RaceEntry.Style.ESCAPE
+			for a in ["speed", "stamina", "accel", "power"]:
+				e.set(a, e.get(a) + 7.0)
+			if m == 1:      # 戰術要牠待在後面
+				e.position = RaceEntry.Position.MID
+			var x := RaceSim.run(r)
+			var seen := x.events.filter(func(q): return q.type == "runaway").size()
+			if m == 1:
+				plain += seen
+				continue
+			total += 1
+			far += seen
+			var p := x.order.find(3)
+			won += int(p == 0)
+			sunk += int(p > 5)
+	check(far > total * 0.6, "大逃的馬會甩開十個馬身：%d／%d 場" % [far, total])
+	check(won > total * 0.15 and won < total * 0.6 and sunk > total * 0.1, "不是一路逃到底，就是垮掉：贏 %d、第六名以後 %d" % [won, sunk])
+	check(plain == 0, "改變戰術待在後面時不會大逃")
+	var rare := 0
+	var runners := 0
+	for k in 6000:
+		var g := RandomNumberGenerator.new()
+		g.seed = k
+		var e := RaceEntry.random(g)
+		rare += int(e.has("runaway"))
+		runners += int(e.style == RaceEntry.Style.ESCAPE)
+	check(rare > 15 and rare < 90, "大逃很少見：6000 匹中 %d 匹（逃馬 %d 匹）" % [rare, runners])
 
 ## 前方接連兩匹倒地：每一匹都要處理，不能直接穿過第二匹；同一匹只算一次
 func _two_jumps() -> void:

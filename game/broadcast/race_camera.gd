@@ -73,6 +73,20 @@ func apply(cam: Camera3D, kind: String, focus: int, t: float, dt: float, cut: bo
 			pos = course.point(rem + rb * 0.5 - sqrt(rb * rb * 0.25 + 0.2) - 3.4, la + lb * 0.5 + sqrt(lb * lb * 0.25 + 0.2) + 4.6, 1.75)
 			look = course.point(rem + rb * 0.5 + 0.9, la + lb * 0.5, 1.55)
 			fov = 44.0
+		"gap":      # 大逃：從馬群後上方往前看，直向畫面剛好容得下整段差距
+			var h2: int = o[0]
+			var fol := h2
+			for q in o:
+				if q != h2 and rec.sample(rec.s, h2, now) - rec.sample(rec.s, q, now) > 9.0:
+					fol = q
+					break
+			var span := _ease("span", rec.sample(rec.s, h2, now) - rec.sample(rec.s, fol, now), dt, 1.5)
+			pos = course.point(rem + span + 24.0, 7.5, 13.5)
+			# 水平朝向取領先馬與馬群的中間，往下看約二十度，馬群在下、領先馬在上
+			var to_pack := (course.point(rem + span - 3.0, 4.0, 0.0) - pos) * Vector3(1, 0, 1)
+			var to_top := (course.point(rem, 3.0, 0.0) - pos) * Vector3(1, 0, 1)
+			look = pos + (to_pack.normalized() * 1.5 + to_top.normalized()).normalized() * 36.0 + Vector3.DOWN * 13.0
+			fov = 42.0
 		"chase":    # 緊追在後，看得到前面還有幾匹
 			pos = course.point(rem + 6.2, la + 1.3, 2.3)
 			look = course.point(rem - 9.0, la - 0.4, 1.35)
