@@ -428,6 +428,8 @@ func _to(n: String, on: bool, k: float) -> void:
 func _snap() -> void:
 	_w.walk = float(gait != Gait.STAND); _w.j_walk = _w.walk; _w.gallop = float(gait in [Gait.GALLOP, Gait.STUMBLE, Gait.JUMP, Gait.START]); _w.cruise = _w.gallop; _w.canter = maxf(_w.gallop, float(gait == Gait.CANTER)); _w.trot = maxf(_w.canter, float(gait == Gait.TROT)); _w.j_trot = _w.trot; _w.j_canter = _w.canter; _w.lead = float(lead)
 
+## 銜鐵環的世界座標，side 1 左 -1 右
+func bit_position(side := 1) -> Vector3: return horse_skel.global_transform * horse_skel.get_bone_global_pose(_head) * (BIT * Vector3(side, 1, 1))
 func _update_reins() -> void:
 	var hd := horse_skel.transform * horse_skel.get_bone_global_pose(_head)
 	for i in 2:

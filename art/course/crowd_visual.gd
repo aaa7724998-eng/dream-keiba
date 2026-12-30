@@ -15,48 +15,68 @@ var _goal: Array = []
 var _clock := 0.0
 var _density := -1.0
 static var _quad: QuadMesh
-static var _person: ArrayMesh
+static var _low: Array = []       ## 12 種人的群眾用模型
+static var _high: Array = []      ## 近看用
 static var _cache := {}
+## 種類：0 青年男 1 青年女 2 上班族 3 學生女 4 中年男 5 中年女 6 老先生 7 老太太 8 男童 9 女童 10 高個 11 壯碩男。每種兩款髮型與配件，長相 = 種類 × 2 + 款式
+const SHARE := [.15, .12, .09, .10, .14, .09, .08, .05, .035, .035, .055, .055]
+const STEP := [.44, .40, .44, .40, .42, .38, .34, .30, .30, .30, .46, .42]
 
+static func load_meshes() -> void:
+	if not _low.is_empty(): return
+	_quad = QuadMesh.new(); _quad.size = Vector2.ONE; _low.resize(12); _high.resize(12); var s: Node = load("res://art/course/crowd.glb").instantiate()
+	for n: MeshInstance3D in s.find_children("*", "MeshInstance3D", true, false): (_low if n.name.begins_with("L") else _high)[int(str(n.name).substr(1))] = n.mesh
+	s.free()
 func _init() -> void:
-	var here := "res://art/course"; _card = ShaderMaterial.new(); _card.shader = load(here + "/crowd_card.gdshader"); _body = ShaderMaterial.new(); _body.shader = load(here + "/crowd_body.gdshader")
-	if not _quad: _quad = QuadMesh.new(); _quad.size = Vector2.ONE; _person = person_mesh()
+	var here := "res://art/course"; load_meshes(); _card = ShaderMaterial.new(); _card.shader = load(here + "/crowd_card.gdshader"); _body = ShaderMaterial.new(); _body.shader = load(here + "/crowd_body.gdshader")
+	for k: String in ["a", "b"]: _card.set_shader_parameter("sheet_" + k, load(here + "/crowd_%s.png" % k))
 	_now = MOODS[0].duplicate(); _goal = _now
 	_card.set_shader_parameter("tempo", 2.0)
 
+static func pick_kind(r: RandomNumberGenerator) -> int:
+	var x := r.randf(); for i in SHARE.size(): x -= SHARE[i]; if x < 0.0: return i
+	return 0
 ## spots：[Vector3 位置, 0 到 1 的入座順序]；seated 坐著、roof 屋簷下。weight 為這一區相對的熱門程度。
-## key 不為空時快取，同一場地重建時不必重算
-## 先用 reuse() 檢查，已快取就不必再產生 spots
+## models 為真時，NEAR 公尺內換成立體模型。key 不為空時快取，同一場地重建時不必重算；先用 reuse() 檢查，已快取就不必再產生 spots
 func add_group(spots: Array, seated: bool, roof: bool, weight: float, models: bool, key: String) -> void:
 	if spots.is_empty(): return
-	var sets := []
-	spots.sort_custom(func(a, b): return a[1] < b[1]); var buf := PackedFloat32Array(); buf.resize(spots.size() * 20); var r := RandomNumberGenerator.new(); r.seed = spots.size() * 7 + int(spots[0][0].x)
+	spots.sort_custom(func(a, b): return a[1] < b[1]); var buf := PackedFloat32Array(); buf.resize(spots.size() * 20); var r := RandomNumberGenerator.new(); r.seed = spots.size() * 7 + int(spots[0][0].x); var of := []; for k in 12: of.append(PackedInt32Array())
 	for i in spots.size():
-		var p: Vector3 = spots[i][0]; var s := r.randf_range(.92, 1.06); var c := cloth_colour(r); var o := i * 20
-		for q in [[0, s], [3, p.x], [5, s], [7, p.y], [10, s], [11, p.z], [12, c.r], [13, c.g], [14, c.b], [15, 1.0], [16, r.randf()], [17, r.randf()], [18, float(seated)], [19, float(roof)]]: buf[o + q[0]] = q[1]
-	for m in ([_quad, _person] if models else [_quad]):
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = m; mm.instance_count = spots.size(); mm.buffer = buf; sets.append(mm)
+		var p: Vector3 = spots[i][0]; var kind := pick_kind(r); var s := r.randf_range(.94, 1.06); var fat := s * (r.randf_range(.94, 1.12) if kind < 8 or kind > 9 else r.randf_range(.92, 1.04)); if kind == 8 or kind == 9: s *= r.randf_range(.82, 1.14); fat = lerpf(fat, s, .6)
+		var c := cloth_colour(r, kind); var o := i * 20; of[kind].append(i)
+		for q in [[0, fat], [3, p.x], [5, s], [7, p.y], [10, fat], [11, p.z], [12, c.r], [13, c.g], [14, c.b], [15, 1.0], [16, r.randf()], [17, r.randf()], [18, float(seated) + 2.0 * (kind * 2 + r.randi() % 2)], [19, float(roof)]]: buf[o + q[0]] = q[1]
+	var sets := [_multi(_quad, buf)]
+	if models:
+		for k in 12:
+			if of[k].is_empty(): sets.append(null); continue
+			var part := PackedFloat32Array(); for i: int in of[k]: part.append_array(buf.slice(i * 20, i * 20 + 20))
+			sets.append(_multi(_low[k], part))
 	var box := AABB(spots[0][0], Vector3.ZERO); for q in spots: box = box.expand(q[0])
-	_cache[key] = {sets = sets, box = box, models = models, spots = PackedVector3Array(spots.map(func(q): return q[0]))}; reuse(key, weight)
+	_cache[key] = {sets = sets, box = box, of = of, spots = PackedVector3Array(spots.map(func(q): return q[0]))}; reuse(key, weight)
+static func _multi(mesh: Mesh, buf: PackedFloat32Array) -> MultiMesh:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = mesh; mm.instance_count = buf.size() / 20; mm.buffer = buf; return mm
 func reuse(key: String, weight: float) -> bool:
 	if not _cache.has(key): return false
-	var c: Dictionary = _cache[key]; var sets: Array = c.sets; var box: AABB = c.box; var models: bool = c.models; var nodes := []
+	var c: Dictionary = _cache[key]; var sets: Array = c.sets; var box: AABB = c.box; var nodes := []
 	for k in sets.size():
+		if sets[k] == null: nodes.append(null); continue
 		var n := MultiMeshInstance3D.new(); n.multimesh = sets[k]; n.material_override = _card if k == 0 else _body; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.custom_aabb = AABB(box.position - Vector3(1, .2, 1), box.size + Vector3(2, 2.8, 2))
-		if models:
-			if k == 0: n.visibility_range_begin = NEAR
-			else: n.visibility_range_end = NEAR
-		elif not models: n.visibility_range_end = 900.0
+		if sets.size() == 1: n.visibility_range_end = 900.0
+		elif k == 0: n.visibility_range_begin = NEAR
+		else: n.visibility_range_end = NEAR
 		add_child(n); nodes.append(n)
-	_groups.append({nodes = nodes, count = c.spots.size(), weight = weight, spots = c.spots}); return true
+	_groups.append({nodes = nodes, count = c.spots.size(), weight = weight, spots = c.spots, of = c.of}); return true
 
-static func cloth_colour(r: RandomNumberGenerator) -> Color:
+static func cloth_colour(r: RandomNumberGenerator, kind := 0) -> Color:
 	var k := r.randf()
+	if kind == 2: return [Color(.018,.022,.040), Color(.030,.030,.034), Color(.075,.080,.090), Color(.020,.035,.080), Color(.10,.085,.065)][int(k * 4.99)] * r.randf_range(.8, 1.4)
+	if kind == 6 or kind == 7: return Color.from_hsv([.08, .10, .60, .95, .30, .75][r.randi() % 6], r.randf_range(.10, .42), r.randf_range(.32, .70)).srgb_to_linear()
+	if kind == 8 or kind == 9: return Color.from_hsv(r.randf(), r.randf_range(.35, .62), r.randf_range(.62, .88)).srgb_to_linear()
 	if k < .30: var g := r.randf_range(.45, .75); return Color(g, g, g * r.randf_range(.92, 1.04))
-	if k < .55: return Color(.025, .03, .045) * r.randf_range(.6, 2.2)
-	if k < .70: return Color(.05, .09, .22) * r.randf_range(.6, 1.7)
-	if k < .80: return Color(.42, .34, .22) * r.randf_range(.6, 1.2)
-	return Color.from_hsv(r.randf(), r.randf_range(.45, .85), r.randf_range(.35, .75)).srgb_to_linear()
+	if k < .50: return Color(.030, .036, .055) * r.randf_range(1.0, 2.6)
+	if k < .66: return Color(.05, .09, .22) * r.randf_range(.9, 2.0)
+	if k < .78: return Color(.42, .34, .22) * r.randf_range(.6, 1.2)
+	return Color.from_hsv(r.randf(), r.randf_range(.30, .70), r.randf_range(.40, .80)).srgb_to_linear()
 
 ## 0 到 1。熱門區先滿，冷門區仍會零星有人
 func set_density(d: float) -> void:
@@ -64,7 +84,7 @@ func set_density(d: float) -> void:
 	_density = d
 	for g in _groups:
 		var f := clampf(d * lerpf(g.weight, 1.0, d * d), 0.0, 1.0)
-		for n in g.nodes: n.multimesh.visible_instance_count = int(round(g.count * f)); n.visible = f > 0.0
+		var top := int(round(g.count * f)); for k in g.nodes.size(): if g.nodes[k]: g.nodes[k].multimesh.visible_instance_count = top if k == 0 else g.of[k - 1].bsearch(top); g.nodes[k].visible = f > 0.0
 func people() -> int:
 	var k := 0; for g in _groups: k += g.nodes[0].multimesh.visible_instance_count
 	return k
@@ -87,17 +107,3 @@ func update(dt: float, focus: Vector3) -> void:
 	for m in [_card, _body]: m.set_shader_parameter("clock", _clock); m.set_shader_parameter("focus", focus)
 func _push() -> void:
 	for m in [_card, _body]: for i in KEYS.size(): m.set_shader_parameter(KEYS[i], _now[i])
-
-## 約 1.75 m 高，朝 +Z；部位記在 UV2.x
-static func person_mesh() -> ArrayMesh:
-	var b := MeshKit.new(); var W := Color.WHITE; var r := RandomNumberGenerator.new()
-	b.xf = Transform3D(Basis.from_scale(Vector3(1, 1, .62)), Vector3.ZERO); b.tube([Vector3(0, .80, 0), Vector3(0, 1.10, 0)], .185, 6, Color(.86,.86,.86)); b.tube([Vector3(0, 1.10, 0), Vector3(0, 1.38, 0)], .205, 6, W); b.tube([Vector3(0, 1.38, 0), Vector3(0, 1.46, 0)], .10, 6, W)
-	b.box(Vector3(0, 1.375, 0), Vector3(.33, .02, .30), W); b.xf = Transform3D.IDENTITY
-	b.blob(Vector3(0, 1.595, .012), Vector3(.098, .135, .115), W, r, 1.5, 1.8, 0.0, 1)
-	for s: float in [-1.0, 1.0]:
-		b.tube([Vector3(.215 * s, 1.36, 0), Vector3(.225 * s, 1.08, .01), Vector3(.215 * s, .85, .05)], .045, 4, W, 3); b.box(Vector3(.215 * s, .80, .055), Vector3(.07, .07, .08), W, 3)
-		b.tube([Vector3(.09 * s, .86, 0), Vector3(.095 * s, .05, 0)], .078, 5, W, 4); b.box(Vector3(.095 * s, .04, .04), Vector3(.10, .08, .24), Color(.5,.5,.5), 4)
-	for i in 8:
-		var a := TAU * i / 8; var c := TAU * (i + 1) / 8; b.tri(Vector3(0, 2.06, 0), Vector3(cos(c) * .55, 1.78, sin(c) * .55), Vector3(cos(a) * .55, 1.78, sin(a) * .55), Color(1.0 if i % 2 else .7, 1, 1), 5)
-	b.box(Vector3(0, 1.58, .30), Vector3(.08, .15, .012), W, 6)
-	return b.commit()

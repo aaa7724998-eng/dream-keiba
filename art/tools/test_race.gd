@@ -23,6 +23,8 @@ func _init() -> void:
 	if a.is_empty() or "stable" in a: _stable()
 	if a.is_empty() or "training" in a: _training()
 	if a.is_empty() or "flow" in a: await _flow()
+	if a.is_empty() or "bank" in a: _bank()
+	if a.is_empty() or "people" in a: _people()
 	print("失敗：", bad); quit(1 if bad else 0)
 
 func _course() -> void:
@@ -280,6 +282,35 @@ func _training() -> void:
 		t.apply(2.5, dt); var a: Transform3D = hs[0].global_transform; var ph: float = hs[0].visual.stride_phase; t.apply(.3, dt); t.apply(2.5, dt); check(a.is_equal_approx(hs[0].global_transform) and is_equal_approx(ph, hs[0].visual.stride_phase), "訓練 %d：跳時間結果相同" % k)
 	check(hs[0].visual.bare and not hs[1].visible, "休息時卸鞍，只留一匹"); t.finish(); check(not hs[0].visual.bare and hs[0].jockey.visible and hs[0].visual.graze == 0.0, "短片結束後還原")
 	t.free(); for h in hs: h.free()
+## 路人：12 種都出現、高矮有別、模型與圖卡人數一致；牽馬人員的手離銜鐵環不遠
+func _people() -> void:
+	var g := CrowdVisual.new(); root.add_child(g); var spots := []; for i in 3000: spots.append([Vector3(i % 60, 0, i / 60), fposmod(i * .618, 1.0)])
+	g.add_group(spots, false, false, 1.0, true, "test_people"); var q: Dictionary = g._groups[0]; var buf: PackedFloat32Array = q.nodes[0].multimesh.buffer; var kinds := {}; var looks := {}; var tall := [9.0, 0.0]; const H := [1.74, 1.61, 1.73, 1.57, 1.68, 1.56, 1.60, 1.47, 1.22, 1.14, 1.86, 1.72]
+	for i in 3000: var look := int(buf[i * 20 + 18]) / 2; kinds[look / 2] = kinds.get(look / 2, 0) + 1; looks[look] = 1; var h: float = H[look / 2] * buf[i * 20 + 5]; tall = [minf(tall[0], h), maxf(tall[1], h)]
+	check(looks.size() == 24 and kinds.values().min() > 50, "24 種長相都出現，最少的一種 %d 人" % kinds.values().min()); check(tall[0] < 1.1 and tall[1] > 1.9, "身高 %.2f 到 %.2f m" % tall)
+	for d: float in [0.0, .3, .77, 1.0]:
+		g.set_density(d); var k := 0; for i in range(1, 13): k += q.nodes[i].multimesh.visible_instance_count
+		check(k == q.nodes[0].multimesh.visible_instance_count, "密度 %.2f 模型與圖卡都是 %d 人" % [d, k])
+	g.free(); var rec := race(3, 0); var v := CourseVisual.new(); root.add_child(v); v.build(rec.setup.course, rec.setup.distance, rec.n); var hs := []
+	for i in rec.n: var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[i], i + 1, rec.n); h.bind(rec, i); hs.append(h)
+	var pre := PreRace.new(); root.add_child(pre); pre.setup(v, rec, hs); var far := 0.0; var near := 9.0
+	for f in 240:
+		pre.apply(1.0 + f / 60.0, 1.0 / 60)
+		for i in rec.n: var d: float = v.paddock._grooms.hand(i).distance_to(hs[i].visual.bit_position(1)); far = maxf(far, d); near = minf(near, d)
+	check(far < .85 and near > .05, "牽繩長度 %.2f 到 %.2f m" % [near, far]); check(v.paddock._leads.visible_instance_count == rec.n * 2, "每匹馬都有牽繩"); for x in hs: x.free()
+	pre.free(); v.free()
+## 過彎傾斜：每個賽場跑一圈，任何相鄰畫面都不跳動，直線為零、彎中與玩法端同方向
+func _bank() -> void:
+	for i in Course.LIST.size():
+		var c := Course.load_index(i); var rec := race(i, 0); var m := HorseMotion.new(rec); var h := RaceHorse.new(); root.add_child(h); h.setup(rec.setup.entries[0], 1, rec.n); h.bind(rec, 0)
+		var step := 0.0; var old := 0.0; var before := 0.0; var was := 0.0; var wrong := 0; var top := 0.0; var t := 0.0
+		while t < rec.length() - 1.0:
+			var o := m.sample(0, t); h.apply(o, t); var l := h.visual.lean
+			if t > 0.0: step = maxf(step, absf(l - old)); before = maxf(before, absf(o.lean - was))
+			if absf(o.lean) > .3 and absf(l) > .1 and signf(l) == signf(o.lean): wrong += 1
+			old = l; was = o.lean; top = maxf(top, absf(l)); t += 1.0 / 60
+		check(step < .02 and wrong == 0, "%s 傾斜每畫面最多變 %.2f 度（原本一次跳 %.1f 度），最大 %.1f 度" % [c.name, rad_to_deg(step * HorseVisual.LEAN_MAX), rad_to_deg(before * HorseVisual.LEAN_MAX), rad_to_deg(top * HorseVisual.LEAN_MAX)])
+		check(absf(RaceHorse.bank(c, c.home * .3, 17.0)) < .001 or c.home * .7 < RaceHorse.EASE, "%s 終點直線不傾斜" % c.name); h.free()
 ## 頭髮與衣襬：靜止時回到原位、奔跑時往後飄、低幀率不發散、換位置不甩動
 func _flow() -> void:
 	var v := HorseVisual.new(); root.add_child(v); v._line = true; HorseVisual.air = Vector3.ZERO

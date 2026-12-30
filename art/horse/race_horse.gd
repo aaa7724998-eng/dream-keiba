@@ -59,13 +59,24 @@ func bind(rec: Object, i: int) -> void:
 			while rec.state_at(e.b, e.t + .05) == 2 and x < e.t + 2.0 and rec.sample(rec.s, i, x) < rec.sample(rec.s, e.b, x): x += .05
 			_hurdles.append({t = x, s = rec.sample(rec.s, e.b, x)})
 
+## 過彎的傾斜，正值向左傾。彎道半徑在入彎點會突然改變，這裡讓傾斜在前後 EASE 公尺內漸變：入彎前開始傾，出彎後才回正。
+## 只由里程與速度決定，快轉、倒帶、回放都一致
+const EASE := 38.0
+static func bank(c: Object, rem: float, speed: float, feel := 1.0) -> float:
+	var q := fposmod(rem, c.lap); var k := 0.0
+	for a: float in [c.home, c.home + c.bend + c.straight]:
+		for w: float in [-c.lap, 0.0, c.lap]: k += smootherstep(-EASE, EASE, q - a - w) - smootherstep(-EASE, EASE, q - a - w - c.bend)
+	return tanh(speed * speed * k / (c.radius * 9.8) * 2.6 * feel) * c.dir
+static func smootherstep(a: float, b: float, x: float) -> float: var t := clampf((x - a) / (b - a), 0.0, 1.0); return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
 ## m 為 HorseMotion.Sample，t 為比賽時間（請直接傳 t，不要加偏移）
 func apply(m: Object, t: float) -> void:
 	var v := visual; var G := HorseVisual.Gait; var dt := t - _t; var cut := _t < 0.0 or dt < -0.001 or dt > 0.6; _t = t
 	var s: float = _rec.sample(_rec.s, _i, t) if _rec else _s + m.speed * maxf(dt, 0.0); var ds := 0.0 if cut else maxf(s - _s, 0.0); _s = s
 	if cut: dt = 0.0
 	v.speed = m.speed; v.lead = HorseVisual.Lead.LEFT if m.lead > 0.0 else HorseVisual.Lead.RIGHT
-	v.lean = -m.lean; v.look = -m.head_turn; v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action; v.proud = 0.0; v.sidle = 0.0; v.fidget = HorseVisual.Fidget.NONE; v.goggles = wetness > .45 or snow > .3; v.smile = float(m.jockey == 5)
+	var tilt: float = -bank(_rec.setup.course, _rec.setup.distance - s, m.speed, 1.3 if _rec.setup.entries[_i].has("corner") else 1.0) if _rec else -m.lean
+	v.lean = tilt; v.look = clampf(-m.head_turn + tilt * .40, -1.0, 1.0); v.head_height = m.head_height; v.ears = m.ears; v.dirt = m.dirt; v.effort = m.effort; v.fatigue = m.fatigue; v.knee_action = m.knee_action; v.proud = 0.0; v.sidle = 0.0; v.fidget = HorseVisual.Fidget.NONE; v.goggles = wetness > .45 or snow > .3; v.smile = float(m.jockey == 5)
 	v.jockey = [HorseVisual.Jockey.CRUISE, HorseVisual.Jockey.PUSH, HorseVisual.Jockey.WHIP, HorseVisual.Jockey.RESTRAIN, HorseVisual.Jockey.UNSEATED, HorseVisual.Jockey.CELEBRATE][m.jockey]
 	v.action_time = -1.0; if _rec: v.start_distance = s
 	# 步態。HorseMotion.Gait：0 站 1 走 2 慢跑 3 奔跑 4 踉蹌 5 跌倒 6 跳躍

@@ -50,6 +50,7 @@ func apply(u: float, dt: float) -> void:
 			Stage.TROT: h.transform = _file(i, x, TROT); h.stroll(V.TROT, TROT * x + i * 1.3, TROT, dt, cut)
 			Stage.CANTER: h.transform = _file(i, x, CANTER); v.head_height -= .15; h.stroll(V.CANTER, CANTER * x + i * 1.7, CANTER, dt, cut)
 			Stage.LOAD: _load(i, h, x, dt, cut)
+	if k == Stage.PADDOCK: course.paddock.set_leads(horses)
 	course.gate.set_race_time(-1.0); course.gate.visible = k == Stage.LOAD      # 有些距離的閘門就在看台前的直線上
 	for i in n: course.gate.set_rear(i, 0.0 if k != Stage.LOAD else (1.0 - smoothstep(.4, 1.3, x - _late[i].at) if _late.has(i) else 0.0))
 
