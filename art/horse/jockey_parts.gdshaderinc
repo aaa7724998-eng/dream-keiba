@@ -6,26 +6,35 @@ uniform bool side_hair = true;     // 長鬢髮
 uniform float female = 0.0;        // 0 男 1 女：袖子與身形粗細、五官
 uniform float jaw = 0.0;           // 下顎 0 尖窄 1 寬而長
 bool hidden(int p) { return (p == 6 || p == 11) && !goggles || (p == 10 || p == 12) && goggles || p == 22 && !side_hair; }
-// 飄動：HorseVisual._flow() 以彈簧算出「實際垂向減去原本垂向」，座標同蒙皮後的頂點。1 靠近髮根、2 髮尾，落後較多
-uniform vec3 flow1 = vec3(0.0); uniform vec3 flow2 = vec3(0.0); uniform vec3 hem = vec3(0.0); uniform vec3 scarf = vec3(0.0);
+// 飄動：HorseVisual._flow() 以彈簧算出「實際垂向減去原本垂向」，座標同蒙皮後的頂點。flow1 靠近髮根；flow2 髮尾，慢、中、快三種，每束依編號混合；hem 四片下擺各一
+uniform vec3 flow1 = vec3(0.0); uniform vec3 flow2[3]; uniform vec3 hem[4]; uniform vec3 scarf = vec3(0.0); uniform mat3 head_rot = mat3(1.0);      // 頭骨的朝向
 uniform vec4 flutter = vec4(0.0);  // xyz 抖動的方向與幅度、w 時鐘（弧度，2π 一循環，所以頻率都用整數）
 uniform vec3 head_c = vec3(0.0, 1.5, 0.0); uniform vec3 back_a = vec3(0.0); uniform vec3 back_b = vec3(0.0, 1.0, 0.0); uniform vec3 hip_a = vec3(0.1, 0.85, 0.0); uniform vec3 hip_b = vec3(-0.1, 0.85, 0.0); uniform vec3 back_n = vec3(0.0, 0.0, -1.0);
 // s 為離固定點的公尺數。位移沿髮束積分，所以長度大致不變
 vec3 flow(vec3 v, int p, vec2 uv, vec3 n, float s) {
-	float k = s * s * 1.4; float w = flutter.w; vec3 o = v;
+	float w = flutter.w; float gust = length(flutter.xyz); vec3 o = v;
 	if (p == 23) {
-		float f = sin(w * 9.0 + uv.x * 7.0 - s * 30.0) + 0.6 * sin(w * 14.0 - uv.x * 11.0 - s * 22.0); vec3 d = hem * s * (0.4 + 0.6 * uv.y) + flutter.xyz * f * s * 0.45; v += d + n * length(flutter.xyz) * (0.18 + 0.42 * f) * s * uv.y;
-		vec3 ab = hip_b - hip_a; vec3 c = hip_a + ab * clamp(dot(v - hip_a, ab) / dot(ab, ab), 0.0, 1.0); vec3 e = v - c; float l = length(e); return l < 0.116 ? c + e * (0.116 / max(l, 0.001)) : v;      // 披在臀部外面
+		int i = uv.x < 0.0 ? (uv.x < -0.52 ? 0 : 1) : (uv.x < 0.52 ? 2 : 3); float ph = float(i) * 1.9; float f = sin(w * float(8 + i % 3) + ph - s * 26.0 + uv.x * 2.0) + 0.5 * sin(w * 15.0 - ph * 2.3 - s * 20.0);
+		v += hem[i] * (i == 1 || i == 2 ? 1.0 : 0.5) * s * (0.4 + 0.6 * uv.y) + flutter.xyz * f * s * 0.40 + n * gust * (0.30 + 0.60 * f) * s * uv.y;
+		vec3 ab = hip_b - hip_a; float q = dot(ab, ab); vec3 c0 = hip_a + ab * clamp(dot(o - hip_a, ab) / q, 0.0, 1.0); vec3 c = hip_a + ab * clamp(dot(v - hip_a, ab) / q, 0.0, 1.0); vec3 e = v - c; float l = length(e); float crouch = smoothstep(0.25, 0.75, back_n.y); float r = max(length(o - c0), 0.116 + (i == 1 || i == 2 ? 0.044 : 0.0) * smoothstep(0.0, 0.09, s) * crouch); return (l < r ? c + e * (r / max(l, 0.001)) : v) + n * 0.26 * s * uv.y * (1.0 - crouch);      // 站直時尾端微微外張。披在臀部外面，不比原本更貼近；俯身時臀部較突出，撐開一點
 	}
-	float id = floor((mod(uv.x + 5.0, 102.0) - 4.15) / 1.7);
-	float dif = p == 15 || p == 18 ? 0.25 : 2.4;      // 長髮成一束一起擺，短髮各擺各的
-	vec3 rip = flutter.xyz * (sin(w * 8.0 + id * dif - s * 24.0) + 0.5 * sin(w * 13.0 + id * dif * 1.7 - s * 34.0)) * s;
-	if (p == 19) return v + scarf * s + rip * 0.6;
-	float g = p == 13 ? 0.40 : (p == 14 ? 0.60 : (p == 22 ? 0.75 : 1.0));
-	v += (flow1 * (s - k) + flow2 * k + rip) * g;
+	if (p == 19) return v + scarf * s + flutter.xyz * (sin(w * 8.0 - s * 24.0) + 0.5 * sin(w * 13.0 - s * 34.0)) * s * 0.6;
+	int style = int(floor((uv.x + 5.0) / 102.0)); int id = int(floor((mod(uv.x + 5.0, 102.0) - 4.15) / 1.7)); float ph = float(id) * 2.4; float h = fract(float(id) * 0.618 + float(style) * 0.37);      // 每束的編號與亂數
+	bool tail = p == 15 || p == 18; bool braid = tail && style == 2 && id < 9; if (braid || p == 18) { h = 0.4; ph = 0.0; }      // 辮子編在一起，整條動
+	vec3 tip = h < 0.5 ? mix(flow2[0], flow2[1], h * 2.0) : mix(flow2[1], flow2[2], h * 2.0 - 1.0); float k = s * s * 1.4;
+	float g = (p == 13 ? 0.40 : (p == 14 ? 0.62 : (p == 22 ? 0.78 : 1.0))) * (tail ? 1.0 : mix(0.75, 1.25, fract(h * 7.3)));
+	vec3 rip = flutter.xyz * (sin(w * float(7 + id % 3) + ph - s * 9.0) + 0.35 * sin(w * 13.0 + ph * 1.7 - s * 14.0)) * s * (tail ? 0.75 : 1.0); v += (flow1 * (s - k) + tip * k + rip) * g;
+	float open = min(gust * 3.5 + length(flow2[2] - flow2[0]) * 0.9, 1.0);      // 風大或正在甩動時散開
+	if (tail && !braid && p == 15) {      // 每束只往自己那一側離開束心，所以不會互相穿過
+		float th = style == 0 ? float(id - 35) * 1.0472 + 0.3 : (style == 1 ? float(id % 4) * 1.5708 + 0.4 : float(id - 9) * 3.1416); vec3 dir = normalize(tip - head_rot[1]); vec3 x = normalize(head_rot[0] - dir * dot(dir, head_rot[0])); vec3 z = cross(x, dir);
+		v += (x * cos(th) + z * sin(th) * 0.75) * s * s * (0.12 + open * (0.75 + 0.35 * sin(w * float(3 + id % 3) + ph)));
+	} else if (!tail) {      // 短髮：相鄰的束一高一低翹起，左右錯開不到半束寬
+		vec3 r = o - head_c; r = normalize(r - head_rot[1] * dot(r, head_rot[1])); float amp = p == 13 ? 0.35 : 1.0;
+		v += (r * (h * 0.55 + 0.12 * sin(w * float(4 + id % 4) + ph)) + cross(head_rot[1], r) * 0.16 * sin(ph + w * float(2 + id % 3))) * s * open * amp;
+	}
 	float r0 = length(o - head_c); vec3 q = v - head_c; float r1 = length(q); if (r1 < r0) v = head_c + q * (r0 / max(r1, 0.001));      // 不會比原本更靠近頭
-	if (p == 15 || p == 18) {      // 長髮不穿過背部
-		vec3 ab = back_b - back_a; vec3 c = back_a + ab * clamp(dot(v - back_a, ab) / dot(ab, ab), 0.0, 1.0); vec3 e = v - c; float up = dot(e, back_n); float side2 = max(dot(e, e) - up * up, 0.0); float need = sqrt(max(0.0190 - side2, 0.0)) - up; if (up > -0.10) v += back_n * max(need, 0.0) * 0.72; v.y = max(v.y, 0.03);
+	if (tail) {      // 長髮不穿過背部
+		vec3 ab = back_b - back_a; vec3 c = back_a + ab * clamp(dot(v - back_a, ab) / dot(ab, ab), 0.0, 1.0); vec3 e = v - c; float up = dot(e, back_n); float side2 = max(dot(e, e) - up * up, 0.0); float need = sqrt(max(0.0190 - side2, 0.0)) - up; v += back_n * (need + sqrt(need * need + 0.0009)) * 0.5 * 0.80 * smoothstep(-0.14, -0.04, up) * smoothstep(0.02, 0.12, s); v.y = max(v.y, 0.03);
 	}
 	return v;
 }

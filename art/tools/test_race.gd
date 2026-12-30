@@ -332,7 +332,16 @@ func _flow() -> void:
 	run.call(0.0, 60.0, 3.0); check(v._fl_d[1].length() < .25, "站立時長髮回到原本位置，偏移 %.2f" % v._fl_d[1].length())
 	run.call(16.0, 60.0, 2.0); check(v._fl_d[1].z < -.5, "奔跑時長髮往後飄 %.2f" % v._fl_d[1].z); v.position.z += 500.0; v.refresh(1.0 / 60); check(v._fl_vel.length() < 20.0, "瞬間換位置不甩動")
 	for fps in [12.0, 30.0, 60.0, 120.0]: var top: float = run.call(16.0, fps, 2.0); check(is_finite(top) and top < 1.5, "%d fps 最大偏移 %.2f" % [fps, top])
-	var keep := v._fl_d[1]; for k in 5: v.refresh(0.0)
+	# 逐束分開：急停後慢、中、快三種髮尾與四片下擺的位置要不同；束的編號要落在格子裡，同一束不能被切成兩個編號
+	run.call(16.0, 60.0, 2.0); var apart := 0.0; var hem := 0.0
+	for k in 30: run.call(2.0, 60.0, 1.0 / 60); apart = maxf(apart, v._fl_d[1].distance_to(v._fl_d[3])); hem = maxf(hem, v._fl_d[5].distance_to(v._fl_d[7]))
+	check(apart > .15 and hem > .03, "急停時髮束最多錯開 %.2f、下擺 %.2f" % [apart, hem]); var cut := 0
+	for mi: MeshInstance3D in v.jockey_skel.find_children("*", "MeshInstance3D", true, false):
+		var a := mi.mesh.surface_get_arrays(0)
+		for k in a[Mesh.ARRAY_COLOR].size():
+			if int(a[Mesh.ARRAY_COLOR][k].r * 25.5 + .5) in [13, 14, 15, 22] and a[Mesh.ARRAY_COLOR][k].b > .01: var u := fposmod((fposmod(a[Mesh.ARRAY_TEX_UV][k].x + 5.0, 102.0) - 4.15) / 1.7, 1.0); cut += int(u < .15 or u > .85)
+	check(cut == 0, "每束頭髮只有一個編號")
+	run.call(16.0, 60.0, 1.0); var keep := v._fl_d[1]; for k in 5: v.refresh(0.0)
 	check(keep == v._fl_d[1], "暫停時停住"); var t0 := Time.get_ticks_usec(); for k in 2000: v._flow(1.0 / 60)
 	print("  每匹近處的馬每畫面 %.0f 微秒（這台電腦）" % ((Time.get_ticks_usec() - t0) / 2000.0)); v.free()
 func _tris(sk: Node) -> int:
