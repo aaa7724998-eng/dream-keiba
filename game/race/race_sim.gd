@@ -233,6 +233,12 @@ func _step() -> bool:
 	_tail += DT
 	return _tail < 6.0
 var _tail := 0.0
+
+## 落馬的騎師會往前滾一小段才停下，後面的馬要繞開
+const ROLL := 0.97           ## 以落馬時的速度再滑幾秒的距離
+const JOCKEY_ROOM := 1.9     ## 馬身中線要離騎師多遠
+var fallen: Array = []       ## 地上的騎師 [里程, 橫向位置, 馬]
+
 var wet_now := 0.0
 var wet_k := PackedFloat32Array()      ## 每匹馬受濕度影響的程度
 
@@ -478,6 +484,10 @@ func _choose(i: int, near: Array[int], target: float, R: float, rem: float) -> v
 			continue
 		var reach := target
 		var pen := 0.0
+		for q in fallen:
+			var ahead: float = q[0] - s[i]
+			if q[2] != i and ahead > 0.0 and ahead < 60.0:
+				pen += maxf(0.0, JOCKEY_ROOM - absf(g - q[1])) * 5.0
 		for j in near:
 			var ds := s[j] - s[i]
 			var dl := minf(absf(lat[j] - g), absf(goal[j] - g))
@@ -594,6 +604,7 @@ func _stumble(i: int, by: int, sev: float) -> void:
 	elif r < (P_FALL + P_UNSEAT) * steady:
 		st[i] = State.LOOSE
 		_event("unseated", i, by)
+		fallen.append([s[i] + v[i] * ROLL, lat[i], i])
 	else:
 		st[i] = State.STUMBLE
 		timer[i] = 1.2

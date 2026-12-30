@@ -1,6 +1,6 @@
 class_name RaceSound
 extends Node
-## 現場音：蹄聲、觀眾、雨、閘門。音檔為合成的佔位音效。觀眾少的比賽聽得到馬蹄聲。
+## 現場音：蹄聲、觀眾、雨、閘門。音檔剪接自 CC0 的真實錄音（assets/sfx/CREDITS.md）。觀眾少的比賽聽得到馬蹄聲。
 
 var on := true
 var duck := false        ## 播報說話時把現場音壓低，聽得清楚台詞
@@ -11,10 +11,7 @@ var _t := -99.0
 
 func _ready() -> void:
 	for n in ["murmur", "roar", "rain", "hooves", "gasp", "gate"]:
-		var s: AudioStreamWAV = load("res://assets/sfx/%s.wav" % n).duplicate()
-		if n in ["murmur", "roar", "rain", "hooves"]:
-			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			s.loop_end = int(s.get_length() * s.mix_rate)   # 匯入時會壓縮，不能用資料大小換算
+		var s: AudioStreamWAV = looped(n) if n in ["murmur", "roar", "rain", "hooves"] else load("res://assets/sfx/%s.wav" % n)
 		var p := AudioStreamPlayer.new()
 		p.stream = s
 		p.volume_db = -80.0
@@ -22,6 +19,12 @@ func _ready() -> void:
 		_p[n] = p
 		if s.loop_mode:
 			p.play()
+
+static func looped(n: String) -> AudioStreamWAV:
+	var s: AudioStreamWAV = load("res://assets/sfx/%s.wav" % n).duplicate()
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_end = int(s.get_length() * s.mix_rate)   # 匯入時會壓縮，不能用資料大小換算
+	return s
 
 func _vol(n: String, x: float, k: float) -> void:
 	var p: AudioStreamPlayer = _p[n]

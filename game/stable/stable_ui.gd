@@ -71,6 +71,7 @@ func _play_clip(kind: String) -> void:
 		all.append(mate)
 	clip.setup(CLIP[kind], all)
 	clip_t = 0.0
+	sfx.run = CLIP[kind] != TrainingScene.Kind.REST
 	_clip_step(0.0)
 
 func _clip_step(dt: float) -> void:
@@ -85,6 +86,7 @@ func _end_clip() -> void:
 	if clip_t < 0.0:
 		return
 	clip_t = -1.0
+	sfx.run = false
 	clip.finish()
 	remove_child(clip)
 	add_child(stage)
@@ -512,6 +514,8 @@ func home() -> void:
 		_text(body, note, 22, SOFT)
 	for x in s.log_lines:
 		_text(body, "助手　" + x, 20, SOFT)
+	for x in s.news:
+		_text(body, "新聞　" + x, 20, SOFT)
 	if h.done:
 		_text(body, "這匹馬本週已經安排好了。", 23, GREEN)
 	elif h.hurt > 0:
@@ -634,6 +638,8 @@ func plan() -> void:
 				continue
 			var v := _race_card(body, r)
 			var no := s.refuse(s.horse, r)
+			if s.champs.has(r.name):
+				_text(v, "上一屆冠軍　%s" % s.champs[r.name][1], 21, GOLD)
 			_text(v, "%s（%s）　%s" % ["本週" if k == 0 else "%d 週後" % k, RaceCalendar.month(r.week), "可以報名" if no == "" else no], 21, GREEN if no == "" else SOFT)
 
 func _sky(r: Dictionary) -> String:
@@ -666,6 +672,14 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
 		o.custom_minimum_size.x = 110
 		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var note := PackedStringArray()
+		var cv := Rivals.line(s, e.name) if i != me else ""
+		if cv != "":
+			note.append(cv)
+		if me >= 0 and i != me and s.faced.has(e.name):
+			note.append("跟你同場 %d 次，贏你 %d 次" % [s.faced[e.name][0], s.faced[e.name][1]])
+		if not note.is_empty():
+			_text(v, "　　　" + "　".join(note), 18, SOFT)
 
 var bet_kind := 0
 var bet_pick: Array = []
@@ -945,6 +959,7 @@ func office() -> void:
 	var a := _row(body)
 	_button(a, "買馬", offers)
 	_button(a, "牧場與配種", farm)
+	_button(a, "名馬榜", ranking)
 	var v := _card(body)
 	_text(v, "設施", 24, GOLD)
 	for id in Stable.FACILITY:
@@ -961,6 +976,19 @@ func office() -> void:
 
 var dad_i := 0
 var mum_i := 0
+func ranking() -> void:
+	_page(0.05, office)
+	_text(body, "名馬榜", 32, GOLD)
+	_text(body, "現役馬在公開賽、重賞和 G1 的成績。", 21, SOFT)
+	var k := 0
+	for q in Rivals.ranking(s):
+		k += 1
+		var v := _card(body)
+		_text(v, "%d　%s%s" % [k, q.name, "（自己的馬）" if q.mine else ("（宿敵）" if s.is_foe(q.name) else "")], 24, GOLD if q.mine else Color.WHITE)
+		_text(v, "%d 戰 %d 勝　G1 %d 勝　重賞 %d 勝　獎金 %s 萬%s" % [q.starts, q.wins, q.g1, q.big, _num(q.earned), "\n代表作　" + q.best if q.best != "" else ""], 21, SOFT)
+	if k == 0:
+		_text(body, "還沒有馬在公開賽以上得名，過幾週再來看。", 23)
+
 func farm() -> void:
 	_page(0.05, office)
 	_text(body, "牧場", 32, GOLD)

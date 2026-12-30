@@ -35,7 +35,9 @@ var studs: Array[Horse] = []     ## 引退後留在牧場繁殖
 var nursery: Array[Horse] = []   ## 等待空馬房的幼駒
 var foals: Array = []        ## 已配種、隔年加入 [{horse, year}]
 var public_studs: Array[Horse] = []      ## 外面牧場可以配種的馬，每年更新；前三匹公、後三匹母
-var rivals: Array = []       ## [{name, seed, level}]
+var rivals: Array = []       ## [{name, seed, level, cv}]，cv 見 Rivals
+var champs := {}             ## 重賞名 -> 最近的冠軍 [年, 馬名, 種子]
+var news: Array = []         ## 上週沒參加的重賞結果
 var faced := {}              ## 對手名 -> [同場次數, 輸給牠幾次]
 var past: Array = []         ## 離開馬房的馬 [{name, age, starts, wins, big, earned, why}]
 var trophies: Array = []     ## [{year, name, cls, horse}]，cls 6 為榮譽
@@ -73,7 +75,7 @@ static func fresh(seed_value: int) -> Stable:
 	return s
 
 # ---------- 存檔 ----------
-const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out"]
+const KEYS := ["sd", "year", "week", "money", "cur", "rivals", "faced", "past", "trophies", "report", "tactic", "jockey", "level_of", "bets", "staked", "used", "log_lines", "year_log", "summary", "out", "champs", "news"]
 const HERDS := ["horses", "studs", "nursery", "public_studs"]
 
 static func exists() -> bool:
@@ -314,6 +316,7 @@ func _advance() -> void:
 
 func next_week() -> void:
 	log_lines = []
+	news = Rivals.week(self)
 	for h in horses:
 		if h.auto and not h.done and not h.retired:
 			var o := _work(h, Training.choose(h), 1)
@@ -368,6 +371,7 @@ func _next_year() -> void:
 	for r in rivals:      # 對手也會世代交替
 		if rng.randf() < 0.3:
 			faced.erase(r.name)
+			r.erase("cv")
 			r.seed = rng.randi()
 			r.name = spare_name()
 	for k in rivals.size():
@@ -506,7 +510,9 @@ func _settle(r: Dictionary, order: Array) -> Array:
 
 ## 看別人的比賽，只結算馬券
 func watch(r: Dictionary, x: RaceSetup) -> RaceRecording:
+	x.story = {"pre": Story.stars(self, x, r, -1).slice(0, 2)}
 	var rec := RaceSim.run(x)
+	Rivals.note(self, r, rec.order.map(func(k): return x.entries[k].name), x.entries.map(func(e): return e.name))
 	used.append(r.id)
 	report = RaceReport.brief(rec, Odds.new(x))
 	report.race = r.duplicate()
@@ -560,6 +566,7 @@ func run(r: Dictionary, x: RaceSetup) -> RaceRecording:
 			trophies.append({"year": year, "name": r.name, "cls": r.cls, "horse": h.name})
 			_series(h)
 	x.story.post = Story.after(self, rec, i, r, place)
+	Rivals.note(self, r, rec.order.map(func(k): return x.entries[k].name), x.entries.map(func(e): return e.name))
 	_after(rec, i, place)
 	used.append(r.id)
 	h.done = true

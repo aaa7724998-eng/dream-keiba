@@ -164,6 +164,7 @@ func _saves() -> void:
 		DirAccess.remove_absolute(Stable.path + q)
 	_systems()
 	_world()
+	_rivals()
 	_odds()
 
 func _systems() -> void:
@@ -304,3 +305,53 @@ func _world() -> void:
 	x.turn_wet = minf(1.0, x.wetness + 0.4)
 	var wet := RaceSim.run(x)
 	check(wet.times[wet.finish_order[0]] > rec.times[rec.finish_order[0]], "比賽中下雨，時間變慢 %.1f 秒" % (wet.times[wet.finish_order[0]] - rec.times[rec.finish_order[0]]))
+
+## 對手的生涯
+func _rivals() -> void:
+	var s := Stable.fresh(91)
+	s.buy(0)
+	s.set_name("測試小馬")
+	s.money = 100000
+	var news := 0
+	var close := 0
+	var t0 := Time.get_ticks_msec()
+	for w in 48 * 3:
+		s.horse.done = true
+		s.next_week()
+		news += s.news.size()
+		s.summary = {}
+		var last := []
+		for q in s.rivals:
+			if q.has("cv") and q.cv.last == s.year * 48 + s.week - 1:
+				last.append(q.name)
+		close += last.size()
+	print("對手三年：新聞 %d 則、每週平均 %.1f 匹出賽、%d 毫秒" % [news, close / 144.0, Time.get_ticks_msec() - t0])
+	var top := Rivals.ranking(s)
+	for q in top.slice(0, 5):
+		print("  %s　%d 戰 %d 勝　G1 %d　重賞 %d　%d 萬　%s" % [q.name, q.starts, q.wins, q.g1, q.big, q.earned, q.best])
+	check(news >= 60 and top.size() >= 8, "對手會自己比賽、有名馬榜")
+	check(top[0].g1 >= top[4].g1 and top[0].starts <= 48, "名馬榜依 G1 排序、出賽次數合理")
+	check(s.champs.size() >= 15 and s.champs.values().all(func(q): return q[0] >= s.year - 1), "每場重賞都有上一屆冠軍")
+	check(s.save(), "對手戰績能存檔")
+	var b := Stable.load_file()
+	check(b.champs == s.champs and Rivals.ranking(b) == top, "對手戰績讀檔後相同")
+	for q in b.rivals:      # 舊存檔沒有戰績
+		q.erase("cv")
+	b.champs = {}
+	b.horse.done = true
+	b.next_week()
+	check(Rivals.line(b, "沒有這匹") == "", "舊存檔也能接著玩")
+	# 介紹去年的冠軍；看完的比賽會記進戰績
+	var r := {}
+	for k in 48:
+		for q in s.races(k):
+			if r.is_empty() and q.cls == RaceCalendar.Cls.G1:
+				r = q
+	var x := s.prepare(r, false)
+	s.champs[r.name] = [s.year - 1, x.entries[2].name, Rivals.seed_of(s, x.entries[2].name)]
+	var a := Story.stars(s, x, r, -1)
+	check(not a.is_empty() and a[0] == ["s_defend", {"a": 2}], "解說會介紹上一屆冠軍")
+	s.champs[r.name][2] += 1
+	check(not Story.stars(s, x, r, -1).has(["s_defend", {"a": 2}]), "同名的下一代不會被當成冠軍")
+	var rec := s.watch(r, x)
+	check(s.champs[r.name].slice(0, 2) == [s.year, x.entries[rec.order[0]].name], "看過的比賽會更新冠軍")

@@ -54,7 +54,25 @@ static func before(s: Stable, x: RaceSetup, i: int, r: Dictionary) -> Dictionary
 			o.append(["s_back", a])
 	if h.sire != "" and s.studs.any(func(q): return q.name in [h.sire, h.dam] and q.wins(Cls.GRADED) > 0):
 		o.append(["s_blood", a])
+	var star := stars(s, x, r, i)
+	if not star.is_empty() and not o.any(func(q): return q[0] == "s_foe"):
+		o.insert(mini(1, o.size()), star[0])
 	return {"pre": o.slice(0, 2), "post": [], "foes": foes}
+
+## 重賞裡值得介紹的對手：去年的冠軍、贏過 G1 的馬
+static func stars(s: Stable, x: RaceSetup, r: Dictionary, skip: int) -> Array:
+	var o := []
+	if r.cls < Cls.GRADED:
+		return o
+	for k in x.entries.size():
+		var n: String = x.entries[k].name
+		if k == skip:
+			continue
+		if s.champs.get(r.name, []) == [s.year - 1, n, Rivals.seed_of(s, n)]:
+			o.push_front(["s_defend", {"a": k}])
+		elif Rivals.of(s, n).get("g1", 0) > 0:
+			o.append(["s_champ", {"a": k}])
+	return o
 
 ## 在戰績與獎盃更新之後呼叫
 static func after(s: Stable, rec: RaceRecording, i: int, r: Dictionary, place: int) -> Array:

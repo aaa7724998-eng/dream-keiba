@@ -17,6 +17,7 @@ func _init() -> void:
 	_races()
 	_style_spread()
 	_tactics()
+	_fallen_jockey()
 	print("全部通過" if bad == 0 else "%d 項失敗" % bad)
 	quit(1 if bad else 0)
 
@@ -80,6 +81,31 @@ func _races() -> void:
 	check(sorted, "衝線順序與時間一致")
 	check(jump < 2.6, "沒有瞬間移動（每 0.1 秒最多 %.2f m）" % jump)
 	check(overlap < samples * 0.0005, "馬身重疊極少（%d / %d）" % [overlap, samples])
+
+## 落馬的騎師躺在地上時，後面的馬要繞開
+func _fallen_jockey() -> void:
+	var seen := 0
+	var near := 0
+	var passed := 0
+	for sd in [4226, 4807, 5220]:
+		for far in [60.0, 45.0]:
+			var sim := RaceSim.new()
+			sim._prepare(make(sd))
+			while sim.t < 20.0:
+				sim._step()
+			var i := sim.ord[1]
+			var at := [sim.s[i] + far, sim.lat[sim.ord[sim.n / 2]], i]
+			sim.fallen.append(at)
+			seen += 1
+			for k in 120:
+				var was := sim.s.duplicate()
+				sim._step()
+				for j in sim.n:
+					if j != i and was[j] < at[0] and sim.s[j] >= at[0]:
+						passed += 1
+						near += int(absf(sim.lat[j] - at[1]) < 0.9)
+	print("地上的騎師 %d 次：%d 匹馬經過，%d 匹太近" % [seen, passed, near])
+	check(passed > 30 and near <= passed / 20, "後面的馬會繞開騎師")
 
 func _style_spread() -> void:
 	var sum := [0.0, 0.0, 0.0, 0.0]
