@@ -10,7 +10,8 @@ var _lift := 0.0
 var _who := -1               ## 正在跟拍的馬
 var _soft := {}              ## 平滑中的數值 -> [目前值, 變化速度]
 var _spot := 0.0             ## 定點鏡頭的位置（離終點公尺數）
-## 為了避免頭暈：不加晃動、不歪斜（地平線永遠水平）、跟拍時不改變視角大小
+## 傾斜角度（度）。鏡頭不加晃動：手機畫面小，抖動看起來像故障
+const ROLL := {"low": -5.0, "duel": 4.0, "chase": 3.0, "pass": -3.0}
 
 func _init(r: RaceRecording, c: CourseVisual, h: Array[RaceHorse]) -> void:
 	rec = r
@@ -75,26 +76,26 @@ func apply(cam: Camera3D, kind: String, focus: int, t: float, dt: float, cut: bo
 		"chase":    # 緊追在後，看得到前面還有幾匹
 			pos = course.point(rem + 6.2, la + 1.3, 2.3)
 			look = course.point(rem - 9.0, la - 0.4, 1.35)
-			fov = 58.0
+			fov = lerpf(58.0, 70.0, u)
 		"face":     # 騎師與馬頭的正面特寫
 			pos = course.point(rem - 4.6, la + 2.4, 2.0)
 			look = course.point(rem + 0.75, la + 0.1, 1.78)
-			fov = 30.0
+			fov = lerpf(31.0, 26.0, u)
 		"pass":     # 架在場邊不動，馬群從面前呼嘯而過
 			if cut:
 				_spot = rem - 26.0
 			pos = course.point(_spot, la + 6.5, 1.0)
 			look = course.point(rem + 1.0, la, 1.3)
 			fov = clampf(rad_to_deg(2.0 * atan(3.4 / maxf(pos.distance_to(look), 1.0))), 22.0, 56.0)
-		"sweep":    # 第四彎出口的升降鏡頭，由高處緩緩降到馬群前方
+		"sweep":    # 第四彎出口的升降鏡頭，由高處俯衝到馬群面前
 			var k2 := smoothstep(0.0, 1.0, u)
-			pos = course.point(rem - lerpf(36.0, 24.0, k2), lerpf(w * 0.7, la + 5.5, k2), lerpf(12.0, 5.0, k2))
-			look = course.point(rem + lerpf(9.0, 5.0, k2), la + 1.5, 1.2)
-			fov = 40.0
+			pos = course.point(rem - lerpf(40.0, 17.0, k2), lerpf(w * 0.9, la + 4.5, k2), lerpf(17.0, 1.9, k2))
+			look = course.point(rem + lerpf(12.0, 3.0, k2), la + 1.5, 1.2)
+			fov = lerpf(44.0, 36.0, k2)
 		"rider":
 			pos = course.point(rem + RaceHorse.NOSE + 0.35, la, 2.45)
 			look = course.point(rem + RaceHorse.NOSE - 9.0, la, 1.5)
-			fov = 60.0
+			fov = 72.0
 		"close":
 			pos = course.point(rem - 1.4, la + 7.5 * _side, (1.6 if _side > 0.0 else 2.7) + _lift)      # 內側要高一點，欄杆才不會擋住馬身
 
@@ -133,6 +134,8 @@ func apply(cam: Camera3D, kind: String, focus: int, t: float, dt: float, cut: bo
 			fov = 62.0
 	cam.fov = fov
 	cam.look_at_from_position(pos, look)
+	if ROLL.has(kind):
+		cam.rotate_object_local(Vector3.BACK, deg_to_rad(ROLL[kind]))
 
 ## 讓數值柔順地移向目標（起步與停下都是漸進的），time 約為到達的秒數。切換鏡頭後第一次直接到位
 func _ease(k: String, to: float, dt: float, time: float) -> float:
@@ -162,7 +165,7 @@ static func _limit(x: float, lo: float, hi: float) -> float:
 	x = hi - W * log(1.0 + exp((hi - x) / W)) if x > lo + (hi - lo) * 0.5 else x
 	return lo + W * log(1.0 + exp((x - lo) / W)) if x < lo + (hi - lo) * 0.5 else x
 
-## 特寫前先看哪一側沒有別的馬擋住；外側有馬擋住就把鏡頭架高
+## 特寫前先看哪一側沒有別的馬擋住；兩側都有就把鏡頭架高
 func _choose_side(i: int, t: float, rem: float, la: float) -> void:
 	var block := [0.0, 0.0]
 	for x in [0.0, 0.7, 1.4]:
@@ -173,6 +176,6 @@ func _choose_side(i: int, t: float, rem: float, la: float) -> void:
 			var dl := rec.sample(rec.lat, q, t + x) - rec.sample(rec.lat, i, t + x)
 			if ds > -3.2 and ds < 4.5 and absf(dl) < 9.0 and absf(dl) > 0.3:
 				block[0 if dl > 0.0 else 1] += 1.0
-	# 內側要退到內欄裡面，欄杆會在眼前快速掠過，看了容易頭暈，所以外側擋得很嚴重才用
-	_side = 1.0 if block[0] <= block[1] + 4.0 else -1.0
-	_lift = 1.7 if block[0 if _side > 0.0 else 1] > 0.5 else 0.0
+	# 內側要退到內欄裡面，稍微扣分
+	_side = 1.0 if block[0] <= block[1] + 0.5 else -1.0
+	_lift = 1.7 if minf(block[0], block[1]) > 0.5 else 0.0
