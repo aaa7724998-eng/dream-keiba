@@ -23,10 +23,10 @@ static func grade(p: Node, k: int, t: String) -> Control:
 	return _pen(p, Vector2(UiKit.width(t, 21) + 34, 36), func(c): var r := Rect2(0, 1, c.size.x - 8, 34); UiKit.slab(c, r, Color("2a8f4f") if t.ends_with("III") else cls_color(k)); UiKit.text(c, r.get_center() + Vector2(3, 0), t, 21, Color.WHITE, 1, UiKit.slant()))
 ## 賽道輪廓，橘色為這場要跑的距離
 static func track(p: Node, idx: int, dist: float) -> Control:
-	var c0 := Course.load_index(idx, dist); var b := UiKit.track_bounds(c0); return _pen(p, Vector2(150, 74), func(c):
+	var c0 := Course.load_index(idx, dist); var b := UiKit.track_bounds(c0, dist); return _pen(p, Vector2(150, 74), func(c):
 		var at := func(rem: float) -> Vector2: return UiKit.track_at(c0.locate(rem, c0.width * .5)[0], b, Rect2(Vector2.ZERO, c.size))
 		var ring := PackedVector2Array(); for q in 49: ring.append(UiKit.track_at(c0.loop(c0.lap * q / 48.0, c0.width * .5)[0], b, Rect2(Vector2.ZERO, c.size)))
-		c.draw_polyline(ring, Color(1, 1, 1, .22), 7.0, true); var run := PackedVector2Array(); for q in 41: run.append(at.call(minf(dist, c0.lap) * q / 40.0))
+		c.draw_polyline(ring, Color(1, 1, 1, .22), 7.0, true); var run := PackedVector2Array(); for q in 41: run.append(at.call(dist * q / 40.0))
 		c.draw_polyline(run, UiKit.HOT2, 3.5, true); c.draw_circle(run[-1], 5.0, UiKit.IVORY); c.draw_circle(run[0], 6.5, UiKit.HOT))
 
 ## 數值環

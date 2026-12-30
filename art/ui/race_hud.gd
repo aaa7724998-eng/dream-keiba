@@ -45,6 +45,7 @@ var _leads: Array = []
 var _home_t := 0.0
 var _win_t := 0.0
 var _mini := PackedVector2Array()
+var _lane := PackedVector2Array()      ## 小賽道圖上的起跑延伸道
 var _bounds := Rect2()
 var _live := true
 var _pulse := 0.0
@@ -67,7 +68,8 @@ func setup(r: RaceRecording, o: Odds, home_t: float, my: int, name_: String, rig
 	_y.resize(n); _on.resize(n); _oy.resize(n); _glow.resize(n); _px.resize(n); _on.fill(0.0); _oy.fill(0.0); _glow.fill(0.0); for i in n: _y[i] = i
 	visible = false; seg = {}; rank = []
 	_leads = r.events.filter(func(e): return e.type == "lead" and e.t > home_t - 25.0 and e.t < _win_t - 1.0)
-	var c := r.setup.course; _bounds = UiKit.track_bounds(c); _mini.clear(); for k in 97: _mini.append(c.loop(c.lap * k / 96.0, c.width * .5)[0])
+	var c := r.setup.course; _bounds = UiKit.track_bounds(c, r.setup.distance); _mini.clear(); _lane.clear(); for k in 97: _mini.append(c.loop(c.lap * k / 96.0, c.width * .5)[0])
+	if c.join < r.setup.distance: for k in 17: _lane.append(c.locate(lerpf(c.join, r.setup.distance, k / 16.0), c.width * .5)[0])
 
 func mini_point(q: Vector2, box: Rect2) -> Vector2: return UiKit.track_at(q, _bounds, box)
 
@@ -114,7 +116,10 @@ func _draw_top() -> void:
 	UiKit.text(c, Vector2(W - 44, 68), str(int(rem)), z, Color.WHITE if hot else UiKit.GOLD, 2, UiKit.slant()); UiKit.text(c, Vector2(W - 34, 78), "m", 24, Color.WHITE if hot else UiKit.SOFT)
 	var box := Rect2(W - 190, 112, 172, 78); UiKit.slab(c, Rect2(box.position - Vector2(18, 6), box.size + Vector2(40, 12)), Color(UiKit.INK, .62), .1)
 	var k := PackedVector2Array(); for q in _mini: k.append(mini_point(q, box))
-	c.draw_polyline(k, Color(1, 1, 1, .30), 5.0, true); var course := r.course; var run := PackedVector2Array(); var D := float(r.distance); var done := D - rem
+	c.draw_polyline(k, Color(1, 1, 1, .30), 5.0, true)
+	var e := PackedVector2Array(); for q in _lane: e.append(mini_point(q, box))
+	if e.size() > 1: c.draw_polyline(e, Color(1, 1, 1, .30), 5.0, true)
+	var course := r.course; var run := PackedVector2Array(); var D := float(r.distance); var done := D - rem
 	for q in 25: run.append(mini_point(course.locate(rem + minf(done, course.lap * .98) * (q / 24.0), course.width * .5)[0], box))
 	c.draw_polyline(run, Color(UiKit.HOT2, .9), 4.0, true)
 	c.draw_line(mini_point(course.locate(0.0, -course.width * .8)[0], box), mini_point(course.locate(0.0, course.width * 1.8)[0], box), Color.WHITE, 2.5)
@@ -125,7 +130,7 @@ func _draw_title() -> void:
 	var c := _top; var u := t + Director.INTRO; var a := smoothstep(.2, .7, u) * smoothstep(3.5, 3.0, u); var y := size.y * .36; var W := size.x; var x := (1.0 - smoothstep(.2, .8, u)) * -120.0
 	c.draw_set_transform(Vector2(x, 0)); UiKit.slab(c, Rect2(-40, y - 74, W + 100, 190), Color(UiKit.INK, .86 * a)); UiKit.slab(c, Rect2(-40, y - 82, W + 100, 8), Color(UiKit.GOLD, a)); UiKit.slab(c, Rect2(-40, y + 116, W + 100, 5), Color(UiKit.GRADE[grade], a))
 	var gw := 128.0; UiKit.slab(c, Rect2(44, y - 50, gw, 52), Color(UiKit.GRADE[grade], a)); UiKit.text(c, Vector2(44 + gw * .5 + 6, y - 24), UiKit.GRADE_NAMES[grade], 34, Color(1, 1, 1, a), 1, UiKit.slant())
-	UiKit.text(c, Vector2(204, y - 24), "%s　%s %d m" % [rec.setup.course.name, "泥地" if rec.setup.course.surface else "草地", rec.setup.distance], 28, Color(UiKit.SOFT, a)); UiKit.text(c, Vector2(44, y + 40), title, UiKit.fit(title, 62, W - 90), Color(UiKit.IVORY, a), 0, UiKit.slant())
+	UiKit.text(c, Vector2(204, y - 24), "%s　%s %d m" % [rec.setup.course.name, Course.label(Course.find(rec.setup.course.id)), rec.setup.distance], 28, Color(UiKit.SOFT, a)); UiKit.text(c, Vector2(44, y + 40), title, UiKit.fit(title, 62, W - 90), Color(UiKit.IVORY, a), 0, UiKit.slant())
 	UiKit.text(c, Vector2(46, y + 92), "%s　%s　%d 匹出賽" % [sky, hours, rec.n], 22, Color(UiKit.GOLD, a)); c.draw_set_transform(Vector2.ZERO)
 
 # ---------- 左側：順位 ----------

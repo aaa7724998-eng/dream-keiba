@@ -16,7 +16,7 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var c := Course.load_index(rep.race.course, rep.dist)
 	var box := Rect2(26, 20, size.x - 52, 230)
-	var ext := UiKit.track_bounds(c)
+	var ext := UiKit.track_bounds(c, rep.dist)
 	var k := minf(box.size.x / ext.size.x, box.size.y / ext.size.y)
 	var mid := ext.get_center()
 	var WIDE := 2.2      # 橫向誇張畫，才看得出內外側

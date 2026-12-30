@@ -234,7 +234,7 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 	add_child(world)
 	course = CourseVisual.new()
 	world.add_child(course)
-	CourseScenery.month = r.month
+	CourseScenery.month = _month(r)
 	course.build(r.course, r.distance, rec.n)
 	course.set_weather(r.weather, 1.0, r.wetness, r.rail_wear)
 	_turned = false
@@ -285,6 +285,12 @@ func _plan() -> void:
 	hud.sky = RaceSetup.WEATHER_NAMES[rec.setup.weather]
 	hud.hours = course.time_name() if course else ""
 	hud.setup(rec, odds, director.time_at(rec.setup.course.home), mine, _title(), rigs)
+
+## 這場比賽的月份，決定櫻花、紅葉與山頂積雪。自由觀賽由種子決定，下雪時一定是冬天
+func _month(r: RaceSetup) -> int:
+	if career and Stable.current and Stable.current.report.has("race"):
+		return (int(Stable.current.report.race.week) - 1) / 4 + 1
+	return 1 if r.weather == RaceSetup.Weather.SNOW else absi(hash([r.race_seed, "month"])) % 12 + 1
 
 func _title() -> String:
 	if career and Stable.current and Stable.current.report.has("race"):

@@ -705,7 +705,7 @@ func _race_card(p: Control, r: Dictionary) -> VBoxContainer:
 	var v := _card(p)
 	var c: Dictionary = Course.LIST[r.course]
 	var top := _row(v)
-	Widgets.grade(top, r.cls, r.grade if r.cls >= RaceCalendar.Cls.GRADED else RaceCalendar.NAMES[r.cls])
+	Widgets.grade(top, r.cls, r.grade)
 	_text(top, r.name + ("　" + RaceCalendar.limit(r) if RaceCalendar.limit(r) != "" else ""), 27, GOLD if r.cls >= RaceCalendar.Cls.GRADED else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var mid := _row(v)
 	var left := VBoxContainer.new()
