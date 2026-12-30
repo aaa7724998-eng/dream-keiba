@@ -20,7 +20,7 @@ static func runner(b: Button, i: int, n: int) -> void: badge(b, str(i + 1), UiKi
 ## 賽事等級：RaceCalendar.Cls 對應的顏色
 static func cls_color(k: int) -> Color: return UiKit.GRADE[3 if k >= 5 else (2 if k == 4 else (1 if k >= 1 else 0))]
 static func grade(p: Node, k: int, t: String) -> Control:
-	return _pen(p, Vector2(UiKit.width(t, 21) + 34, 36), func(c): var r := Rect2(0, 1, c.size.x - 8, 34); UiKit.slab(c, r, cls_color(k)); UiKit.text(c, r.get_center() + Vector2(3, 0), t, 21, Color.WHITE, 1, UiKit.slant()))
+	return _pen(p, Vector2(UiKit.width(t, 21) + 34, 36), func(c): var r := Rect2(0, 1, c.size.x - 8, 34); UiKit.slab(c, r, Color("2a8f4f") if t.ends_with("III") else cls_color(k)); UiKit.text(c, r.get_center() + Vector2(3, 0), t, 21, Color.WHITE, 1, UiKit.slant()))
 ## 賽道輪廓，橘色為這場要跑的距離
 static func track(p: Node, idx: int, dist: float) -> Control:
 	var c0 := Course.load_index(idx, dist); var b := UiKit.track_bounds(c0, dist); return _pen(p, Vector2(150, 74), func(c):

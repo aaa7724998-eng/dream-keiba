@@ -282,8 +282,8 @@ func _poles(distance: float) -> void:
 		for j in 3 if last.size() else 0: hb.quad(last[j], row[j], row[j + 1], last[j + 1], Color([.050,.085,.050][j], [.135,.205,.135][j], [.035,.050,.035][j], .05))
 		last = row
 	var hn := _node(hb.commit(), _mats.hedge); hn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# 轉播大螢幕，面向看台
-	var sb := MeshKit.new(); sb.xf = place(-_stand_a() * 0.0 + 55.0, -40.0); var X := -_dir
+	# 轉播大螢幕，面向看台。放在衝線之後，直線上的側面鏡頭才不會讓大字疊在名次表後面
+	var sb := MeshKit.new(); sb.xf = place(-62.0, -42.0); var X := -_dir
 	sb.box(Vector3(X * -.9, 10.0, 0), Vector3(1.6, 11.5, 30), Color(.16,.18,.20)); sb.box(Vector3(X * -.05, 10.0, 0), Vector3(.12, 10.3, 28.8), Color(.010,.030,.060), 4)
 	for z in [-11.0, 11.0]: sb.box(Vector3(X * -1.2, 2.2, z), Vector3(1.0, 4.6, 1.6), Color(.45,.47,.48))
 	_node(sb.commit(), _mats.structure)

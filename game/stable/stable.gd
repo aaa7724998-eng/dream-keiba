@@ -462,6 +462,7 @@ func prepare(r: Dictionary, with_me := true) -> RaceSetup:
 	x.race_seed = g.randi()
 	x.no = r.no
 	x.title = r.name
+	x.month = (r.week - 1) / 4 + 1
 	x.hour = RaceCalendar.hour(r)
 	var sky := RaceCalendar.sky(sd, year, r)
 	x.set_weather(sky.weather, g)
