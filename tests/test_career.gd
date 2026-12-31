@@ -67,6 +67,7 @@ func _init() -> void:
 		await _wait()
 	await tap("下注 10 萬")
 	check(Stable.current.money == money - 10 and Stable.current.bets.size() == 1, "下注")
+	var paid: Array = Stable.current.bets[0].picks.duplicate()
 	await tap("返回")
 	check(Stable.current.tactic.position == 1 and Stable.current.tactic.route == 1 and Stable.current.jockey == "石田勝", "戰術和騎師有記住")
 	var week := Stable.current.week
@@ -76,6 +77,7 @@ func _init() -> void:
 	var v = current_scene
 	check(v.scene_file_path.ends_with("race_3d.tscn") and v.career and v.mine >= 0 and v.rec.setup.entries[v.mine].name == "銀河旅人", "進入轉播，跟拍自己的馬")
 	check(FileAccess.file_exists(Stable.path) and Stable.load_file().week == week + 1 and not Stable.load_file().report.is_empty(), "播放前已結算並存檔")
+	check(paid.size() == 2 and v.hud.bets == paid and paid.all(func(i): return v.hud.shown().has(i)), "買的馬在轉播中一直列在順位表上")
 	v.set_process(false)
 	while v.seg < v.director.program.size() - 1:
 		v._process(0.1)

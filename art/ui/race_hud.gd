@@ -12,6 +12,7 @@ var rec: RaceRecording
 var odds: Odds
 var form: RaceForm
 var mine := -1
+var bets: Array = []           ## 有買馬券的馬，全程標「券」
 var title := ""
 var grade := 0
 var sky := ""
@@ -139,7 +140,8 @@ func shown() -> Array:
 	if t > _home_t - 6.0:      # 直線上，後方猛追的馬也列出來
 		for i in rank.slice(5):
 			if more < 1 and rank.find(i) < 10 and form.at(i, now) == RaceForm.HOT: o.append(i); more += 1
-	if mine >= 0 and not o.has(mine): o.append(mine)
+	for i in [mine] + bets.slice(0, 3):
+		if i >= 0 and not o.has(i): o.append(i)
 	o.sort_custom(func(a, b): return rank.find(a) < rank.find(b)); return o
 
 func _rows(k: float) -> void:
@@ -148,6 +150,8 @@ func _rows(k: float) -> void:
 		var q := o.find(i); if q >= 0 and _on[i] < .02: _y[i] = q + .6
 		_y[i] = lerpf(_y[i], float(q), k) if q >= 0 else _y[i]; _on[i] = move_toward(_on[i], float(q >= 0), .12)
 
+## 有買馬券的記號
+func _ticket(c: Control, r: Rect2, a := 1.0) -> void: UiKit.slab(c, r, Color(UiKit.GOOD, a), .12); UiKit.text(c, r.get_center() + Vector2(1, 0), "券", int(r.size.y * .74), Color(Color("10241a"), a), 1)
 func _row_rect(i: int) -> Rect2: return Rect2(6, 122 + _y[i] * ROW, 236, ROW - 4)
 func _draw_board() -> void:
 	var c := _board; var now := maxf(t, 0.0); var o := range(rec.n); o.sort_custom(func(a, b): return _y[a] > _y[b])
@@ -157,8 +161,10 @@ func _draw_board() -> void:
 		if absf(g) > .05: UiKit.slab(c, Rect2(r.position, r.size), Color(UiKit.INK, .84 * a)); UiKit.slab(c, Rect2(r.position, r.size), Color(UiKit.HOT if g > 0.0 else UiKit.COLD, absf(g) * (.60 + .16 * sin(_clock * 9.0) * float(g > .7)) * a))
 		else: UiKit.slab(c, r, Color(UiKit.INK2 if me else UiKit.INK, .84 * a))
 		if me: UiKit.slab_line(c, r, Color(UiKit.GOLD, a), 2.5)
+		elif bets.has(i): UiKit.slab_line(c, r, Color(UiKit.GOOD, a), 2.5)
 		var y := r.get_center().y; UiKit.text(c, Vector2(r.position.x + 25, y), str(rank.find(i) + 1), 25, Color(UiKit.GOLD if rank[0] == i else UiKit.IVORY, a), 1, UiKit.slant())
-		UiKit.chip(c, Rect2(r.position.x + 44, y - 13, 32, 26), i, rec.n, 19); var name_: String = rec.setup.entries[i].name; UiKit.text(c, Vector2(r.position.x + 86, y - 2), name_, UiKit.fit(name_, 21, 146), Color(UiKit.IVORY, a))
+		UiKit.chip(c, Rect2(r.position.x + 44, y - 13, 32, 26), i, rec.n, 19); var name_: String = rec.setup.entries[i].name; UiKit.text(c, Vector2(r.position.x + 86, y - 2), name_, UiKit.fit(name_, 21, 118 if bets.has(i) else 146), Color(UiKit.IVORY, a))
+		if bets.has(i): _ticket(c, Rect2(r.end.x - 30, y - 13, 24, 22), a)
 		var left_: float = rec.sample(rec.reserve, i, now); var bar := Rect2(r.position.x + 86, r.end.y - 6, 140, 3.5); c.draw_rect(bar, Color(0, 0, 0, .55 * a)); c.draw_rect(Rect2(bar.position, Vector2(bar.size.x * left_, bar.size.y)), Color((UiKit.GOOD if left_ > .4 else (UiKit.HOT2 if left_ > .15 else UiKit.BAD)), a))
 		if s != RaceForm.EVEN and t > 0.0:      # 勢頭：箭頭加文字
 			var col := UiKit.state_color(s); var w := UiKit.width(RaceForm.NAMES[s], 18) + 34; var q := Rect2(r.end.x + 5, r.position.y + 3, w, r.size.y - 6); UiKit.slab(c, q, Color(col, .95 * a)); var ink := Color("1a1206") if s != RaceForm.HOT else Color.WHITE; ink.a = a
@@ -204,7 +210,8 @@ func _draw_map() -> void:
 				if need > 0.0: var g := (1.0 if dy > 0.0 or (dy == 0.0 and b > a) else -1.0) * need * .5; push[a] -= g; push[b] += g
 		for i in rec.n: push[i] = clampf(at[i].y + push[i], y0 - 3.0, y1 + 3.0) - at[i].y
 	var o := rank.duplicate(); o.reverse()
-	if mine >= 0: o.erase(mine); o.append(mine)
+	for i in bets + [mine]:
+		if i >= 0: o.erase(i); o.append(i)
 	for i: int in o:
 		_oy[i] = lerpf(_oy[i], push[i], .15); var p := at[i] + Vector2(0, _oy[i]); _px[i] = p; _token(c, p, i, fwd, now)
 
@@ -217,7 +224,7 @@ func _token(c: Control, p: Vector2, i: int, f: float, now: float) -> void:
 			c.draw_colored_polygon(PackedVector2Array([p + Vector2(-13 * f, y - 5), p + Vector2((-16 - l) * f, y), p + Vector2(-13 * f, y + 5)]), Color(UiKit.HOT2 if q == 1 else UiKit.HOT, .9))
 		c.draw_colored_polygon(body.call(4.5), Color(UiKit.HOT, g))
 	elif g < -.1: c.draw_colored_polygon(body.call(4.0), Color(UiKit.COLD, -g))
-	if i == mine: c.draw_colored_polygon(body.call(5.0 if absf(g) < .1 else 7.0), UiKit.GOLD); if absf(g) > .1: c.draw_colored_polygon(body.call(3.5), UiKit.HOT if g > 0.0 else UiKit.COLD)
+	if i == mine or bets.has(i): c.draw_colored_polygon(body.call(5.0 if absf(g) < .1 else 7.0), UiKit.GOLD if i == mine else UiKit.GOOD); if absf(g) > .1: c.draw_colored_polygon(body.call(3.5), UiKit.HOT if g > 0.0 else UiKit.COLD)
 	c.draw_colored_polygon(body.call(1.6), Color(.03, .04, .06, .9)); var col := UiKit.frame_color(i, rec.n); if g < -.3: col = col.lerp(Color(.35, .42, .55), .35)
 	if out: col = Color(.4, .4, .42)
 	c.draw_colored_polygon(body.call(0.0), col); UiKit.text(c, p + Vector2(-f, 0), str(i + 1), 18, UiKit.frame_ink(i, rec.n) if not out else Color(1, 1, 1, .6), 1)
@@ -227,7 +234,8 @@ func _token(c: Control, p: Vector2, i: int, f: float, now: float) -> void:
 func _draw_tags() -> void:
 	if not _cam or not is_instance_valid(_cam) or not _cam.is_inside_tree() or cut.solo(): return
 	var c := _tags; var used: Array[Rect2] = []; var o: Array = rank.duplicate(); var kind: String = seg.kind; var near := kind in PLATE; var names := 0; var top := 130.0 + shown().size() * ROW
-	if mine >= 0: o.erase(mine); o.push_front(mine)
+	for i in bets + [mine]:
+		if i >= 0: o.erase(i); o.push_front(i)
 	var k := Vector2(size.x / get_viewport_rect().size.x, 1.0); var now := maxf(t, 0.0)
 	for i: int in o:
 		if near and i == seg.focus and kind != "duel": continue
@@ -235,7 +243,7 @@ func _draw_tags() -> void:
 		var d := _cam.global_position.distance_to(w) * tan(deg_to_rad(_cam.fov) * .5); if d > 46.0: continue
 		var p := _cam.unproject_position(w) * k; if p.x < 14 or p.x > size.x - 14 or p.y < 110 or p.y > size.y - bottom - MAP_H - 20: continue
 		if p.y < top and p.x < 400: continue
-		var z := clampf(1.35 - d / 34.0, .72, 1.1); var g := _glow[i]; var r := Rect2(p.x - 17 * z, p.y - 26 * z, 34 * z, 25 * z); var tell: bool = (i == mine or i == rank[0] or absf(g) > .7) and names < 4 and d < 26.0
+		var z := clampf(1.35 - d / 34.0, .72, 1.1); var g := _glow[i]; var r := Rect2(p.x - 17 * z, p.y - 26 * z, 34 * z, 25 * z); var paid := bets.has(i); var tell: bool = (i == mine or paid or i == rank[0] or absf(g) > .7) and names < 4 and d < 26.0
 		var name_: String = rec.setup.entries[i].name; var nw := UiKit.width(name_, 17) + 14.0 if tell else 0.0; var hit := Rect2(r.position, Vector2(r.size.x + nw, r.size.y)); var ok := false
 		for up in 3:
 			if not used.any(func(u): return u.intersects(hit)): ok = true; break
@@ -243,8 +251,8 @@ func _draw_tags() -> void:
 		if not ok: continue
 		used.append(hit); c.draw_line(p, Vector2(p.x, r.end.y), Color(1, 1, 1, .7), 2.0)
 		if absf(g) > .2: c.draw_rect(r.grow(4.0 + absf(g) * 1.5), Color(UiKit.HOT if g > 0.0 else UiKit.COLD, .95))
-		elif i == mine: c.draw_rect(r.grow(3.5), UiKit.GOLD)
-		if tell: names += 1; c.draw_rect(Rect2(r.end.x, r.position.y, nw, r.size.y), Color(UiKit.INK, .82)); UiKit.text(c, Vector2(r.end.x + 7, r.get_center().y), name_, 17, UiKit.GOLD if i == mine else UiKit.IVORY)
+		elif i == mine or paid: c.draw_rect(r.grow(3.5), UiKit.GOLD if i == mine else UiKit.GOOD)
+		if tell: names += 1; c.draw_rect(Rect2(r.end.x, r.position.y, nw, r.size.y), Color(UiKit.INK, .82)); UiKit.text(c, Vector2(r.end.x + 7, r.get_center().y), name_, 17, UiKit.GOLD if i == mine else (UiKit.GOOD if paid else UiKit.IVORY))
 		c.draw_rect(r, UiKit.frame_color(i, rec.n)); UiKit.text(c, r.get_center(), str(i + 1), int(20 * z), UiKit.frame_ink(i, rec.n), 1)
 		if g > .3: UiKit.arrow(c, Vector2(r.get_center().x, r.position.y - 13 + sin(_clock * 10.0) * 2.0), 8.0, 1, UiKit.HOT if g > .7 else UiKit.HOT2)
 		elif g < -.3: UiKit.arrow(c, Vector2(r.get_center().x, r.position.y - 13 + sin(_clock * 5.0) * 2.0), 8.0, -1, UiKit.COLD)
@@ -288,6 +296,7 @@ func _draw_odds() -> void:
 	for k in n:
 		var i: int = odds.by_rank[k]; var q := y + 29 + k * 44; var x := -(1.0 - smoothstep(0.0, .4, t + 16.3 - k * .1)) * 200.0; UiKit.text(_big, Vector2(26 + x, q), str(k + 1), 28, Color(UiKit.GOLD if k == 0 else UiKit.SOFT, a), 1, UiKit.slant()); UiKit.chip(_big, Rect2(52 + x, q - 16, 40, 32), i, rec.n, 23)
 		UiKit.text(_big, Vector2(106 + x, q), rec.setup.entries[i].name, UiKit.fit(rec.setup.entries[i].name, 25, 220), Color(UiKit.GOLD if i == mine else UiKit.IVORY, a)); UiKit.text(_big, Vector2(452 + x, q), "%.1f" % odds.odds[i], 27, Color(UiKit.HOT2, a), 2, UiKit.slant())
+		if bets.has(i): _ticket(_big, Rect2(344 + x, q - 14, 30, 28), a)
 ## 衝線後：差距極小時先顯示「照片判定」
 func _draw_winner() -> void:
 	var o := rec.finish_order; var i: int = o[0]; var close: bool = o.size() > 1 and rec.times[o[1]] - rec.times[i] < .07; var u := t - _win_t - .35; var c := _big; var y := 150.0; var W := size.x
@@ -298,12 +307,16 @@ func _draw_winner() -> void:
 ## 前一匹過線時，後一匹還差幾公尺
 func _gap(a: int, b: int) -> float: return maxf(0.0, (rec.times[b] - rec.times[a]) * rec.sample(rec.v, b, rec.times[b]))
 func _draw_result() -> void:
-	var a := smoothstep(0.0, .4, t - seg.t0) * smoothstep(18.0, 17.5, t - seg.t0); var o: Array = rec.order.slice(0, 5); if mine >= 0 and rec.order.find(mine) >= 5: o.append(mine)
+	var a := smoothstep(0.0, .4, t - seg.t0) * smoothstep(18.0, 17.5, t - seg.t0); var o: Array = rec.order.slice(0, 5);
+	for i in [mine] + bets.slice(0, 3):
+		if i >= 0 and rec.order.find(i) >= 5 and not o.has(i): o.append(i)
+	o.sort_custom(func(p, q): return rec.order.find(p) < rec.order.find(q))
 	var y := 180.0; _panel(y, o.size() * 48 + 14, "比賽結果　%s" % UiKit.clock(_win_t), a)
 	for k in o.size():
 		var i: int = o[k]; var pl := rec.order.find(i); var q := y + 31 + k * 48; var me := i == mine
 		if me: _big.draw_rect(Rect2(0, q - 23, 470, 46), Color(UiKit.GOLD, .22 * a))
 		UiKit.text(_big, Vector2(28, q), str(pl + 1), 32, Color([UiKit.GOLD, Color("d8dde6"), Color("d99a5b")][pl] if pl < 3 else UiKit.SOFT, a), 1, UiKit.slant()); UiKit.chip(_big, Rect2(54, q - 17, 42, 34), i, rec.n, 25); var nm: String = rec.setup.entries[i].name; UiKit.text(_big, Vector2(110, q - 1), nm, UiKit.fit(nm, 25, 190), Color(UiKit.GOLD if me else UiKit.IVORY, a))
+		if bets.has(i): _ticket(_big, Rect2(306, q - 15, 30, 28), a)
 		UiKit.text(_big, Vector2(456, q), "%d 人氣" % odds.rank[i] if pl == 0 else UiKit.margin(_gap(rec.order[pl - 1], i)), 19, Color(UiKit.SOFT, a), 2)
 
 # ---------- 點選 ----------

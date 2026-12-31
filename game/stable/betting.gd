@@ -5,7 +5,7 @@ enum Kind { WIN, PLACE, QUINELLA, TRIO }
 const NAMES := ["單勝", "複勝", "馬連", "三連複"]
 const NOTES := ["猜中冠軍", "選的馬跑進前三名", "猜中前兩名，不分順序", "猜中前三名，不分順序"]
 const PICKS := [1, 1, 2, 3]
-const KEEP := [0.78, 0.78, 0.74, 0.72]      ## 返還率
+const KEEP := [0.80, 0.78, 0.74, 0.72]      ## 返還率；單勝直接用 Odds 的賠率
 const WEEK_LIMIT := 100      ## 每週下注上限（萬）
 
 static func _seq(p: PackedFloat32Array, a: int, b: int, c := -1) -> float:
@@ -33,6 +33,8 @@ static func chance(p: PackedFloat32Array, kind: int, picks: Array) -> float:
 	return minf(s, 1.0)
 
 static func price(o: Odds, kind: int, picks: Array) -> float:
+	if kind == Kind.WIN:      # 與畫面上的賠率一致
+		return snappedf(o.odds[picks[0]], 0.1)
 	return clampf(snappedf(KEEP[kind] / maxf(1e-5, chance(o.p, kind, picks)), 0.1), 1.1, 9999.0)
 
 static func hit(order: Array, kind: int, picks: Array) -> bool:

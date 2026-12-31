@@ -22,6 +22,7 @@ static var current: Stable
 ## 要在轉播畫面播放的比賽；空的代表自由觀賽
 static var showing: RaceRecording
 static var showing_me := -1
+static var showing_bets: Array = []      ## 正在播的比賽有買哪些馬
 
 var sd := 1
 var year := 1
@@ -624,6 +625,16 @@ func bet(r: Dictionary, o: Odds, kind: int, picks: Array, amount: int) -> String
 	bets.append({"race": r.id, "kind": kind, "picks": picks.duplicate(), "amount": amount, "price": Betting.price(o, kind, picks)})
 	return ""
 
+## 這場買了哪些馬
+func picked(id: int) -> Array:
+	var o := []
+	for b in bets:
+		if b.race == id:
+			for i in b.picks:
+				if not o.has(int(i)):
+					o.append(int(i))
+	return o
+
 func _settle(r: Dictionary, order: Array) -> Array:
 	var o := []
 	for b in bets:
@@ -634,7 +645,7 @@ func _settle(r: Dictionary, order: Array) -> Array:
 		money += back
 		year_log.earned += back
 		year_log.back += back
-		o.append({"text": "%s %s　%d 萬 × %.1f　%s" % [Betting.NAMES[b.kind], "-".join(b.picks.map(func(i): return str(i + 1))), b.amount, b.price, "中獎 %d 萬" % back if win else "沒中"], "win": win})
+		o.append({"text": "%s %s　%d 萬 × %.1f　%s" % [Betting.NAMES[b.kind], "-".join(b.picks.map(func(i): return str(i + 1))), b.amount, b.price, "中獎 %d 萬" % back if win else "沒中"], "win": win, "picks": b.picks.duplicate()})
 	bets = bets.filter(func(b): return b.race != r.id)
 	return o
 

@@ -1008,7 +1008,7 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
 		o.custom_minimum_size.x = 110
 		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_tags(v, e)
+		_tags(v, e, i)
 		var note := PackedStringArray()
 		var cv := Rivals.line(s, e.name) if i != me else ""
 		if cv != "":
@@ -1033,12 +1033,15 @@ func _tag(p: Control, t: String, c: Color, fill := false) -> void:
 	l.add_theme_stylebox_override("normal", x)
 
 ## 跑法與特性，依今天的條件上色
-func _tags(p: Control, e: RaceEntry) -> void:
+func _tags(p: Control, e: RaceEntry, i: int) -> void:
 	var f := HFlowContainer.new()
 	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f.add_theme_constant_override("h_separation", 6)
 	f.add_theme_constant_override("v_separation", 6)
 	p.add_child(f)
+	for k in Betting.NAMES.size():      # 已經買了牠的馬券
+		if s.bets.any(func(b): return b.race == race.id and b.kind == k and b.picks.any(func(x): return int(x) == i)):
+			_tag(f, "已買" + Betting.NAMES[k], GOLD, true)
 	_tag(f, RaceEntry.STYLE_NAMES[e.style], FormGuide.STYLE_COLOR[e.style], true)
 	for t in Dossier.traits(s, e):
 		_tag(f, Traits.label(t), [RED, SOFT, GREEN][FormGuide.fit(setup, e, t)[0] + 1])
@@ -1105,7 +1108,7 @@ func _bet_row(p: Control, i: int, odds: Odds, me: int) -> void:
 	var o := _text(w, "%.1f 倍" % odds.odds[i], 25, GOLD)
 	o.custom_minimum_size.x = 112
 	o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_tags(v, e)
+	_tags(v, e, i)
 	var line := Rivals.line(s, e.name) if i != me else ""
 	_text(v, "擅長%s%s" % [Dossier.reach(e), "　" + line if line != "" else ""], 19, SOFT)
 	if not on:
@@ -1245,11 +1248,13 @@ func _go(watch: bool) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var i := s.me(setup)
+	var paid := s.picked(race.id)
 	var rec := s.run(race, setup) if i >= 0 else s.watch(race, setup)
 	bet_pick = []
 	if watch:
 		Stable.showing = rec
 		Stable.showing_me = i
+		Stable.showing_bets = paid
 		get_tree().change_scene_to_file(RACE)
 	else:
 		route()
@@ -1309,6 +1314,8 @@ func report() -> void:
 		no.custom_minimum_size.x = 30
 		Widgets.chip(w, q.num - 1, r.get("n", 18))
 		_text(w, q.name, 23, GOLD if q.me else UiKit.IVORY).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if r.bets.any(func(b): return b.get("picks", []).any(func(x): return int(x) == q.num - 1)):
+			_tag(w, "有買", GREEN, true)
 		_text(w, "%s　%d 人氣" % [_clock(q.time), q.pop], 21, SOFT)
 	_button(foot, "回馬房", func(): s.report = {}; s.save(); route(), true)
 

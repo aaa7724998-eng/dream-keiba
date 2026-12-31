@@ -152,6 +152,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _leave() -> void:
 	Stable.showing = null
+	Stable.showing_bets = []
 	_open("res://game/stable/stable.tscn")
 
 func _open(path: String) -> void:
@@ -224,6 +225,7 @@ func show_race(r: RaceSetup, done: RaceRecording = null) -> void:
 	motion = HorseMotion.new(rec)
 	odds = Odds.new(r)
 	mine = Stable.showing_me if career else -1
+	hud.bets = Stable.showing_bets if career else []
 	b.course.text = r.course.name + Course.label(Course.find(r.course.id))
 	b.hour.text = HOURS[hour_i][0]
 	b.weather.text = RaceSetup.WEATHER_NAMES[r.weather]
@@ -381,7 +383,7 @@ func refresh(step: float, dt: float) -> void:
 	var D := rec.setup.distance
 	var p := director.program[seg]
 	var kind: String = p.kind if cam_mode == 0 or p.kind in ["pre", "post"] else CAMS[cam_mode][1]
-	var who: int = p.focus if cam_mode == 0 else mine
+	var who: int = p.focus if cam_mode == 0 else (hud.bets[0] if mine < 0 and not hud.bets.is_empty() else mine)      # 沒有自己的馬時，手動鏡頭跟拍買的馬
 	var target: int = who if who >= 0 else rank[0]
 	var t0 := Time.get_ticks_usec()
 	var scene: String = kind if kind in ["pre", "post"] else ""
