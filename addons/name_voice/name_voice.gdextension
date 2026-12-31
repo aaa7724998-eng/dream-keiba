@@ -1,8 +1,0 @@
-[configuration]
-entry_symbol = "name_voice_init"
-compatibility_minimum = "4.5"
-reloadable = false
-
-[libraries]
-linux.x86_64 = "libname_voice.linux.x86_64.so"
-android.arm64 = "libname_voice.android.arm64.so"

@@ -22,18 +22,10 @@ static func index() -> Dictionary:
 static func length(clips: PackedStringArray) -> float:
 	var s := 0.0
 	for c in clips:
-		s += seconds(c) + JOIN
+		s += (index()[c][2] if index().has(c) else 1.0) + JOIN
 	return s
 
-static func seconds(c: String) -> float:
-	if NameCall.is_code(c):
-		var w := NameCall.clip(c)
-		return w.get_length() if w else 1.0
-	return index()[c][2] if index().has(c) else 1.0
-
 static func clip(c: String) -> AudioStream:
-	if NameCall.is_code(c):
-		return NameCall.clip(c)
 	if not index().has(c):
 		push_warning("沒有錄音：" + c)
 		return null
@@ -75,7 +67,7 @@ func _next() -> void:
 	stream_paused = false
 	stream = Voice.clip(c)
 	if stream:
-		_left = seconds(c)
+		_left = index()[c][2]
 		play()
 
 func _process(dt: float) -> void:

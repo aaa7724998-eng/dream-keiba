@@ -491,7 +491,7 @@ func _legends() -> void:
 	check(rec.setup.story.pre[0][0] == "s_legend", "播報會介紹傳說名馬")
 	check(Dossier.open(s, n) == 2, "同場一次，名鑑解鎖兩項")
 	var foe: String = x.entries.filter(func(e): return e.name != n and e.name != h.name)[0].name
-	check(Dossier.open(s, foe) == 1 and Dossier.brief(s, foe).begins_with("擅長") and not Dossier.brief(s, foe).contains("實力"), "對手的資料解鎖一項")
+	check(Dossier.open(s, foe) == 1 and Dossier.brief(s, foe).begins_with("實力"), "對手的資料解鎖一項")
 	# 打敗名馬必定學會特性，相反的缺點會被克服
 	h.traits.assign(["timid"])
 	h.known.assign(["timid"])
@@ -528,6 +528,25 @@ func _odds() -> void:
 				sum[3] += Betting.chance(o.p, 3, [a, b, c])
 	check(absf(sum[0] - 1.0) < 0.001 and absf(sum[1] - 3.0) < 0.001 and absf(sum[2] - 1.0) < 0.001 and absf(sum[3] - 1.0) < 0.001, "四種馬券的機率加總正確")
 	check(Betting.hit([3, 1, 2], 2, [1, 3]) and not Betting.hit([3, 1, 2], 2, [1, 2]) and Betting.hit([3, 1, 2], 3, [2, 3, 1]) and Betting.hit([3, 1, 2], 1, [2]) and not Betting.hit([3, 1, 2], 0, [1]), "中獎判定")
+	# 特性的有利不利看當天條件，賠率跟著變
+	var e := x.entries[0]
+	e.traits.assign(["dirt_tank"])
+	x.course = Course.load_index(Course.LIST.find_custom(func(c): return c.surface == Course.Surface.DIRT))
+	var dirt := Odds.new(x).p[0]
+	check(FormGuide.fit(x, e, "dirt_tank")[0] == 1, "泥地坦克在泥地有利")
+	x.course = Course.load_index(Course.LIST.find_custom(func(c): return c.surface == Course.Surface.TURF))
+	check(FormGuide.fit(x, e, "dirt_tank")[0] == -1 and Odds.new(x).p[0] < dirt, "在草地不利，賠率也反映")
+	for t in Traits.INFO:
+		check(FormGuide.edge(x, e, t).size() == 2, "%s有賽前說明" % t)
+	x = s.prepare(r, false)
+	o = Odds.new(x)
+	var mine := Horse.create(s.rng, 50, 20)
+	mine.name = "自己的"
+	mine.traits.assign(["burst", "corner"])
+	mine.known.assign(["corner"])
+	s.horses.append(mine)
+	check(Dossier.traits(s, mine.entry()) == ["corner"] and Dossier.hidden(s, mine.entry()), "自己的馬只列出已發現的特性")
+	s.horses.erase(mine)
 	var before := s.money
 	check(s.bet(r, o, 1, [o.by_rank[0]], 60) == "" and s.bet(r, o, 0, [0], 50) != "" and s.money == before - 60, "每週下注上限")
 	var rec := s.watch(r, x)

@@ -272,14 +272,8 @@ static func who(id: String) -> int:
 	return LINES[id][3]
 
 ## 日文讀音；傳說名馬的名字本身就是讀音
-static func say_name(n: String, i: int, who := 0) -> String:
-	if Legends.has(n):
-		return n
-	if not NAMES.has(n) and who == 0:      # 玩家自己取的名字：播報員即時合成，解說員喊馬號
-		var c := NameCall.code(n)
-		if c != "":
-			return c
-	return NAMES.get(n, "%d番" % (i + 1))
+static func say_name(n: String, i: int) -> String:
+	return n if Legends.has(n) else NAMES.get(n, "%d番" % (i + 1))
 
 ## 要播放的錄音編號
 static func clips(id: String, a: Dictionary, names: Array, heat: float) -> PackedStringArray:
@@ -294,7 +288,7 @@ static func clips(id: String, a: Dictionary, names: Array, heat: float) -> Packe
 		var ks := _keys(seg)
 		if ks.size() == 1 and String(ks[0]).trim_suffix("!") in ["a", "b", "c"]:
 			var i: int = a[String(ks[0]).trim_suffix("!")]
-			o.append(key(e[3], lv, String(ks[0]).ends_with("!"), say_name(names[i], i, e[3])))
+			o.append(key(e[3], lv, String(ks[0]).ends_with("!"), say_name(names[i], i)))
 			continue
 		for k in ks:
 			seg = seg.replace("{%s}" % k, _ja(k, a[{"pos": "p", "gaps": "gap"}.get(k, k)]))

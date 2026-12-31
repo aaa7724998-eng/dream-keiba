@@ -1,7 +1,9 @@
 class_name Odds
 extends RefCounted
-## 賽前人氣與單勝賠率。只看得到大致能力，看不到當日狀態，所以人氣馬不一定會贏。
+## 賽前人氣與單勝賠率。看得到大致能力與大部分的特性效果，看不到當日狀態，所以人氣馬不一定會贏。
 
+const SHARP := 1.3    ## 實力換成勝率的係數。2560 場的最佳值是 1.4，太低會讓熱門馬穩賺
+const SEEN := 0.9     ## 市場看得出的特性效果（最佳值 1.1）；留一點給懂得看特性的玩家
 const GRADES := ["未勝利賽", "條件賽", "重賞", "G1"]
 
 var odds := PackedFloat32Array()   ## 單勝賠率
@@ -30,7 +32,7 @@ func _init(r: RaceSetup) -> void:
 	var w := PackedFloat32Array()
 	var sum := 0.0
 	for e in r.entries:
-		var x := exp(rating(e, r.distance) * 0.72 + rng.randfn(0.0, 0.22))
+		var x := exp(rating(e, r.distance) * SHARP + FormGuide.total(r, e) * SEEN + rng.randfn(0.0, 0.22))
 		w.append(x)
 		sum += x
 	odds.resize(n)

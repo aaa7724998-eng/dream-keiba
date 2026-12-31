@@ -63,7 +63,7 @@ func _init() -> void:
 	var money := Stable.current.money
 	for k in 2:
 		var g: Array = current_scene.body.get_children().filter(func(c): return c is GridContainer and not c.is_queued_for_deletion())
-		g[0].get_child(k).pressed.emit()
+		g[0].get_child(k).get_child(0).pressed.emit()
 		await _wait()
 	await tap("下注 10 萬")
 	check(Stable.current.money == money - 10 and Stable.current.bets.size() == 1, "下注")

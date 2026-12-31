@@ -762,22 +762,14 @@ func naming() -> void:
 	edit.custom_minimum_size.y = 68
 	body.add_child(edit)
 	var warn := _text(body, "", 22, SOFT)
-	var how := SayEditor.new(self)
-	body.add_child(how)
 	var tell := func(t: String) -> void:
-		t = t.strip_edges()
 		var bad := s.check_name(t)
-		warn.modulate = Color.WHITE
-		warn.visible = t == "" or bad != "" or TalkBook.NAMES.has(t)
-		how.visible = not warn.visible
-		if t == "":
-			warn.text = "用中文、日文、假名都可以。日文讀音會自動查出來，播報員就會喊牠的名字。"
+		if t.strip_edges() == "":
+			warn.text = "名單上的名字，播報員會喊出來。"
 		elif bad != "":
 			warn.text = bad
-		elif TalkBook.NAMES.has(t):
-			warn.text = "播報員會喊「%s」。" % t
 		else:
-			how.open(t, [])
+			warn.text = "播報員會喊「%s」。" % t.strip_edges() if TalkBook.NAMES.has(t.strip_edges()) else "這個名字沒有錄音，播報員會喊馬號，字幕會顯示名字。"
 	edit.text_changed.connect(tell)
 	tell.call("")
 	var grid := GridContainer.new()
@@ -795,27 +787,10 @@ func naming() -> void:
 		if bad != "":
 			warn.text = bad
 			warn.modulate = RED
-			warn.visible = true
 			return
 		s.set_name(edit.text)
-		s.horse.keep_say(how.value() if how.visible else [])
 		s.save()
 		route(), true)
-
-## 改讀音與重音
-func say_page() -> void:
-	_back_to = home
-	_page(0.05)
-	_text(body, "播報員怎麼喊牠", 32, GOLD)
-	_text(body, s.horse.name, 40)
-	var how := SayEditor.new(self)
-	body.add_child(how)
-	how.open(s.horse.name, s.horse.say)
-	_button(foot, "取消", home)
-	_button(foot, "就這樣喊", func():
-		s.horse.keep_say(how.value())
-		s.save()
-		home(), true)
 
 func home() -> void:
 	var h := s.horse
@@ -828,11 +803,6 @@ func home() -> void:
 	var nm := _text(r, h.name, 44, UiKit.IVORY)
 	nm.add_theme_font_override("font", UiKit.slant())
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if not TalkBook.NAMES.has(h.name):
-		var say := _button(r, "讀音", say_page)
-		say.size_flags_horizontal = Control.SIZE_SHRINK_END
-		say.custom_minimum_size = Vector2(84, 48)
-		say.add_theme_font_size_override("font_size", 22)
 	_text(r, "%s　%d 戰 %d 勝" % [h.age_name(), h.record.size(), h.wins()], 23, SOFT)
 	if h.hurt > 0:
 		_text(body, "%s，還要休養 %d 週" % [h.hurt_name, h.hurt], 27, RED)
@@ -1021,8 +991,6 @@ func _choose_race(r: Dictionary) -> void:
 	race = r
 	setup = s.prepare(r)
 	s.pick_jockey()
-	if not TalkBook.NAMES.has(s.horse.name):
-		NameCall.warm(s.horse.name)
 	prep()
 
 func _spectate(r: Dictionary) -> void:
@@ -1037,10 +1005,10 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 		var c := GOLD if i == me else UiKit.IVORY
 		Widgets.chip(w, i, setup.entries.size())
 		_text(w, e.name + ("（傳說）" if Legends.has(e.name) else ("（宿敵）" if s.is_foe(e.name) else "")), 22, UiKit.HOT2 if Legends.has(e.name) else (RED if s.is_foe(e.name) else c)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_text(w, RaceEntry.STYLE_NAMES[e.style], 22, SOFT).custom_minimum_size.x = 34
 		var o := _text(w, "%.1f 倍" % odds.odds[i], 22, c)
 		o.custom_minimum_size.x = 110
 		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_tags(v, e)
 		var note := PackedStringArray()
 		var cv := Rivals.line(s, e.name) if i != me else ""
 		if cv != "":
@@ -1052,6 +1020,102 @@ func _runners(v: Control, odds: Odds, me: int) -> void:
 		if not note.is_empty():
 			_text(v, "　　　" + "　".join(note), 18, SOFT)
 
+const FIT_HINT := "綠色特性今天有利，紅色不利。"
+
+## 小標籤
+func _tag(p: Control, t: String, c: Color, fill := false) -> void:
+	var l := _text(p, t, 20, UiKit.INK if fill else c)
+	var x := StyleBoxFlat.new()
+	x.bg_color = c if fill else Color(c, 0.14)
+	x.set_corner_radius_all(6)
+	x.content_margin_left = 9
+	x.content_margin_right = 9
+	l.add_theme_stylebox_override("normal", x)
+
+## 跑法與特性，依今天的條件上色
+func _tags(p: Control, e: RaceEntry) -> void:
+	var f := HFlowContainer.new()
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f.add_theme_constant_override("h_separation", 6)
+	f.add_theme_constant_override("v_separation", 6)
+	p.add_child(f)
+	_tag(f, RaceEntry.STYLE_NAMES[e.style], FormGuide.STYLE_COLOR[e.style], true)
+	for t in Dossier.traits(s, e):
+		_tag(f, Traits.label(t), [RED, SOFT, GREEN][FormGuide.fit(setup, e, t)[0] + 1])
+	if Dossier.hidden(s, e):
+		_tag(f, "還有沒發現的特性", SOFT)
+
+## 預想隊形：依跑法排出誰會在前面
+func _formation(me: int) -> void:
+	var v := _card(body)
+	_text(v, "預想隊形", 24, GOLD)
+	var lanes := FormGuide.lanes(setup)
+	for k in 4:
+		var w := _row(v)
+		var l := _text(w, FormGuide.STYLES[k], 21, FormGuide.STYLE_COLOR[k])
+		l.custom_minimum_size.x = 132
+		l.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var f := HFlowContainer.new()
+		f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		w.add_child(f)
+		for i in lanes[k]:
+			Widgets.chip(f, i, setup.entries.size())
+		if lanes[k].is_empty():
+			_text(f, "沒有", 20, SOFT)
+	_text(v, FormGuide.pace(setup), 21, GREEN)
+
+func _bet_row(p: Control, i: int, odds: Odds, me: int) -> void:
+	var e := setup.entries[i]
+	var on := bet_pick.has(i)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.add_child(box)
+	var b := _button(box, "", func():
+		if on:
+			bet_pick.erase(i)
+		else:
+			if bet_pick.size() >= Betting.PICKS[bet_kind]:
+				bet_pick.pop_front()
+			bet_pick.append(i)
+		_keep_scroll(bet_page))
+	if on:
+		_mark(b, Color("5a4616"))
+	var pad := MarginContainer.new()
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in ["left", "right"]:
+		pad.add_theme_constant_override("margin_" + k, 14)
+	for k in ["top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + k, 10)
+	box.add_child(pad)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 6)
+	pad.add_child(v)
+	var w := _row(v)
+	w.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Widgets.chip(w, i, setup.entries.size())
+	var legend := Legends.has(e.name)
+	var n := _text(w, e.name + ("（傳說）" if legend else ("（宿敵）" if s.is_foe(e.name) else "")), 24, GOLD if i == me else (UiKit.HOT2 if legend else UiKit.IVORY))
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	n.clip_text = true
+	_text(w, "%d 人氣" % odds.rank[i], 20, SOFT)
+	var o := _text(w, "%.1f 倍" % odds.odds[i], 25, GOLD)
+	o.custom_minimum_size.x = 112
+	o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tags(v, e)
+	var line := Rivals.line(s, e.name) if i != me else ""
+	_text(v, "擅長%s%s" % [Dossier.reach(e), "　" + line if line != "" else ""], 19, SOFT)
+	if not on:
+		return
+	for t in Dossier.traits(s, e):
+		var q := FormGuide.fit(setup, e, t)
+		_text(v, "%s：%s%s" % [Traits.label(t), Traits.INFO[t][1], "。" + q[1] if q[1] != "" else ""], 20, [RED, UiKit.IVORY, GREEN][q[0] + 1])
+	if Dossier.brief(s, e.name) != "" and i != me:
+		_text(v, Dossier.brief(s, e.name), 20, GOLD)
+
 var bet_kind := 0
 var bet_pick: Array = []
 var bet_money := 1
@@ -1061,49 +1125,41 @@ func bet_page() -> void:
 	var odds := Odds.new(setup)
 	_page(0.05, func(): s.bets = s.bets if me >= 0 else _refund(); (prep if me >= 0 else card).call())
 	_race_card(body, race)
+	_text(body, _sky(race), 23)
+	_formation(me)
 	_text(body, "馬券　本週還能下注 %d 萬" % (Betting.WEEK_LIMIT - s.staked), 26, GOLD)
-	_choice(body, Betting.NAMES, bet_kind, func(k): bet_kind = k; bet_pick = []; _keep_scroll(bet_page))
-	_text(body, "%s。選 %d 匹：" % [Betting.NOTES[bet_kind], Betting.PICKS[bet_kind]], 22, SOFT)
-	bet_pick = bet_pick.filter(func(i): return i < setup.entries.size())
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 8)
-	g.add_theme_constant_override("v_separation", 8)
-	body.add_child(g)
-	for i in odds.by_rank:
-		var b := _button(g, "%s　%.1f" % [setup.entries[i].name, odds.odds[i]], func():
-			if bet_pick.has(i):
-				bet_pick.erase(i)
-			else:
-				if bet_pick.size() >= Betting.PICKS[bet_kind]:
-					bet_pick.pop_front()
-				bet_pick.append(i)
-			_keep_scroll(bet_page))
-		b.add_theme_font_size_override("font_size", 21)
-		b.custom_minimum_size.y = 54
-		if i == me:
-			b.add_theme_color_override("font_color", GOLD)
-		if bet_pick.has(i):
-			_mark(b, Color("c23a2a"))
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		Widgets.runner(b, i, setup.entries.size())
-	_choice(body, BET.map(func(x): return "%d 萬" % x), bet_money, func(k): bet_money = k; _keep_scroll(bet_page))
-	var full: bool = bet_pick.size() == Betting.PICKS[bet_kind]
-	var warn := Label.new()
-	var go := _button(body, "下注 %d 萬（賠率 %.1f，中了拿回 %s 萬）" % [BET[bet_money], Betting.price(odds, bet_kind, bet_pick), _num(int(BET[bet_money] * Betting.price(odds, bet_kind, bet_pick)))] if full else "再選 %d 匹" % (Betting.PICKS[bet_kind] - bet_pick.size()), func():
-		var no := s.bet(race, odds, bet_kind, bet_pick, BET[bet_money])
-		if no == "":
-			bet_pick = []
-			_keep_scroll(bet_page)
-		else:
-			warn.text = no, full)
-	go.add_theme_font_size_override("font_size", 23)
-	go.disabled = not full
-	warn.add_theme_color_override("font_color", RED)
-	body.add_child(warn)
 	for b in s.bets:
 		if b.race == race.id:
 			_text(body, "已買　%s %s　%d 萬 × %.1f" % [Betting.NAMES[b.kind], "-".join(b.picks.map(func(i): return str(i + 1))), b.amount, b.price], 22, GREEN)
+	_choice(body, Betting.NAMES, bet_kind, func(k): bet_kind = k; bet_pick = []; _keep_scroll(bet_page))
+	_text(body, "%s。選 %d 匹，選了會展開說明。" % [Betting.NOTES[bet_kind], Betting.PICKS[bet_kind]], 22, SOFT)
+	_text(body, FIT_HINT + "賠率只反映了一部分特性，仔細看有機會撿到便宜。", 20, SOFT)
+	bet_pick = bet_pick.filter(func(i): return i < setup.entries.size())
+	var g := GridContainer.new()
+	g.add_theme_constant_override("v_separation", 8)
+	body.add_child(g)
+	for i in odds.by_rank:
+		_bet_row(g, i, odds, me)
+	# 選了馬才出現，固定在畫面下方，不用捲到底
+	if not bet_pick.is_empty():
+		var full: bool = bet_pick.size() == Betting.PICKS[bet_kind]
+		var tray := VBoxContainer.new()
+		foot.add_child(tray)
+		foot.move_child(tray, 0)
+		var warn := _text(tray, "%s　%s" % [Betting.NAMES[bet_kind], "、".join(bet_pick.map(func(i): return "%d %s" % [i + 1, setup.entries[i].name]))], 21)
+		if full:
+			_choice(tray, BET.map(func(x): return "%d 萬" % x), bet_money, func(k): bet_money = k; _keep_scroll(bet_page))
+		var pay := Betting.price(odds, bet_kind, bet_pick) if full else 0.0
+		var go := _button(tray, "下注 %d 萬（%.1f 倍，中了拿回 %s 萬）" % [BET[bet_money], pay, _num(int(BET[bet_money] * pay))] if full else "再選 %d 匹" % (Betting.PICKS[bet_kind] - bet_pick.size()), func():
+			var no := s.bet(race, odds, bet_kind, bet_pick, BET[bet_money])
+			if no == "":
+				bet_pick = []
+				_keep_scroll(bet_page)
+			else:
+				warn.text = no
+				warn.modulate = RED, full)
+		go.add_theme_font_size_override("font_size", 23)
+		go.disabled = not full
 	if me < 0:
 		var w := _row(foot)
 		_button(w, "只看結果", _go.bind(false))
@@ -1130,10 +1186,9 @@ func prep() -> void:
 	var odds := Odds.new(setup)
 	var v := _card(body)
 	_text(v, "出馬表（依人氣）", 24, GOLD)
-	var esc := setup.entries.filter(func(e): return e.style == RaceEntry.Style.ESCAPE and e.name != h.name).size()
 	_runners(v, odds, me)
-	_text(v, "逃：領先型　先：跟前型　差：中段型　追：後方型", 18, SOFT)
-	_text(v, "有 %d 匹對手喜歡領先，%s" % [esc, "前段可能很快，對後方的馬有利。" if esc >= 3 else ("前段可能偏慢，跑前面比較有利。" if esc <= 1 else "配速應該普通。")], 21, GREEN)
+	_text(v, FIT_HINT, 18, SOFT)
+	_formation(me)
 	# 騎師
 	v = _card(body)
 	_text(v, "騎師", 24, GOLD)
@@ -1381,7 +1436,7 @@ func dossier() -> void:
 	_choice(body, ["現役對手", "自己的馬", "傳說名馬"], roll, func(k): roll = k; dossier())
 	match roll:
 		0:
-			_text(body, "每跟牠同場一次，就多解鎖一項資料。每年會有新馬登場、老馬引退。", 21, SOFT)
+			_text(body, "跑法、距離和特性一開始就看得到；每跟牠同場一次，多解鎖一項能力資料。每年會有新馬登場、老馬引退。", 21, SOFT)
 			for q in Dossier.rivals(s):
 				var c: Dictionary = q.get("cv", Rivals._blank())
 				var k := Dossier.open(s, q.name)
@@ -1431,19 +1486,17 @@ func profile(n: String) -> void:
 	if s.faced.has(n):
 		_text(body, "跟你同場 %d 次，贏你 %d 次" % [s.faced[n][0], s.faced[n][1]], 23)
 	var v := _card(body)
+	_text(v, "%s　擅長%s" % [["逃（喜歡領先）", "先（跟在前面）", "差（中段等待）", "追（最後才追）"][e.style], Dossier.reach(e)], 25)
+	for t in e.traits:
+		_text(v, "%s：%s" % [Traits.label(t), Traits.INFO[t][1]], 23)
 	if k >= 1:
-		_text(v, "%s　擅長%s" % [["逃（喜歡領先）", "先（跟在前面）", "差（中段等待）", "追（最後才追）"][e.style], Dossier.reach(e)], 25)
-	if k >= 2:
 		_text(v, "實力 %s　強項 %s　弱點 %s" % [Horse.letter(e.overall()), Horse.LABELS[Dossier.strong(e)], Horse.LABELS[Dossier.strong(e, false)]], 25)
-	if k >= 3:
-		var vals := Horse.ABILITIES.map(func(a): return e.get(a) if k >= 5 else {"S": 90.0, "A": 80.0, "B": 70.0, "C": 60.0, "D": 50.0, "E": 40.0}.get(Horse.letter(e.get(a)), 30.0))
+	if k >= 2:
+		var vals := Horse.ABILITIES.map(func(a): return e.get(a) if k >= 3 else {"S": 90.0, "A": 80.0, "B": 70.0, "C": 60.0, "D": 50.0, "E": 40.0}.get(Horse.letter(e.get(a)), 30.0))
 		Widgets.radar(v, Horse.ABILITIES.map(func(a): return Horse.LABELS[a]), vals, Horse.ABILITIES.map(func(a): return Horse.letter(e.get(a))))
-	if k >= 5:
+	if k >= 3:
 		for a in Horse.ABILITIES:
 			Widgets.stat(v, Horse.LABELS[a], e.get(a), Horse.letter(e.get(a)))
-	if k >= 4:
-		for t in e.traits.slice(0, 9 if k >= 5 else 1):
-			_text(v, "%s：%s" % [Traits.label(t), Traits.INFO[t][1]], 23)
 	if k < Dossier.STEPS.size():
 		_text(v, "再同場一次可以知道：" + Dossier.STEPS[k], 22, SOFT)
 

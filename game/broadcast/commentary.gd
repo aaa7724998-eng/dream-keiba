@@ -174,7 +174,7 @@ func _running(d: Director) -> void:
 				_say(t, 39, 3, opts, 0.3)
 			2:
 				var m := maxi(100, int((rec.setup.distance - s0) / 100.0) * 100)
-				_say(t, 39, 3, [["last1", {"k": clampi(int((s0 - rec.sample(rec.s, last, t)) / LEN), 1, 50), "a": last}], ["last2", {"a": last, "b": o[0]}], ["left1", {"m": m, "a": o[0]}], ["left2", {"m": m}]], 0.3)
+				_say(t, 39, 3, [["last1", {"k": clampi(int((s0 - rec.sample(rec.s, last, t)) / LEN), 1, 50), "a": last}], ["last2", {"a": last, "b": o[0]}]] + ([["left1", {"m": m, "a": o[0]}], ["left2", {"m": m}]] if m <= 3200 else []), 0.3)      # 距離只錄到 3200
 		if _up(mine, t) and k % 3 == 1:
 			var me := {"a": mine, "p": o.find(mine) + 1}
 			_say(t + 4.0, 47, 4, [["mine1", me], ["mine2", me]], 0.35)

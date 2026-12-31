@@ -7,7 +7,6 @@ const LABELS := {"speed": "極速", "accel": "加速", "stamina": "耐力", "pow
 const RETIRE_AGE := 8      ## 滿這個歲數就必須引退
 
 var name := ""
-var say := []              ## 自訂的讀音 [假名, 重音]，空的表示照查到的唸
 var look := 1              ## 毛色與彩衣的種子，能力改變時外觀不變
 var coat := ""             ## 指定毛色，空的由 look 決定
 var female := false
@@ -45,7 +44,7 @@ var mated := 0             ## 最近一次配種的年份
 var mentors := {}          ## 同場過的傳說名馬 -> 次數
 var record: Array = []     ## [{year, week, name, cls, place, n, course, dist, time, pop, prize, jockey}]
 
-const SAVED := ["name", "say", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "sharp", "fat", "weight",
+const SAVED := ["name", "look", "coat", "female", "age", "now", "cap", "style", "stride", "head", "knee", "lead_pref", "fatigue", "mood", "sharp", "fat", "weight",
 	"hurt", "hurt_name", "retired", "why_retired", "last_kind", "same", "idle", "earned", "rides", "record", "done", "auto", "sire", "dam", "mated", "mentors", "tree", "at_stud"]
 
 static func create(rng: RandomNumberGenerator, level: float, room: float) -> Horse:
@@ -106,16 +105,7 @@ static func from_dict(d: Dictionary) -> Horse:
 			h.set(k, d[k])
 	h.traits.assign(d.traits)
 	h.known.assign(d.known)
-	h.keep_say(h.say)
 	return h
-
-## 記住怎麼唸，播報員就照這樣喊
-func keep_say(x: Array) -> void:
-	say = x
-	if say.size() == 2:
-		NameCall.spoken[name] = say
-	else:
-		NameCall.spoken.erase(name)
 
 func entry() -> RaceEntry:
 	var e := RaceEntry.new()

@@ -1,7 +1,7 @@
 class_name Dossier
-## 現役馬名鑑：對手的資料，每次同場解鎖一項。傳說名馬難得一見，一次解鎖兩項。
+## 現役馬名鑑：跑法、距離、特性公開（見 FormGuide），能力資料每次同場解鎖一項。傳說名馬難得一見，一次解鎖兩項。
 
-const STEPS := ["跑法與距離", "實力與強項", "各項能力", "一個特性", "全部特性與詳細數值"]
+const STEPS := ["實力與強項", "各項能力", "詳細數值"]
 
 static func met(s: Stable, n: String) -> int:
 	return s.faced[n][0] if s.faced.has(n) else 0
@@ -37,10 +37,20 @@ static func brief(s: Stable, n: String) -> String:
 	var e := entry(s, n)
 	if e == null:
 		return ""
-	return "擅長" + reach(e) + ("　實力 %s　強項 %s" % [Horse.letter(e.overall()), Horse.LABELS[strong(e)]] if k >= 2 else "")
+	return "實力 %s　強項 %s" % [Horse.letter(e.overall()), Horse.LABELS[strong(e)]]
 
 ## 現役對手，同場越多次越前面，其次看獎金
 static func rivals(s: Stable) -> Array:
 	var o := s.rivals.duplicate()
 	o.sort_custom(func(a, b): return [met(s, a.name), a.get("cv", {}).get("earned", 0)] > [met(s, b.name), b.get("cv", {}).get("earned", 0)])
 	return o
+
+## 賽前看得到的特性。自己的馬只列出已經發現的
+static func traits(s: Stable, e: RaceEntry) -> Array:
+	for h in s.horses:
+		if h.name == e.name:
+			return Array(h.known)
+	return Array(e.traits)
+
+static func hidden(s: Stable, e: RaceEntry) -> bool:
+	return s.horses.any(func(h): return h.name == e.name and h.known.size() < h.traits.size())
