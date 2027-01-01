@@ -528,6 +528,7 @@ func _odds() -> void:
 				sum[3] += Betting.chance(o.p, 3, [a, b, c])
 	check(absf(sum[0] - 1.0) < 0.001 and absf(sum[1] - 3.0) < 0.001 and absf(sum[2] - 1.0) < 0.001 and absf(sum[3] - 1.0) < 0.001, "四種馬券的機率加總正確")
 	check(Betting.hit([3, 1, 2], 2, [1, 3]) and not Betting.hit([3, 1, 2], 2, [1, 2]) and Betting.hit([3, 1, 2], 3, [2, 3, 1]) and Betting.hit([3, 1, 2], 1, [2]) and not Betting.hit([3, 1, 2], 0, [1]), "中獎判定")
+	check(range(1, 4).all(func(k): return Training.cheer(k, 1, 0.5)[0] >= 8.0) and Training.cheer(9, 5, 0.03)[0] > 0.0 and Training.cheer(5, 9, 0.5)[0] > 0.0 and Training.cheer(9, 5, 0.5)[0] < 0.0 and Training.cheer(0, 1, 0.0)[0] < 0.0, "前三名、盡力、跑贏人氣都加心情")
 	# 特性的有利不利看當天條件，賠率跟著變
 	var e := x.entries[0]
 	e.traits.assign(["dirt_tank"])

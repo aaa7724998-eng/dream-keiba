@@ -129,6 +129,22 @@ static func retire(h: Horse, why: String) -> void:
 	h.why_retired = why
 	h.hurt = 0
 
+## 比賽後的心情：[變化, 原因]。前三名一定開心；沒進前三名，只要盡力或跑贏人氣也會加。left：剩下的體力，0 到 1
+static func cheer(place: int, pop: int, left: float) -> Array:
+	if place == 0:
+		return [-8.0, "沒能跑完，有點沮喪"]
+	if place <= 3:
+		return [[16.0, 11.0, 8.0][place - 1], ["贏了，非常得意", "跑進第二名，很開心", "跑進第三名，很開心"][place - 1]]
+	var beat := place < pop
+	var all_out := left < 0.1
+	if beat and all_out:
+		return [6.0, "名次比人氣好，也盡力了"]
+	if beat:
+		return [4.0, "名次比人氣好"]
+	if all_out:
+		return [3.0, "沒進前三名，但牠盡力了"]
+	return [-3.0, "還有力氣沒使出來，跑得不痛快"]
+
 ## 休養中的一週
 static func heal(h: Horse) -> Dictionary:
 	h.hurt -= 1

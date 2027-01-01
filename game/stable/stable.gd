@@ -740,7 +740,10 @@ func _after(rec: RaceRecording, i: int, place: int) -> void:
 	h.idle = 0
 	h.last_kind = ""
 	h.same = 0
-	h.mood = clampf(h.mood + (14.0 if place == 1 else (5.0 if place in [2, 3] else (-4.0 if place == 0 or place > rec.n / 2 else 0.0))), 0.0, 100.0)
+	var feel := Training.cheer(place, h.record[-1].pop, 1.0 - hard)
+	var was := h.mood
+	h.mood = clampf(h.mood + feel[0], 0.0, 100.0)
+	report.mood = [roundi(h.mood) - roundi(was), roundi(h.mood), feel[1]]
 	for t in RaceReport.revealed(rec, i, rng):
 		if not h.known.has(t):
 			h.known.append(t)
